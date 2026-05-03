@@ -134,7 +134,7 @@ lazy from sdcm.monitorstack import (
 )
 lazy from sdcm.utils.log import setup_stdout_logger, disable_loggers_during_startup
 lazy from sdcm.utils.aws_region import AwsRegion
-lazy from sdcm.utils.aws_builder import AwsCiBuilder, AwsBuilder
+lazy from sdcm.utils.aws_builder import AwsCiBuilder, AwsBuilder, AwsFipsCiBuilder
 lazy from sdcm.utils.gce_region import GceRegion
 lazy from sdcm.utils.gce_builder import GceBuilder
 lazy from sdcm.utils.oci_region import OciRegion
@@ -2657,6 +2657,8 @@ def configure_jenkins_builders(cloud_provider, regions):
         case "aws":
             if not regions or "eu-west-1" in regions:
                 AwsCiBuilder(AwsRegion("eu-west-1")).configure_auto_scaling_group()
+            if not regions or "us-east-1" in regions:
+                AwsFipsCiBuilder(AwsRegion("us-east-1")).configure_auto_scaling_group()
             AwsBuilder.configure_in_all_region(regions=regions)
         case "gce":
             GceBuilder.configure_in_all_region(regions=regions)
