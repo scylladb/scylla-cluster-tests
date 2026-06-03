@@ -668,19 +668,6 @@ class MemoryStressMonkey(NemesisBaseClass):
         self.runner.disrupt_memory_stress()
 
 
-@target_all_nodes
-class ResetLocalSchemaMonkey(NemesisBaseClass):
-    """Reset the local schema of a node so it is recovered from the cluster."""
-
-    disruptive = False
-    config_changes = True
-    free_tier_set = True
-
-    def disrupt(self):
-        """Reset the local schema on the target node."""
-        self.runner.disrupt_resetlocalschema()
-
-
 class StartStopMajorCompaction(NemesisBaseClass):
     """Start a major compaction on a non-system table and stop it with nodetool stop COMPACTION once it is logged."""
 
