@@ -140,9 +140,9 @@ class ConfigurationScriptBuilder(AttrBuilder, metaclass=abc.ABCMeta):
             script += install_syslogng_exporter()
 
         if self.logs_transport == "vector":
-            script += update_repo_cache()
             script += install_vector_service()
             script += f"{VECTOR_TARGET_FUNCTION}\n"
+            script += update_repo_cache()
 
         if self.configure_sshd:
             script += configure_sshd_script()
