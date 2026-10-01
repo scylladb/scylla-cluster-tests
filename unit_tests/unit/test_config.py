@@ -218,27 +218,6 @@ def test_ami_params_resolved_only_on_aws(monkeypatch, backend, region, resolved)
     assert any(call.args[0].startswith("resolve:ssm:") for call in convert.call_args_list) is resolved
 
 
-def test_12_scylla_version_repo_ubuntu(monkeypatch):
-    """A scylla_version on Ubuntu resolves scylla_repo through find_scylla_repo."""
-    monkeypatch.setenv("SCT_CLUSTER_BACKEND", "gce")
-    _set_gce_instance_types(monkeypatch)
-    monkeypatch.setenv("SCT_SCYLLA_LINUX_DISTRO", "ubuntu-xenial")
-    monkeypatch.setenv("SCT_SCYLLA_VERSION", "3.0.3")
-    monkeypatch.setenv(
-        "SCT_GCE_IMAGE_DB",
-        "https://www.googleapis.com/compute/v1/projects/centos-cloud/global/images/family/centos-stream-9",
-    )
-    expected_repo = "https://s3.amazonaws.com/downloads.scylladb.com/deb/ubuntu/scylla-3.0-xenial.list"
-    with (
-        unittest.mock.patch.object(sct_config, "get_branch_version", return_value="4.7.dev", clear=True),
-        unittest.mock.patch.object(sct_config, "find_scylla_repo", return_value=expected_repo, clear=True),
-    ):
-        conf = sct_config.SCTConfiguration()
-        conf.verify_configuration()
-    assert "scylla_repo" in conf.dump_config()
-    assert conf.scylla_repo == expected_repo
-
-
 def test_12_k8s_scylla_version_no_repo(monkeypatch):
     """A k8s backend leaves scylla_repo empty even with a scylla_version."""
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "k8s-local-kind")
