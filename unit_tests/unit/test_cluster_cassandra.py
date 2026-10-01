@@ -106,6 +106,11 @@ def test_get_scylla_args_returns_empty(cassandra_cluster):
     assert cassandra_cluster.get_scylla_args() == ""
 
 
+def test_update_seed_provider_is_noop(cassandra_cluster):
+    """update_seed_provider completes on a Cassandra cluster with nothing to update."""
+    cassandra_cluster.update_seed_provider()
+
+
 @pytest.mark.parametrize(
     "version,expected_jdk",
     [
