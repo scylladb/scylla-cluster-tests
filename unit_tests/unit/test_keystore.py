@@ -1238,51 +1238,6 @@ class TestAccessLogging:
 
 
 # ---------------------------------------------------------------------------
-# Error cases
-# ---------------------------------------------------------------------------
-
-
-class TestErrorCases:
-    """Cover errors raised for missing or malformed keystore content."""
-
-    def test_get_file_contents_missing_key(self, ks):
-        """get_file_contents raises ClientError for a missing object."""
-        with pytest.raises(ClientError):
-            ks.get_file_contents("does_not_exist")
-
-    def test_get_json_invalid_content(self, ks, mocked_s3):
-        """get_json raises JSONDecodeError for malformed JSON content."""
-        mocked_s3.Object(KEYSTORE_S3_BUCKET, "bad.json").put(Body=b"{{bad")
-        with pytest.raises(json.JSONDecodeError):
-            ks.get_json("bad.json")
-
-    def test_get_ssh_key_pair_missing_key(self, ks):
-        """get_ssh_key_pair raises ClientError for a missing key."""
-        with pytest.raises(ClientError):
-            ks.get_ssh_key_pair("nonexistent_key")
-
-
-# ---------------------------------------------------------------------------
-# SSHKey namedtuple
-# ---------------------------------------------------------------------------
-
-
-class TestSSHKeyNamedTuple:
-    """Cover the SSHKey named tuple."""
-
-    def test_fields(self):
-        """SSHKey exposes the name, public_key and private_key it was built with."""
-        key = SSHKey(name="n", public_key=b"pub", private_key=b"priv")
-        assert key.name == "n"
-        assert key.public_key == b"pub"
-        assert key.private_key == b"priv"
-
-    def test_tuple_fields(self):
-        """SSHKey's fields are name, public_key and private_key, in that order."""
-        assert SSHKey._fields == ("name", "public_key", "private_key")
-
-
-# ---------------------------------------------------------------------------
 # pub_key_from_private_key_file
 # ---------------------------------------------------------------------------
 

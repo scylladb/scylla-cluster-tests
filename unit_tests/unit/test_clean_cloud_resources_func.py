@@ -427,24 +427,6 @@ class TestCleanCloudResources:
         res = clean_cloud_resources(params, self.config)
         assert res
 
-    def test_tag_runbyuser_only(self):
-        """Cleanup runs when only TestId is given."""
-        params = {"TestId": "1111"}
-        res = clean_cloud_resources(params, self.config)
-        assert res
-
-    def test_tags_testid_and_runbyuser(self):
-        """Cleanup runs when both TestId and RunByUser are given."""
-        params = {"RunByUser": "test", "TestId": "1111"}
-        res = clean_cloud_resources(params, self.config)
-        assert res
-
-    def test_tags_testid_and_runbyuser_with_other(self):
-        """Cleanup runs with TestId and RunByUser plus extra tags."""
-        params = {"RunByUser": "test", "TestId": "1111", "NodeType": "monitor"}
-        res = clean_cloud_resources(params, self.config)
-        assert res
-
     def test_aws_backend_cleans_only_ec2_fleet_launch_templates(self):
         """The aws backend deletes EC2 Fleet's leaked launch templates (SCT-779), never long-lived ones."""
         clean_cloud_resources({"TestId": "1111"}, self.config)

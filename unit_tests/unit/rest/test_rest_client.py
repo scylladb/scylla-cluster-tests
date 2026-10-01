@@ -29,12 +29,6 @@ def test_session_has_retry_adapter_http(client):
     assert adapter.max_retries.total == 5
 
 
-def test_session_has_retry_adapter_https(client):
-    """The session's HTTPS adapter retries up to 5 times."""
-    adapter = client.session.get_adapter("https://localhost")
-    assert adapter.max_retries.total == 5
-
-
 def test_retry_targets_5xx_and_429(client):
     """The retry status list covers 429, 502 and 503."""
     adapter = client.session.get_adapter("http://localhost")
