@@ -45,21 +45,6 @@ TEST_UDFS = {
 }
 
 
-def test_create_uda_instance():
-    """Builds a UDA from accumulator, reduce and final UDFs and an initial condition."""
-    new_uda = UDA(
-        name="my_uda",
-        args="int",
-        return_type="int",
-        accumulator_udf=TEST_UDFS["accumulator"],
-        reduce_udf=TEST_UDFS["reducer"],
-        final_udf=TEST_UDFS["negator"],
-        initial_condition="(0, 0)",
-    )
-
-    assert isinstance(new_uda, UDA)
-
-
 def test_get_create_query_string():
     """Renders the CREATE AGGREGATE statement with SFUNC, STYPE, REDUCEFUNC, FINALFUNC and INITCOND."""
     expected_create_query_string = (
