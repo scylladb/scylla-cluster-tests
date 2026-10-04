@@ -32,6 +32,7 @@ from sdcm.provision.common.utils import (
     install_vector_service,
     configure_vector_target_script,
     install_docker_service,
+    minify_shell_script,
 )
 from sdcm.provision.user_data import CLOUD_INIT_SCRIPTS_PATH
 
@@ -52,7 +53,7 @@ class ConfigurationScriptBuilder(AttrBuilder, metaclass=abc.ABCMeta):
         script = self._start_script()
         script += self._script_body()
         script += self._end_script()
-        return script
+        return minify_shell_script(script)
 
     @staticmethod
     def _wait_before_running_script() -> str:
