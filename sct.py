@@ -63,6 +63,7 @@ lazy from sdcm.monitorstack.restore import (
     kill_running_monitoring_stack_services,
     restore_monitoring_stack,
 )
+lazy from sdcm.nemesis import NemesisRunnerConfig
 lazy from sdcm.nemesis.generator import NemesisJobGenerator, generate_nemesis_yaml
 lazy from sdcm.nemesis.monkey.runners import SisyphusMonkey
 lazy from sdcm.provision import AzureProvisioner
@@ -3484,8 +3485,7 @@ def get_nemesis_list(backend, config):
     tester = FakeTester()
 
     tester.params = SCTConfiguration()
-    # A real run resolves an unset nemesis_seed in ClusterTester.setUp; the listing uses the configured seed or 0.
-    sisyphus_nemesis = SisyphusMonkey(tester, None, nemesis_seed=(tester.params.get("nemesis_seed") or [0])[0])
+    sisyphus_nemesis = SisyphusMonkey(tester, None, tester.params.nemesis.resolve(NemesisRunnerConfig()))
 
     collected_disrupt_methods_names = [disrupt.__class__.__name__ for disrupt in sisyphus_nemesis.disruptions_list]
 
