@@ -16,6 +16,7 @@ from cassandra import OperationTimedOut, ReadTimeout
 
 import sdcm.scan_operation_thread
 from sdcm.scan_operation_thread import PrometheusDBStats, ScanOperationThread, ThreadParams
+from sdcm.sct_config.nemesis_runners import NemesisDefaults
 from sdcm.test_config import TestConfig
 from sdcm.utils.decorators import Retry, retrying
 from sdcm.utils.issues import SkipPerIssues
@@ -46,7 +47,7 @@ class DBCluster(DummyDbCluster):
     def __init__(self, connection_mock, nodes, params):
         super().__init__(nodes, params=params)
         self.connection_mock = connection_mock
-        self.params = {"nemesis_seed": [1]}
+        self.params = {"nemesis": NemesisDefaults(seed=1)}
 
     def get_non_system_ks_cf_list(*args, **kwargs):
         return ["test", "a.b"]

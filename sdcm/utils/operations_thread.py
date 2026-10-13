@@ -120,8 +120,7 @@ class OperationThread:
         self.thread_stats = OperationThreadStats()
         self.log = logging.getLogger(self.__class__.__name__)
         self.log.debug("Thread params: %s", thread_params)
-        # ClusterTester.setUp resolves nemesis_seed before any thread starts, so the first entry is always there.
-        self.generator = random.Random(self.thread_params.db_cluster.params.get("nemesis_seed")[0])
+        self.generator = random.Random(self.thread_params.db_cluster.params.get("nemesis").seed)
         self._thread = threading.Thread(daemon=True, name=f"{self.__class__.__name__}_{thread_name}", target=self.run)
         self.termination_event = thread_params.termination_event
 

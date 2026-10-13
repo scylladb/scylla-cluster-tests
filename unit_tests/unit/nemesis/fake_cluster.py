@@ -6,10 +6,10 @@ from unittest.mock import MagicMock
 
 from sdcm.cluster import BaseScyllaCluster
 from sdcm.nemesis.utils.node_allocator import NemesisNodeAllocator
+from sdcm.sct_config.nemesis_runners import NemesisDefaults
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
-# nemesis_seed is resolved by ClusterTester.setUp before any runner exists; the fakes carry one.
-PARAMS = dict(nemesis_interval=1, nemesis_filter_seeds=False, nemesis_seed=[1])
+PARAMS = dict(nemesis=NemesisDefaults())
 
 
 @dataclass
