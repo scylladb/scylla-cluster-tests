@@ -1,9 +1,7 @@
+# Shortens RPC dictionary training so advanced RPC compression (on by default) uses dictionaries early in a test,
+# and gives zstd a CPU budget so RPC compression uses zstd as well as lz4.
 append_scylla_yaml:
   rpc_dict_training_min_time_seconds: 900
   rpc_dict_update_period_seconds: 150
   rpc_dict_training_min_bytes: 100000000
   internode_compression_zstd_max_cpu_fraction: 0.05
-  rpc_dict_training_when: 'when_leader'
-  internode_compression_enable_advanced: true
-
-internode_compression: 'all'
