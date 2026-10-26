@@ -1052,7 +1052,7 @@ More arguments to append to oracle command line
 
 More configuration to append to /etc/scylla/scylla.yaml
 
-**default:** {'rf_rack_valid_keyspaces': True}
+**default:** {'rf_rack_valid_keyspaces': True, 'internode_compression_enable_advanced': True, 'rpc_dict_training_when': 'when_leader'}
 
 **type:** dict_or_str
 
@@ -3336,9 +3336,9 @@ AWS region holding the KeyStore secrets when keystore_backend=secretsmanager (de
 
 ## **internode_compression** / SCT_INTERNODE_COMPRESSION
 
-scylla option: internode_compression
+Scylla `internode_compression` in scylla.yaml: which inter-node traffic to compress -- 'all', 'dc' (between datacenters only), 'rack' (between racks only) or 'none'.
 
-**default:** N/A
+**default:** rack
 
 **type:** str (appendable)
 
