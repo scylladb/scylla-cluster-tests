@@ -106,7 +106,7 @@ class ScyllaConfigMixin(BaseModel):
         appendable=False,
     )
     internode_compression: String = SctField(
-        description="Scylla `internode_compression` in scylla.yaml: which inter-node traffic to compress -- 'all', 'dc' (between datacenters only) or 'none'.",
+        description="Scylla `internode_compression` in scylla.yaml: which inter-node traffic to compress -- 'all', 'dc' (between datacenters only), 'rack' (between racks only) or 'none'.",
     )
     internode_encryption: String = SctField(
         description="Scylla sub option of server_encryption_options: internode_encryption.",
