@@ -195,7 +195,7 @@ def runner_entries(
         runner_options |= shared or {}
         if class_name == "FixedOrderMonkey" and "selector" in runner_options:
             selector = runner_options["selector"]
-            order = [name.strip() for name in YAML(typ="safe").load(selector.text).split(",")]
+            order = [name.strip() for name in YAML(typ="safe").load(selector.text).split(",") if name.strip()]
             order_leaf = Leaf(json.dumps(order), selector.comment, selector.above)
             runner_options = {
                 ("order" if option == "selector" else option): (order_leaf if option == "selector" else value)

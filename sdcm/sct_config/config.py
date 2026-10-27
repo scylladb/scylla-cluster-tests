@@ -1824,6 +1824,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
 
         if self.get("n_db_nodes"):
             self._validate_seeds_number()
+            self._validate_nemesis_can_run_on_non_seed()
             self._validate_number_of_db_nodes_divides_by_az_number()
 
         if self.get("use_zero_nodes"):
@@ -2266,6 +2267,17 @@ class SCTConfiguration(*CONFIG_GROUPS):
             f"Seeds number ({seeds_num}) should be not more then nodes number ({num_of_db_nodes})"
         )
 
+    def _validate_nemesis_can_run_on_non_seed(self) -> None:
+        """Fail when a runner targets non-seed nodes only, but every node of the cluster is a seed."""
+        seeds_num = self.get("seeds_num")
+        num_of_db_nodes = sum(self.get("n_db_nodes")) + self.get("add_node_cnt")
+        for runner_class, runner_config in self.nemesis.resolve_runners():
+            if runner_class.__name__ != "NoOpMonkey" and runner_config.filter_seeds:
+                assert num_of_db_nodes > seeds_num, (
+                    f"Nemesis runner {runner_class.__name__} cannot run when `filter_seeds` is true "
+                    "and seeds number is equal to nodes number"
+                )
+
     def _validate_number_of_db_nodes_divides_by_az_number(self):
         if self.get("cluster_backend").startswith("k8s"):
             return
@@ -2351,7 +2363,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
                         )
 
         # Validate nemesis.grow_shrink.instance_type
-        if instance_type := self.get("nemesis.grow_shrink.instance_type"):
+        if instance_type := self.nemesis.grow_shrink.instance_type:
             match backend:
                 case "aws":
                     for region in self.region_names:

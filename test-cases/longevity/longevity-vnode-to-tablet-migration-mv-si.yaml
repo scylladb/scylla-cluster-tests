@@ -30,8 +30,11 @@ round_robin: true
 
 instance_type_db: 'i8g.xlarge'
 
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_interval: 15
+nemesis:
+  runners:
+    - SisyphusMonkey:
+        interval: 15
+  during_prepare: false
 
 user_prefix: 'longevity-vnode-to-tablet-migration-mv-si'
 
@@ -40,8 +43,6 @@ client_encrypt: true
 
 hinted_handoff: 'enabled'
 parallel_node_operations: true
-
-nemesis_during_prepare: false
 
 # CREATE INDEX cannot set tombstone_gc or compaction, so the backing views are altered.
 pre_create_keyspace:

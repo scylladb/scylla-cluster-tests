@@ -29,10 +29,13 @@ round_robin: true
 
 instance_type_db: 'i8g.xlarge'
 
-nemesis_class_name: 'SisyphusMonkey'
-# disk utilization depends on IncrementalCompactionStrategy; keep it for the whole run
-nemesis_selector: 'not ModifyTableCompactionMonkey and not ModifyTableTwcsWindowSizeMonkey'
-nemesis_interval: 15
+nemesis:
+  runners:
+    - SisyphusMonkey:
+        # disk utilization depends on IncrementalCompactionStrategy; keep it for the whole run
+        selector: 'not ModifyTableCompactionMonkey and not ModifyTableTwcsWindowSizeMonkey'
+        interval: 15
+  during_prepare: false
 
 user_prefix: 'longevity-multi-dc-30-percent'
 
@@ -43,8 +46,6 @@ client_encrypt: true
 
 hinted_handoff: 'enabled'
 parallel_node_operations: true
-
-nemesis_during_prepare: false
 
 # fill_percent is the share of the usable /var/lib/scylla disk (per node, after RF) the prepare phase writes.
 # Every DC holds a full copy of the data, so the rows are sized from the node count of one DC.

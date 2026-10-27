@@ -48,12 +48,13 @@ grow_cluster_during_stress: false
 nemesis:
   runners:
     - NoOpMonkey: {}
-nemesis_class_name: 'NoOpMonkey'
-nemesis_during_prepare: true
-nemesis_interval: 5
-nemesis_add_node_cnt: 3
-
-nemesis_filter_seeds: false
+  during_prepare: true
+  interval: 5
+  grow_shrink:
+    add_node_cnt: 3
+    double_load_duration: 0
+  filter_seeds: false
+  multiply_factor: 2
 
 seeds_selector: "all"
 seeds_num: 1
@@ -227,8 +228,6 @@ gce_pd_standard_disk_size_db: 0
 install_mode: 'repo'  # install from scylla_repo
 run_db_node_benchmarks: false
 
-nemesis_multiply_factor: 2
-
 # Only the keys that sign the repos SCT installs from; both are published on downloads.scylladb.com/downloads/gpg/
 scylla_apt_keys:
   - 'A43E06657BAC99E3'  # ScyllaDB Package Signing Key 2024 (RSA): 2025.x, 6.2, Manager 3.3-3.8
@@ -323,7 +322,6 @@ scylla_doctor_version: "1.15"
 scylla_doctor_full_tarball_url: null
 run_scylla_doctor_only: false
 scylla_doctor_edition: "basic"
-nemesis_double_load_during_grow_shrink_duration: 0
 
 enterprise_disable_kms: false
 enable_kms_key_rotation: true

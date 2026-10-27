@@ -300,7 +300,7 @@ const TYPES = {
     docs: "docs/longevity.md", name: "Longevity", backends: null, db: [6], loaders: [2], monitor: 1, nemesis: true, mgmt: true, backup: true,
     what: "Long-running mixed load with chaos. Scylla Manager (server on the monitor, agent on every DB node) runs backup, restore and repair nemeses against the backend's object storage.",
     module: "longevity_test.py · LongevityTest.test_custom_time", example: "test-cases/longevity/longevity-100gb-4h.yaml",
-    keys: ["n_db_nodes", "n_loaders", "stress_cmd", "prepare_write_cmd", "nemesis_class_name", "nemesis_selector", "use_mgmt", "backup_bucket_location"],
+    keys: ["n_db_nodes", "n_loaders", "stress_cmd", "prepare_write_cmd", "nemesis", "use_mgmt", "backup_bucket_location"],
   },
   performance: {
     docs: "docs/performance/README.md", name: "Performance (throughput steps)", backends: [...VM_BACKENDS, "xcloud", "minicloud"], db: [3], loaders: [4], monitor: 1, nemesis: false, mgmt: false,

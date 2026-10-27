@@ -142,7 +142,7 @@ from sdcm.remote import LOCALRUNNER, RemoteCmdRunnerBase
 from sdcm.reporting.tooling_reporter import PythonDriverReporter
 from sdcm.scan_operation_thread import ScanOperationThread
 from sdcm.sct_config import init_and_verify_sct_config
-from sdcm.sct_config.nemesis_runners import NemesisThread
+from sdcm.sct_config.sections.nemesis import NemesisThread
 from sdcm.sct_events import Severity
 from sdcm.sct_events.events_analyzer import stop_events_analyzer
 from sdcm.sct_events.file_logger import get_events_grouped_by_category, get_logger_event_summary
@@ -1636,7 +1636,7 @@ class ClusterTester(unittest.TestCase):
 
     def get_nemesis_class(self) -> list[NemesisThread]:
         """Return the runner class and resolved config of each `nemesis.runners` entry, one per nemesis thread."""
-        nemesis_threads = self.params.nemesis.nemesis_threads()
+        nemesis_threads = self.params.nemesis.resolve_runners()
         self.log.debug("Nemesis threads %s", nemesis_threads)
         return nemesis_threads
 

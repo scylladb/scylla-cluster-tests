@@ -18,7 +18,7 @@ automatic `SCT_*` environment form (the code reads no bare `MINICLOUD_*` variabl
 | `n_vector_store_nodes` | 1 guest each | Vector-store tests |
 | `cluster_target_size` | 1 guest per node above `n_db_nodes` | **This**, not `n_db_nodes`, is what the memory gate budgets for a growing test |
 | `add_node_cnt` | none directly | How many nodes are added per step; smaller means more steps, longer run |
-| `nemesis_add_node_cnt` | 1 db guest each, per nemesis thread whose selection can hold a `disruptive` nemesis | The gate counts the nodes a nemesis can add. Set it to `0` for a run whose nemeses add no node |
+| `nemesis.grow_shrink.add_node_cnt` | 1 db guest each, per nemesis runner whose selection can hold a `disruptive` nemesis | The gate counts the nodes a nemesis can add. Set it to `0` for a run whose nemeses add no node |
 
 `GUEST_NODE_COUNT_PARAMS` and `ORACLE_GUEST_DB_TYPES` in `sdcm/utils/minicloud/preflight.py`
 are the authority if they ever diverge from this table.

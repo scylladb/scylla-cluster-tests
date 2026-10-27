@@ -24,7 +24,7 @@ from unit_tests.unit.nemesis.execute_nemesis import (
     PrecheckSkipNemesis,
     TestNemesisRunner,
 )
-from unit_tests.unit.nemesis.fake_cluster import PARAMS, FakeTester
+from unit_tests.unit.nemesis.fake_cluster import FakeTester
 
 # Fields that vary with time or identity — excluded from full-dict event assertions.
 _TIMESTAMP_FIELDS = frozenset({"event_id", "event_timestamp", "begin_timestamp", "end_timestamp", "source_timestamp"})
@@ -86,7 +86,7 @@ def disruption_end_events(events_fixture) -> list[dict]:
 def runner(events_function_scope):
     """A TestNemesisRunner with a fresh FakeEventsDevice per test."""
     termination_event = threading.Event()
-    tester = FakeTester(params=PARAMS)
+    tester = FakeTester()
     tester.db_cluster.check_cluster_health = MagicMock()
     tester.db_cluster.test_config = MagicMock()
     instance = TestNemesisRunner(tester, termination_event, runner_config())
@@ -174,13 +174,13 @@ def test_precheck_partitions_mixed_list(runner):
 
 
 # ---------------------------------------------------------------------------
-# Duplicate deduplication (nemesis_multiply_factor > 1)
+# Duplicate deduplication (`multiply_factor` > 1)
 # ---------------------------------------------------------------------------
 
 
 def test_duplicate_instances_all_pruned_reported_once(runner, argus_mock, events_function_scope):
     """When disruptions_list contains N copies of the same excluded class
-    (nemesis_multiply_factor > 1), the Argus report, excluded list, and
+    (`multiply_factor` > 1), the Argus report, excluded list, and
     DisruptionEvent are each emitted exactly once — not N times.
     """
     runner.disruptions_list = [PrecheckSkipNemesis(runner)] * 3

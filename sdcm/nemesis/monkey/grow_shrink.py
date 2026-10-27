@@ -43,7 +43,7 @@ class GrowShrinkClusterNemesis(NemesisBaseClass):
 
     def disrupt(self):
         """Add nodes, optionally double the load while they are present, then decommission them."""
-        nemesis_config = self.runner.tester.params.get("nemesis")
+        nemesis_config = self.runner.tester.params.nemesis
         sleep_time_between_ops = nemesis_config.sequence_sleep_between_ops
         if not self.runner.has_steady_run and sleep_time_between_ops:
             self.runner.steady_state_latency()

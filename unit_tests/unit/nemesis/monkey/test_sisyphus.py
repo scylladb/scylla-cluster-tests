@@ -12,7 +12,7 @@ from sdcm.nemesis.monkey.runners import SisyphusMonkey
 from sdcm.nemesis.utils.node_allocator import NemesisNodeAllocator
 from unit_tests.lib.fake_tester import ClusterTesterForTests
 from unit_tests.unit.nemesis import TestNemesisClass, runner_config
-from unit_tests.unit.nemesis.fake_cluster import PARAMS, Cluster, FakeTester, Node
+from unit_tests.unit.nemesis.fake_cluster import Cluster, FakeTester, Node
 
 
 # Use multiple inheritance to ensure we override registry after Nemesis but before Sisyphus
@@ -23,8 +23,8 @@ class FakeSisyphusMonkey(SisyphusMonkey, TestNemesisClass):
 
 @pytest.fixture()
 def get_sisyphus():
-    def _create_sisyphus(params=PARAMS):
-        return FakeSisyphusMonkey(FakeTester(params=params), None, runner_config())
+    def _create_sisyphus():
+        return FakeSisyphusMonkey(FakeTester(), None, runner_config())
 
     return _create_sisyphus
 
@@ -37,18 +37,18 @@ def tester(tmp_path):
     cluster_tester._init_params()
     cluster_tester.db_cluster = Cluster(nodes=[Node(), Node()])
     cluster_tester.db_cluster.params = cluster_tester.params
-    cluster_tester.params["nemesis_multiply_factor"] = 1
+    cluster_tester.params.nemesis.multiply_factor = 1
     cluster_tester.nemesis_allocator = NemesisNodeAllocator(cluster_tester)
     return cluster_tester
 
 
 @pytest.mark.parametrize("seed", [pytest.param(0, id="seed-zero"), pytest.param(7, id="any-seed")])
 def test_same_seed_yields_same_disruption_order(seed):
-    """Two runners built with the same nemesis_seed shuffle the disruptions identically, including
+    """Two runners built with the same seed shuffle the disruptions identically, including
     seed 0, which used to be treated as "no seed" and fell back to an unseeded generator.
     """
-    first = FakeSisyphusMonkey(FakeTester(params=PARAMS), nemesis_seed=seed)
-    second = FakeSisyphusMonkey(FakeTester(params=PARAMS), nemesis_seed=seed)
+    first = FakeSisyphusMonkey(FakeTester(), None, runner_config(seed=seed))
+    second = FakeSisyphusMonkey(FakeTester(), None, runner_config(seed=seed))
 
     assert first.nemesis_seed == seed
     assert first._disruption_list_names == second._disruption_list_names

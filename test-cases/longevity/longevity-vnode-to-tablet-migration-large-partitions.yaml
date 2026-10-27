@@ -36,17 +36,18 @@ sizing_loader:
   vcpu: 16
   memory: '>=32'
 
-nemesis_class_name: 'SisyphusMonkey'
-# disk utilization depends on IncrementalCompactionStrategy; keep it for the whole run
-nemesis_selector: 'not ModifyTableCompactionMonkey and not ModifyTableTwcsWindowSizeMonkey'
-nemesis_interval: 15
+nemesis:
+  runners:
+    - SisyphusMonkey:
+        # disk utilization depends on IncrementalCompactionStrategy; keep it for the whole run
+        selector: 'not ModifyTableCompactionMonkey and not ModifyTableTwcsWindowSizeMonkey'
+        interval: 15
+  during_prepare: false
 
 user_prefix: 'longevity-vnode-to-tablet-migration-large-partitions'
 
 server_encrypt: true
 client_encrypt: true
-
-nemesis_during_prepare: false
 
 # Major-compact and wait for compactions to settle before the pre-migration benchmark.
 # Right after the bulk load the many uncompacted sstables make reads too slow for the
