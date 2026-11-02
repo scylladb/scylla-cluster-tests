@@ -21,6 +21,7 @@ from ssh2.exceptions import AuthenticationError
 
 from sdcm.remote.base import RetryableNetworkException
 from sdcm.remote.libssh2_client.exceptions import ConnectTimeout, FailedToRunCommand
+from sdcm.sct_config.sections.agent import AgentConfig
 
 
 def _remoter_error(ssh_error: Exception) -> RetryableNetworkException:
@@ -44,7 +45,7 @@ def test_provision_resources_sends_error_event_to_argus():
             "user_prefix": "test",
             "test_id": "test-id-12345",
             "logs_transport": "none",
-            "agent": {"enabled": False},
+            "agent": AgentConfig(enabled=False),
         }.get(key, default)
         mock_config.return_value = mock_params
 
