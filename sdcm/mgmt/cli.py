@@ -642,22 +642,25 @@ class RestoreTask(ManagerTask):
 
         It parses the 'Keyspace' progress table and extracts the 'Size' column.
         System keyspaces are included; caller may filter them out.
+        The table parser splits the rclone "X% | Y%" 'Progress' cell in two, so the 'Size' cell is
+        addressed from the row end, by its distance from the end of the header row. This way columns
+        appended by newer Manager versions (e.g. 'Method') don't shift it.
 
         Example output table:
 
-        ╭───────────────────────────────────┬───────────┬────────────┬────────────┬────────────┬────────╮
-        │ Keyspace                          │  Progress │       Size │    Success │ Downloaded │ Failed │
-        ├───────────────────────────────────┼───────────┼────────────┼────────────┼────────────┼────────┤
-        │ 128gb_twcs_quorum_1024_1_2025_2_5 │ 100% | 0% │ 404.545GiB │ 404.545GiB │         0B │     0B │
-        │ system_traces                     │      100% │         0B │         0B │         0B │     0B │
-        │ system_replicated_keys            │      100% │         0B │         0B │         0B │     0B │
-        │ system_distributed                │      100% │         0B │         0B │         0B │     0B │
-        ╰───────────────────────────────────┴───────────┴────────────┴────────────┴────────────┴────────╯
+        ╭───────────────────────────────────┬───────────┬────────────┬────────────┬────────────┬────────┬────────╮
+        │ Keyspace                          │  Progress │       Size │    Success │ Downloaded │ Failed │ Method │
+        ├───────────────────────────────────┼───────────┼────────────┼────────────┼────────────┼────────┼────────┤
+        │ 128gb_twcs_quorum_1024_1_2025_2_5 │ 100% | 0% │ 404.545GiB │ 404.545GiB │         0B │     0B │ rclone │
+        │ system_traces                     │      100% │         0B │         0B │         0B │     0B │ -      │
+        │ system_replicated_keys            │      100% │         0B │         0B │         0B │     0B │ -      │
+        │ system_distributed                │      100% │         0B │         0B │         0B │     0B │ -      │
+        ╰───────────────────────────────────┴───────────┴────────────┴────────────┴────────────┴────────┴────────╯
         """
         sizes: dict[str, int] = {}
         res = self.progress_string()
         try:
-            header_index = res.index(["Keyspace", "Progress", "Size", "Success", "Downloaded", "Failed"])
+            header_index = [row[:3] for row in res].index(["Keyspace", "Progress", "Size"])
             rows = res[header_index + 1 :]
         except ValueError as ex:
             LOGGER.warning("Failed to find 'Keyspace' progress table in the sctool restore progress output: %s", ex)
@@ -674,10 +677,11 @@ class RestoreTask(ManagerTask):
                         continue
             return sizes
 
+        size_offset = len(res[header_index]) - res[header_index].index("Size")
         for row in rows:
             if len(row) < 6:
                 break  # end of table or separator
-            keyspace, *_middle, size_str, _success, _downloaded, _failed = row
+            keyspace, size_str = row[0], row[-size_offset]
             try:
                 sizes[keyspace] = parse_size_to_bytes(size_str)
             except Exception:  # noqa: BLE001

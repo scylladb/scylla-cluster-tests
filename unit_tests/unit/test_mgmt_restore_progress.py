@@ -68,3 +68,74 @@ def test_restore_task_bandwidth_is_parsed_from_both_header_variants(bandwidth_se
     task = restore_task_with_progress(RESTORE_PROGRESS_HEADER + bandwidth_section + keyspaces_section)
 
     assert (task.download_bw, task.load_and_stream_bw) == expected
+
+
+@pytest.mark.parametrize(
+    "keyspaces_table",
+    [
+        pytest.param(
+            """
+            ╭───────────────┬───────────┬────────┬─────────┬────────────┬────────╮
+            │ Keyspace      │  Progress │   Size │ Success │ Downloaded │ Failed │
+            ├───────────────┼───────────┼────────┼─────────┼────────────┼────────┤
+            │ ks            │ 77% | 88% │   180B │    140B │       160B │     0B │
+            │ system_traces │      100% │ 1.5KiB │  1.5KiB │     1.5KiB │     0B │
+            ╰───────────────┴───────────┴────────┴─────────┴────────────┴────────╯
+            """,
+            id="rclone-without-method-column",
+        ),
+        pytest.param(
+            """
+            ╭───────────────┬───────────┬────────┬─────────┬────────────┬────────┬────────╮
+            │ Keyspace      │  Progress │   Size │ Success │ Downloaded │ Failed │ Method │
+            ├───────────────┼───────────┼────────┼─────────┼────────────┼────────┼────────┤
+            │ ks            │ 77% | 88% │   180B │    140B │       160B │     0B │ rclone │
+            │ system_traces │      100% │ 1.5KiB │  1.5KiB │     1.5KiB │     0B │ rclone │
+            ╰───────────────┴───────────┴────────┴─────────┴────────────┴────────┴────────╯
+            """,
+            id="rclone-with-method-column",
+        ),
+        pytest.param(
+            """
+            +---------------+-----------+--------+---------+------------+--------+--------+
+            | Keyspace      |  Progress |   Size | Success | Downloaded | Failed | Method |
+            +---------------+-----------+--------+---------+------------+--------+--------+
+            | ks            | 77% | 88% |   180B |    140B |       160B |     0B | rclone |
+            | system_traces |      100% | 1.5KiB |  1.5KiB |     1.5KiB |     0B | rclone |
+            +---------------+-----------+--------+---------+------------+--------+--------+
+            """,
+            id="rclone-with-method-column-ascii-borders",
+        ),
+        pytest.param(
+            """
+            ╭───────────────┬──────────┬────────┬─────────┬────────────┬────────┬────────╮
+            │ Keyspace      │ Progress │   Size │ Success │ Downloaded │ Failed │ Method │
+            ├───────────────┼──────────┼────────┼─────────┼────────────┼────────┼────────┤
+            │ ks            │      77% │   180B │    140B │         0B │     0B │ native │
+            │ system_traces │     100% │ 1.5KiB │  1.5KiB │         0B │     0B │ native │
+            ╰───────────────┴──────────┴────────┴─────────┴────────────┴────────┴────────╯
+            """,
+            id="native-with-method-column",
+        ),
+        pytest.param(
+            """
+            ╭───────────────┬──────────┬────────┬─────────┬────────────┬────────┬────────────────╮
+            │ Keyspace      │ Progress │   Size │ Success │ Downloaded │ Failed │ Method         │
+            ├───────────────┼──────────┼────────┼─────────┼────────────┼────────┼────────────────┤
+            │ ks            │      77% │   180B │    140B │        60B │     0B │ native, rclone │
+            │ system_traces │       0% │ 1.5KiB │      0B │         0B │     0B │ -              │
+            ╰───────────────┴──────────┴────────┴─────────┴────────────┴────────┴────────────────╯
+            """,
+            id="mixed-and-unknown-methods",
+        ),
+    ],
+)
+def test_restore_task_keyspace_sizes_come_from_the_size_column(keyspaces_table):
+    """Newer Manager versions append the 'Method' column to the keyspace table and the rclone "X% | Y%"
+    progress cell is split in two by the table parser, with UTF-8 and ASCII borders alike. Sizes must
+    be read from the 'Size' column (not 'Success') with a single sctool call.
+    """
+    task = restore_task_with_progress(RESTORE_PROGRESS_HEADER + dedent(keyspaces_table))
+
+    assert task.restored_keyspace_sizes() == {"ks": 180, "system_traces": 1536}
+    assert task.manager_node.remoter.sudo.call_count == 1
