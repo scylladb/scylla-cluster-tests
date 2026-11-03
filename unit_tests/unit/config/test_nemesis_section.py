@@ -102,6 +102,34 @@ def test_append_on_section_list_from_env(config_files, monkeypatch):
     assert [runner.class_name for runner in conf.nemesis.runners] == ["NoOpMonkey", "SisyphusMonkey"]
 
 
+def test_env_var_sets_option_two_levels_deep(config_files, monkeypatch):
+    monkeypatch.setenv("SCT_NEMESIS__GROW_SHRINK__INSTANCE_TYPE", "i4i.large")
+    monkeypatch.setenv("SCT_NEMESIS__GROW_SHRINK__ADD_NODE_CNT", "5")
+
+    conf = config_files()
+
+    assert (conf.nemesis.grow_shrink.instance_type, conf.nemesis.grow_shrink.add_node_cnt) == ("i4i.large", 5)
+    assert conf.nemesis.grow_shrink.double_load_duration == 0, "from defaults/test_default.yaml"
+
+
+def test_env_var_two_levels_deep_merges_into_whole_section_json(config_files, monkeypatch):
+    monkeypatch.setenv("SCT_NEMESIS", '{"interval": 11, "grow_shrink": {"add_node_cnt": 5}}')
+    monkeypatch.setenv("SCT_NEMESIS__GROW_SHRINK__INSTANCE_TYPE", "i4i.large")
+
+    conf = config_files()
+
+    assert conf.nemesis.interval == 11
+    assert (conf.nemesis.grow_shrink.add_node_cnt, conf.nemesis.grow_shrink.instance_type) == (5, "i4i.large")
+
+
+def test_env_var_sub_option_of_value_set_whole_fails(config_files, monkeypatch):
+    monkeypatch.setenv("SCT_NEMESIS__GROW_SHRINK", '{"add_node_cnt": 5}')
+    monkeypatch.setenv("SCT_NEMESIS__GROW_SHRINK__INSTANCE_TYPE", "i4i.large")
+
+    with pytest.raises(ValueError, match="SCT_NEMESIS__GROW_SHRINK"):
+        config_files()
+
+
 def test_runner_entry_dumps_only_options_it_sets(config_files, monkeypatch):
     monkeypatch.setenv("SCT_NEMESIS__RUNNERS", '[{"NoOpMonkey": {"interval": 1}}]')
 

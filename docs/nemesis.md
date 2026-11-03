@@ -116,7 +116,7 @@ The `selector`, `interval`, `seed`, `filter_seeds` and `multiply_factor` of the 
 
 Config layers (defaults, config files, environment) merge the `nemesis` section field by field, so a file setting `nemesis: {interval: 10}` keeps every other default. `runners` is a list: a later layer that sets it replaces the whole list, or extends it with `["++", {SisyphusMonkey: {}}]`.
 
-From the environment, set a scalar field with `SCT_NEMESIS__<FIELD>` (e.g. `SCT_NEMESIS__INTERVAL=10`). `SCT_NEMESIS`, `SCT_NEMESIS__RUNNERS` and `SCT_NEMESIS__GROW_SHRINK` take a YAML or JSON string:
+From the environment, set a field with `SCT_NEMESIS__<FIELD>`, nesting further with `__` (e.g. `SCT_NEMESIS__INTERVAL=10`, `SCT_NEMESIS__GROW_SHRINK__INSTANCE_TYPE=i4i.large`). `SCT_NEMESIS`, `SCT_NEMESIS__RUNNERS` and `SCT_NEMESIS__GROW_SHRINK` also take a YAML or JSON string:
 
 ```bash
 export SCT_NEMESIS__RUNNERS='[{SisyphusMonkey: {selector: "not disruptive"}}]'
