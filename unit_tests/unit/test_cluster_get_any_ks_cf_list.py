@@ -104,7 +104,25 @@ def test_parse_cfstats_partitions():
     }
 
 
-def _get_any_ks_cf_list(db_node, tables=CFSTATS_TABLES):
+def _fake_reads(tables_with_rows=(), failing_tables=(), tables_with_more_pages=()):
+    def execute_concurrent(session, statements, **kwargs):
+        return [
+            (False, ValueError("date value out of range"))
+            if any(t in query for t in failing_tables)
+            else (
+                True,
+                unittest.mock.MagicMock(
+                    one=lambda q=query: ("row",) if any(t in q for t in tables_with_rows) else None,
+                    has_more_pages=any(t in query for t in tables_with_more_pages),
+                ),
+            )
+            for query, _ in statements
+        ]
+
+    return execute_concurrent
+
+
+def _get_any_ks_cf_list(db_node, tables=CFSTATS_TABLES, tables_with_rows=()):
     # system_schema.columns returns a row per column, MVs and index views included
     rows = [
         SimpleNamespace(keyspace_name=ks, table_name=table, type=col_type)
@@ -113,7 +131,10 @@ def _get_any_ks_cf_list(db_node, tables=CFSTATS_TABLES):
     ]
     db_cluster = DummyScyllaCluster([])
     db_cluster.cql_connection_patient = unittest.mock.MagicMock()
-    with unittest.mock.patch("sdcm.cluster.PageFetcher") as page_fetcher:
+    with (
+        unittest.mock.patch("sdcm.cluster.PageFetcher") as page_fetcher,
+        unittest.mock.patch("sdcm.cluster.execute_concurrent", side_effect=_fake_reads(tables_with_rows)),
+    ):
         page_fetcher.return_value.request_all.return_value.all_data.return_value = rows
         return sorted(db_cluster.get_any_ks_cf_list(db_node))
 
@@ -159,3 +180,47 @@ def test_get_any_ks_cf_list_cfstats_timeout_scales_with_tables():
 
     _get_any_ks_cf_list(db_node, [(f"ks{i}", "t") for i in range(5000)])
     assert db_node.run_nodetool.call_args.kwargs["timeout"] == 500
+
+
+def test_get_any_ks_cf_list_keeps_table_with_rows_but_no_sstable_partitions():
+    """SCT-1380: a logstor table has no sstables, so cfstats estimates 0 partitions; a CQL read must decide."""
+    db_node = unittest.mock.MagicMock()
+    db_node.run_nodetool.return_value = Result(stdout=CFSTATS_ALL)
+
+    assert _get_any_ks_cf_list(db_node, tables_with_rows=['"empty_t2"']) == [
+        'ks1."MixedCase"',
+        "ks1.mv1",
+        "ks1.t1",
+        "ks1.t1_v_idx_index",
+        "ks2.empty_t2",
+        "ks2.t2",
+    ]
+
+
+def test_tables_with_rows_skips_system_tables_and_failed_reads():
+    db_cluster = DummyScyllaCluster([])
+    with unittest.mock.patch(
+        "sdcm.cluster.execute_concurrent",
+        side_effect=_fake_reads(tables_with_rows=['"t1"', '"t2"'], failing_tables=['"t2"']),
+    ) as execute_concurrent:
+        tables = db_cluster._tables_with_rows(
+            unittest.mock.MagicMock(), {"system_schema.dropped_columns", "ks1.t1", "ks1.t2", "ks1.t3"}
+        )
+
+    assert tables == {"ks1.t1"}
+    queried = sorted(query for query, _ in execute_concurrent.call_args.args[1])
+    assert queried == [
+        'SELECT * FROM "ks1"."t1" LIMIT 1',
+        'SELECT * FROM "ks1"."t2" LIMIT 1',
+        'SELECT * FROM "ks1"."t3" LIMIT 1',
+    ]
+    assert execute_concurrent.call_args.kwargs["raise_on_first_error"] is False
+
+
+def test_tables_with_rows_keeps_table_with_empty_first_page():
+    """Scylla cuts a page after query_tombstone_page_limit tombstones, even an empty one."""
+    db_cluster = DummyScyllaCluster([])
+    with unittest.mock.patch(
+        "sdcm.cluster.execute_concurrent", side_effect=_fake_reads(tables_with_more_pages=['"deleted"'])
+    ):
+        assert db_cluster._tables_with_rows(unittest.mock.MagicMock(), {"ks1.deleted", "ks1.empty"}) == {"ks1.deleted"}
