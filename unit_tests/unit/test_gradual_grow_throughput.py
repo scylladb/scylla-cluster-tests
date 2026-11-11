@@ -252,6 +252,18 @@ def test_check_latency_during_steps_tolerates_an_unfilled_results_file(tmp_path,
     assert results_file.exists()
 
 
+def test_check_latency_during_steps_tolerates_a_missing_results_file(tmp_path):
+    """Processing a step's results removes the file, and TestConfig creates it only once. When the next step
+    collects nothing, the file is missing: that step must be reported without latencies, so the search reruns
+    it, rather than end the run on FileNotFoundError.
+    """
+    instance = SimpleNamespace(latency_results_file=str(tmp_path / "missing.json"), log=logging.getLogger(__name__))
+
+    result = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.check_latency_during_steps(instance, "step")
+
+    assert result == {"step": {"step": "step", "legend": "", "cycles": []}}
+
+
 def test_check_latency_during_steps_still_processes_collected_results(tmp_path):
     """The happy path is untouched: the results are processed and the file is consumed."""
     collected = {"unthrottled": {"legend": "Gradual test step unthrottled op/s", "cycles": [{"duration": "0:10:00"}]}}
@@ -334,8 +346,44 @@ def test_run_step_skips_a_queue_that_carries_no_tags():
     assert decorator_input == {"hdr_tags": ["WRITE-st"]}
 
 
+@pytest.mark.parametrize("stop_test_on_failure", [True, False])
+def test_run_step_passes_stop_test_on_failure_to_every_stress_command(stop_test_on_failure):
+    started = []
+
+    def run_stress_thread(**params):
+        started.append(params)
+        return SimpleNamespace(hdr_tags=["WRITE-st"])
+
+    instance = SimpleNamespace(
+        log=logging.getLogger(__name__),
+        run_stress_thread=run_stress_thread,
+        get_stress_results=lambda queue, store_results: [{"op rate": "1000"}],
+    )
+    gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
+        instance, ["cmd-0", "cmd-1"], {}, None, stop_test_on_failure=stop_test_on_failure
+    )
+    assert [params["stop_test_on_failure"] for params in started] == [stop_test_on_failure] * 2
+
+
 def test_latency_decorator_finds_the_tags_run_step_returns():
     """The wiring that broke: what run_step returns must be what _find_hdr_tags picks up."""
     res = _run_step([["WRITE-st"], ["READ-st"]])
     kwargs = {"stress_cmds": ["stress-cmd-0", "stress-cmd-1"], "step_params": {}, "step_duration": None}
     assert _find_hdr_tags(kwargs, res, object()) == ["WRITE-st", "READ-st"]
+
+
+@pytest.mark.parametrize(
+    "rate, num_loaders, expected",
+    [
+        pytest.param("100", 8, "--rate=13", id="remainder_rounded_up"),
+        pytest.param("104", 8, "--rate=13", id="divisible"),
+        pytest.param("unthrottled", 8, "", id="unthrottled"),
+    ],
+)
+def test_current_throttle_offers_the_whole_rate(rate, num_loaders, expected):
+    """The commands together offer the whole rate: a remainder rounds the rate of each command up."""
+    stress_cmd = "latte run --function read data_dir/latte/latte_cs_alike.rn"
+    throttle = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.current_throttle(
+        {"rate": rate}, num_loaders, 1, stress_cmd
+    )
+    assert throttle == expected
