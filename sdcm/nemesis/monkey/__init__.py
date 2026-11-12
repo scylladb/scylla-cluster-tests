@@ -551,33 +551,6 @@ class MemoryStressMonkey(NemesisBaseClass):
         self.runner.disrupt_memory_stress()
 
 
-class ToggleAuditNemesisSyslog(NemesisBaseClass):
-    """Enable audit logging to syslog for all categories, verify it, narrow the categories and verify DDL logs."""
-
-    disruptive = True
-    schema_changes = True
-    config_changes = True
-    free_tier_set = True
-
-    def disrupt(self):
-        """Toggle syslog auditing."""
-        self.runner.disrupt_toggle_audit_syslog()
-
-
-class ToggleAuditRulesNemesisSyslog(NemesisBaseClass):
-    """Enable audit logging to syslog via audit_rules, verify it, narrow the categories and verify DDL logs."""
-
-    disruptive = True
-    schema_changes = True
-    config_changes = True
-    free_tier_set = True
-    additional_configs = ["configurations/toggle-audit-rules-nemesis.yaml"]
-
-    def disrupt(self):
-        """Toggle syslog audit rules."""
-        self.runner.disrupt_toggle_audit_rules_syslog()
-
-
 class DisableBinaryGossipExecuteMajorCompaction(NemesisBaseClass):
     """Disable binary and gossip on the target node, run a major compaction, enable both back and verify CQL works."""
 
