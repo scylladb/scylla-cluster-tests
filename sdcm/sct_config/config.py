@@ -58,6 +58,7 @@ from sdcm.sct_config.helpers import (
     DOCKER_RACK_ARG_MIN_VERSION,
     _load_docker_images_defaults_cached,
     _nested_env_subkey,
+    branch_desc,
     is_config_option_appendable,
     merge_dicts_append_strings,
     simulated_racks_enabled,
@@ -358,6 +359,9 @@ def _resolve_oracle_images_oci(conf, oracle_scylla_version: str) -> str:
 
     return " ".join(image[2] for image in oci_oracle_images)
 
+
+# backend -> the option of its Scylla image, which scylla_version resolves to when it is not set
+DB_IMAGE_PARAMS = {"aws": "ami_id_db_scylla", "gce": "gce_image_db", "azure": "azure_image_db", "oci": "oci_image_db"}
 
 # backend -> resolver turning oracle_scylla_version into the value for
 # ORACLE_IMAGE_PARAMS[backend]; backends missing here keep ignoring oracle_scylla_version
@@ -870,6 +874,9 @@ class SCTConfiguration(*CONFIG_GROUPS):
                 )
             elif not self.get("scylla_repo"):
                 self["scylla_repo"] = find_scylla_repo(scylla_version, dist_type, dist_version)
+            elif (image_param := DB_IMAGE_PARAMS.get(self.get("cluster_backend"))) and self.get(image_param):
+                # an explicit image and repo win over scylla_version, e.g. a job's default version
+                self.log.info("%s and scylla_repo are set, ignoring scylla_version='%s'", image_param, scylla_version)
             else:
                 raise ValueError(
                     "'scylla_version' can't used together with 'ami_id_db_scylla', 'gce_image_db' or with 'scylla_repo'"
@@ -913,8 +920,9 @@ class SCTConfiguration(*CONFIG_GROUPS):
         #        Only the Scylla AMI default user is caught here: a user that doesn't match the AMI's distro
         #        (e.g. 'ubuntu' on Amazon Linux) still fails later, on the SSH wait.
         if self.get("unified_package"):
-            self.log.info("unified_package is set, forcing use_preinstalled_scylla=False")
+            self.log.info("unified_package is set, forcing use_preinstalled_scylla=False and use_mgmt=False")
             self["use_preinstalled_scylla"] = False
+            self["use_mgmt"] = False  # Scylla Manager is not in the unified package
             if self.get("cluster_backend") == "aws" and (
                 not self.get("ami_id_db_scylla") or self.get("ami_db_scylla_user") == "scyllaadm"
             ):
@@ -975,6 +983,10 @@ class SCTConfiguration(*CONFIG_GROUPS):
                 setattr(self, repo_key, resolve_latest_repo_symlink(repo_link))
 
         # 9) append username or ami_id_db_scylla_desc to the user_prefix
+        if (git_branch := os.environ.get("GIT_BRANCH")) and "SCT_AMI_ID_DB_SCYLLA_DESC" not in os.environ:
+            # on Jenkins: the SCT branch, e.g. origin/branch-2026.1 -> 2026-1. It wins over the yaml
+            # (the perf test-cases' 'VERSION_DESC' placeholder), as the Groovy export it replaces did.
+            self["ami_id_db_scylla_desc"] = branch_desc(git_branch)
         version_tag = self.get("ami_id_db_scylla_desc") or getpass.getuser()
         user_prefix = self.get("user_prefix") or getpass.getuser()
         prefix_max_len = 35

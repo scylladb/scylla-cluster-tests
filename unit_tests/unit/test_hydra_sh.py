@@ -485,3 +485,13 @@ class TestHydraSh:
             )
 
         assert not errors, f"Case: {cmd}\nReturned:\n{result}\nFound following errors:\n" + ("\n".join(errors))
+
+    @pytest.mark.parametrize(("hydra_pull", "message"), [("", "Pull version"), ("missing", "in local cache")])
+    def test_build_server_pulls_unless_pull_missing(self, hydra_pull, message):
+        self.prepare_environment({"BUILD_TAG": "1234", "HYDRA_PULL": hydra_pull})
+
+        result = self.cmd_runner.run(
+            sct_abs_path("docker/env/hydra.sh") + " --dry-run-hydra --help", ignore_status=True
+        )
+
+        assert message in result.stdout

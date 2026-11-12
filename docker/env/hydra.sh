@@ -178,7 +178,9 @@ else
   die "Please make sure you install either podman or docker on this machine to run hydra"
 fi
 
-if [[  -n "$JENKINS_URL" || -n "$BUILD_TAG" || -n "$GITHUB_ACTIONS" || -z "`$tool images ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} -q`" ]]; then
+# A build server pulls on every call, unless HYDRA_PULL=missing (pipelineEnv): a version tag never changes.
+if [[ "${HYDRA_PULL}" != "missing" && ( -n "$JENKINS_URL" || -n "$BUILD_TAG" || -n "$GITHUB_ACTIONS" ) ]] \
+        || [[ -z "`$tool images ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} -q`" ]]; then
     echo "Pull version $VERSION from Docker Hub..."
     $tool pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}
 else
