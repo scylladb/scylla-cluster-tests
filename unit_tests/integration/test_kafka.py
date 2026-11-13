@@ -20,7 +20,6 @@ pytestmark = [
 ]
 
 
-
 @pytest.fixture(name="kafka_cluster", scope="function")
 def fixture_kafka_cluster(tmp_path_factory, params, monkeypatch):
     """Yield a started local Kafka cluster with logs under a temp dir; stop it after the test."""

@@ -16,8 +16,8 @@ import logging
 import pytest
 
 from sdcm import sct_config
-from sdcm.utils.common import get_latest_scylla_release
 from sdcm.utils.aws_utils import get_ssm_ami
+from sdcm.utils.common import get_latest_scylla_release
 
 RPM_URL = (
     "https://s3.amazonaws.com/downloads.scylladb.com/enterprise/rpm/unstable/centos/"
@@ -53,7 +53,7 @@ def test_04_check_env_parse(monkeypatch):
     """A two-region AWS config from JSON-list env values passes verification and keeps the space-separated AMI list."""
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "aws")
     monkeypatch.setenv("SCT_REGION_NAME", '["eu-west-1", "us-east-1"]')
-    monkeypatch.setenv("SCT_N_DB_NODES", "2 2")
+    monkeypatch.setenv("SCT_N_DB_NODES", "[2, 2]")
     monkeypatch.setenv("SCT_INSTANCE_TYPE_DB", "i4i.large")
     monkeypatch.setenv("SCT_AMI_ID_DB_SCYLLA", "ami-dummy ami-dummy2")
     monkeypatch.setenv("SCT_CONFIG_FILES", "unit_tests/test_configs/minimal_test_case.yaml")
@@ -292,8 +292,6 @@ def test_18_error_if_no_version_repo_ami_selected(monkeypatch):
         if "k8s" in backend:
             continue
         if "siren" in backend:
-            continue
-        if backend == "baremetal":
             continue
         if backend == "xcloud":
             monkeypatch.setenv("SCT_XCLOUD_PROVIDER", "aws")
