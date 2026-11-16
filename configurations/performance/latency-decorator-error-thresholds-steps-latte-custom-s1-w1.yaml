@@ -1,0 +1,27 @@
+# P99 limits (ms) for latte-perf-regression-mixed-disk-bound-custom-s1-w1-i8g-8xlarge.
+# Disk-bound random reads sit above the 10 ms default even with correct io_properties, so the
+# limits are set from the calibration runs (SCT-1383) with headroom:
+# - correct io_properties (2026.3.7, LZ4): write P99 3.8-3.9 ms, read P99 6.7-19 ms at 40k-70k.
+#   Read P99 is highest at 40k, where compaction has the most spare disk.
+# - old io_properties preset (synthetic workload): read P99 71 ms at 105k; writes fell behind at
+#   145k (P99 43 s).
+# So a 50 ms read / 10 ms write limit passes correct io_properties and fails overstated ones.
+# Unthrottled measures peak throughput, and its queues fill by design: with correct io_properties
+# write P99 was 110 ms at 128 in flight per loader (211 ms at 256). So it reports latency but
+# has no P99 limit; the throttled steps are the latency check.
+latency_decorator_error_thresholds:
+  mixed:
+    default:
+      P90 write:
+        fixed_limit: null
+      P90 read:
+        fixed_limit: null
+      P99 write:
+        fixed_limit: 10
+      P99 read:
+        fixed_limit: 50
+    unthrottled:
+      P99 write:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
