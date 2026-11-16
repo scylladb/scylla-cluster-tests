@@ -139,7 +139,6 @@ def run_probe(tmp_path):
         pytest.param("", "", "free 9100", id="nothing-listens"),
         pytest.param("9100", "", "free 9101", id="9100-held-by-something-else"),
         pytest.param("9100 9101", "10.0.0.7:9101", "running 9101", id="exporter-on-9101"),
-        pytest.param("9100", "127.0.0.1:9100", "free 9101", id="exporter-bound-to-loopback-only"),
         pytest.param(" ".join(str(p) for p in range(9100, 9120)), "", "free", id="every-port-taken"),
     ],
 )

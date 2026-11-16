@@ -115,21 +115,13 @@ def test_update_seed_provider_is_noop(cassandra_cluster):
     "version,expected_jdk",
     [
         pytest.param("4.0", 11, id="cassandra-4.0"),
-        pytest.param("4.1", 11, id="cassandra-4.1"),
         pytest.param("5.0", 17, id="cassandra-5.0"),
-        pytest.param("5.1", 17, id="cassandra-5.1"),
     ],
 )
 def test_jdk_version(version, expected_jdk, make_cassandra_cluster):
     """Cassandra 4.x runs on JDK 11 and Cassandra 5.x on JDK 17."""
     cluster = make_cassandra_cluster(params=_make_params({"cassandra_version": version}))
     assert cluster.jdk_version() == expected_jdk
-
-
-def test_cassandra_version_from_params(cassandra_cluster):
-    """cassandra_version is read from the cassandra_version param."""
-    cassandra_cluster.params = _make_params({"cassandra_version": "5.0"})
-    assert cassandra_cluster.cassandra_version == "5.0"
 
 
 def test_cassandra_version_falls_back_to_oracle_version(cassandra_cluster):

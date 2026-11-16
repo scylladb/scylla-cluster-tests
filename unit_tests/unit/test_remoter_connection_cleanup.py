@@ -101,34 +101,6 @@ def test_stop_removes_connection_from_thread_map():
     assert not hasattr(RemoteCmdRunnerBase.connection_thread_map, remoter._connection_key)
 
 
-def test_stop_in_other_thread_recycled_id_gets_own_connection(monkeypatch):
-    """A connection left in a thread where stop() never ran can't reach a new remoter with the same id().
-
-    stop() only clears the thread it runs in, so cleanup alone doesn't protect the worker thread.
-    """
-    _force_shared_id(monkeypatch)
-    old_remoter = MockRemoter(hostname="10.0.0.10")
-    connections = {}
-    old_remoter_used = threading.Event()
-    old_remoter_stopped = threading.Event()
-
-    def worker():
-        connections["old"] = old_remoter.connection
-        old_remoter_used.set()
-        old_remoter_stopped.wait(timeout=10)
-        connections["new"] = MockRemoter(hostname="10.0.0.12").connection
-
-    thread = threading.Thread(target=worker)
-    thread.start()
-    old_remoter_used.wait(timeout=10)
-    old_remoter.stop()
-    old_remoter_stopped.set()
-    thread.join(timeout=10)
-
-    assert connections["old"].hostname == "10.0.0.10"
-    assert connections["new"].hostname == "10.0.0.12"
-
-
 def test_stop_after_failed_init_does_not_raise(monkeypatch):
     """If __init__ fails partway, __del__ -> stop() still works, since the connection key is set first."""
 

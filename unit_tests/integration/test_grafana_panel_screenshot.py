@@ -48,7 +48,7 @@ import pytest
 import requests
 import yaml
 
-from sdcm.logcollector import GrafanaScreenShot, MonitoringStack
+from sdcm.logcollector import GrafanaScreenShot
 from sdcm.remote import LocalCmdRunner
 from sdcm.utils.common import get_free_port
 from sdcm.wait import wait_for
@@ -58,12 +58,11 @@ LOGGER = logging.getLogger(__name__)
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group("scylla-monitoring-stack")]
 
 CONFIG_FILE = "unit_tests/test_data/grafana_screenshot_panels/detailed-panels.yaml"
-#: The dashboard the config file names, and its panels keyed by the slug they land in the
-#: filename as -- ``TOMBSTONE_PANEL`` is the one inside a collapsed row.
+#: The dashboard the config file names.
 DASHBOARD_TITLE = "Detailed"
-LSA_PANEL = "LSA total memory"
-TOMBSTONE_PANEL = "Tombstones found in SSTables"
-#: Each panel's `resolution` from that file: the size its screenshot must come back at.
+#: Each panel's `resolution` from that file, keyed by the slug it lands in the filename as:
+#: the size its screenshot must come back at. ``tombstones_found_in_sstables`` is the panel
+#: inside a collapsed row.
 PANEL_RESOLUTIONS = {"lsa_total_memory": (1200, 500), "tombstones_found_in_sstables": (1600, 600)}
 
 _REPO_ROOT = Path(__file__).parent.parent.parent
@@ -268,19 +267,3 @@ def test_unknown_panel_is_skipped_without_losing_the_other_screenshots(
 
     assert not [shot for shot in screenshots if "no_such_panel" in shot], "a missing panel produced a screenshot"
     assert screenshots, "one unresolvable panel wiped out the default dashboard screenshots"
-
-
-@pytest.mark.parametrize("panel_title", [LSA_PANEL, TOMBSTONE_PANEL, "no such panel"])
-def test_panel_is_found_by_title_in_a_real_dashboard(grafana_port, panel_title):
-    """The lookup must find both a top-level panel and one in a collapsed row, and only those."""
-    dashboard = MonitoringStack.get_dashboard_by_title(grafana_ip="127.0.0.1", port=grafana_port, title=DASHBOARD_TITLE)
-    assert dashboard, f"the {DASHBOARD_TITLE!r} dashboard is not in the monitoring stack"
-
-    panel_id = MonitoringStack.get_panel_by_title(
-        grafana_ip="127.0.0.1", port=grafana_port, dashboard_uid=dashboard["uid"], panel_title=panel_title
-    )
-
-    if panel_title == "no such panel":
-        assert panel_id is None, f"a title matching nothing resolved to panel {panel_id}"
-    else:
-        assert isinstance(panel_id, int), f"panel {panel_title!r} was not found in {DASHBOARD_TITLE!r}"

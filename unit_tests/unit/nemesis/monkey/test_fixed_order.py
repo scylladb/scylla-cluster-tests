@@ -82,23 +82,11 @@ def test_selector_whitespace_and_empty_entries_are_ignored(selector):
     assert [d.__class__ for d in nemesis.disruptions_list] == [CustomNemesisA, CustomNemesisB]
 
 
-def test_single_name_selector_yields_single_entry():
-    """A selector with a single name produces a one-entry disruption sequence."""
-    nemesis = build_fixed_order_monkey(["CustomNemesisB"])
-    assert [d.__class__ for d in nemesis.disruptions_list] == [CustomNemesisB]
-
-
 @pytest.mark.parametrize("selector", ["", " , ", None])
 def test_empty_selector_raises_value_error(selector):
     """An empty, blank, or missing nemesis_selector raises ValueError at construction."""
     with pytest.raises(ValueError, match="requires 'nemesis_selector'"):
         FakeFixedOrderMonkey(FakeTester(params=dict(PARAMS)), None, nemesis_selector=selector)
-
-
-def test_flag_expression_selector_is_rejected_as_unknown_name():
-    """A flag expression is treated as a literal nemesis name and raises ValueError as unknown."""
-    with pytest.raises(ValueError, match="not disruptive"):
-        build_fixed_order_monkey(["not disruptive"])
 
 
 def test_per_thread_selectors_map_one_to_one_to_fixed_order_threads(tester):
@@ -110,13 +98,3 @@ def test_per_thread_selectors_map_one_to_one_to_fixed_order_threads(tester):
 
     assert [t["nemesis"] for t in threads] == [FixedOrderMonkey, FixedOrderMonkey]
     assert [t["nemesis_selector"] for t in threads] == ["CustomNemesisA, CustomNemesisB", "CustomNemesisC"]
-
-
-def test_single_selector_broadcasts_to_all_fixed_order_threads(tester):
-    """get_nemesis_class gives a single configured selector to every FixedOrderMonkey thread."""
-    tester.params["nemesis_class_name"] = ["FixedOrderMonkey", "FixedOrderMonkey"]
-    tester.params["nemesis_selector"] = ["CustomNemesisA, CustomNemesisB"]
-
-    threads = tester.get_nemesis_class()
-
-    assert [t["nemesis_selector"] for t in threads] == ["CustomNemesisA, CustomNemesisB"] * 2

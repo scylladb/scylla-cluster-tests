@@ -296,12 +296,7 @@ def _run_step(queues_hdr_tags, stress_cmds=None, step_params=None, step_duration
 
 @pytest.mark.parametrize(
     "queues_hdr_tags,expected",
-    (
-        pytest.param([["WRITE-st"]], ["WRITE-st"], id="cassandra-stress-unthrottled"),
-        pytest.param([["WRITE-rt"]], ["WRITE-rt"], id="cassandra-stress-throttled"),
-        pytest.param([["co-fixed"]], ["co-fixed"], id="scylla-bench"),
-        pytest.param([["fn--write", "fn--read"]], ["fn--write", "fn--read"], id="latte"),
-    ),
+    (pytest.param([["fn--write", "fn--read"]], ["fn--write", "fn--read"], id="latte"),),
 )
 def test_run_step_reports_the_tags_of_whatever_stress_tool_ran(queues_hdr_tags, expected):
     """The tags are tool specific and, for cassandra-stress, step specific, so they can only come

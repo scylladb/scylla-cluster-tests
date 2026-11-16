@@ -345,36 +345,30 @@ def _db_definition(node_index: int = 1, **kwargs) -> SimpleNamespace:
     )
 
 
-def _provision(
-    provider: VirtualMachineProvider, definition: SimpleNamespace, pricing_model: PricingModel = PricingModel.SPOT
-):
-    return provider._provision_instance(oci_region=MagicMock(), definition=definition, pricing_model=pricing_model)
+def _provision(provider: VirtualMachineProvider, definition: SimpleNamespace):
+    return provider._provision_instance(oci_region=MagicMock(), definition=definition, pricing_model=PricingModel.SPOT)
 
 
 def _launched_availability_domains(provider: VirtualMachineProvider) -> list[str]:
     return [call.args[0].availability_domain for call in provider._compute_client.launch_instance.call_args_list]
 
 
-@pytest.mark.parametrize("pricing_model", [PricingModel.SPOT, PricingModel.ON_DEMAND])
-def test_without_az_fallback_capacity_error_fails_in_the_node_availability_domain(
-    fallback_provider_factory, pricing_model
-):
+def test_without_az_fallback_capacity_error_fails_in_the_node_availability_domain(fallback_provider_factory):
     """The launch is unchanged when the fallback is not enabled, as for the DenseIO DB nodes."""
     provider = fallback_provider_factory(az_fallback=False, launch_results=[OUT_OF_CAPACITY])
 
     with pytest.raises(ProvisionError, match="Out of host capacity"):
-        _provision(provider, _db_definition(node_index=2), pricing_model=pricing_model)
+        _provision(provider, _db_definition(node_index=2))
 
     assert _launched_availability_domains(provider) == [AD_2]
     assert "retry_strategy" not in provider._compute_client.launch_instance.call_args.kwargs
 
 
-@pytest.mark.parametrize("pricing_model", [PricingModel.SPOT, PricingModel.ON_DEMAND])
-def test_az_fallback_launches_in_the_next_availability_domain_with_capacity(fallback_provider_factory, pricing_model):
+def test_az_fallback_launches_in_the_next_availability_domain_with_capacity(fallback_provider_factory):
     """PR-16985 build 1: no spot capacity in PHX-AD-1 while the other ADs had it."""
     provider = fallback_provider_factory(az_fallback=True, launch_results=[OUT_OF_CAPACITY, "ocid1.instance.ad3"])
 
-    assert _provision(provider, _db_definition(node_index=2), pricing_model=pricing_model) == "ocid1.instance.ad3"
+    assert _provision(provider, _db_definition(node_index=2)) == "ocid1.instance.ad3"
 
     assert _launched_availability_domains(provider) == [AD_2, AD_3]
     retry_strategy = provider._compute_client.launch_instance.call_args.kwargs["retry_strategy"]

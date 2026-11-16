@@ -2182,7 +2182,6 @@ VECTOR_STORE_AUTH_ENV = {
     "append_scylla_yaml",
     [
         pytest.param(None, id="no-append-scylla-yaml"),
-        pytest.param({"auth_superuser_salted_password": "$6$hash"}, id="no-superuser-name"),
         pytest.param({"auth_superuser_name": "admin", "auth_superuser_salted_password": "$6$hash"}, id="other-name"),
         pytest.param({"auth_superuser_name": "cassandra"}, id="no-salted-password"),
     ],

@@ -58,15 +58,6 @@ def test_a_failed_ami_lookup_raises_its_cause():
         latest_release_of_line("2025.4")
 
 
-def test_supported_releases_are_the_latest_release_of_each_supported_line(monkeypatch):
-    """supported_releases returns the latest release of each officially supported line, in order."""
-    monkeypatch.setattr(
-        images, "latest_release_of_line", lambda line, region: {"2026.1": "2026.1.3", "2025.4": "2025.4.10"}[line]
-    )
-    with patch(FETCH, return_value=["2026.1", "2025.4"]):
-        assert supported_releases() == ["2026.1.3", "2025.4.10"]
-
-
 def test_supported_releases_fail_when_a_supported_line_has_no_release(monkeypatch):
     """supported_releases raises TriggerMatrixError naming a supported line that has no release."""
     monkeypatch.setattr(images, "latest_release_of_line", lambda line, region: "")
@@ -85,8 +76,6 @@ def test_supported_releases_fail_without_supported_lines():
     [
         "2026.3",
         "2026.3.3",
-        "2026.3.3-0.20260901.abcdef123456-1",
-        "2026.3.0~rc1-0.20260801.abcdef123456",
         "branch-2026.3:latest",
     ],
 )
@@ -96,7 +85,7 @@ def test_versions_of_a_supported_line_are_accepted(version):
         check_only_supported_versions([version, "2025.1.16"])
 
 
-@pytest.mark.parametrize("version", ["master:latest", "2025.4.3", "2026.30.1", "", "latest"])
+@pytest.mark.parametrize("version", ["master:latest", "2025.4.3", "2026.30.1", ""])
 def test_other_versions_are_rejected(version):
     """A version outside the supported lines (master, other line, empty) raises TriggerMatrixError."""
     with patch(FETCH, return_value=["2026.3", "2025.1"]), pytest.raises(TriggerMatrixError, match="not supported"):

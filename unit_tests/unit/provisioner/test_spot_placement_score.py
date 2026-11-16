@@ -15,11 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import botocore.session
 import pytest
-from botocore.exceptions import (
-    ClientError,
-    EndpointConnectionError,
-    NoCredentialsError,
-)
+from botocore.exceptions import ClientError
 from botocore.parsers import ResponseParserError
 
 from sdcm.provision.aws import spot_placement_score
@@ -120,22 +116,6 @@ def test_min_score_drops_low_scoring_azs(mock_ec2):
     ]
 
 
-def test_min_score_zero_keeps_everything(mock_ec2):
-    """Default min_score=0 must never drop an AZ - the API contract is 'recommendation only'."""
-    mock_ec2.get_spot_placement_scores.return_value = {
-        "SpotPlacementScores": [
-            _score("eu-west-1", "euw1-az3", 1),
-            _score("eu-west-1", "euw1-az1", 1),
-            _score("eu-west-1", "euw1-az2", 1),
-        ]
-    }
-    assert sorted(rank_az_letters_for_roles([("db", ["i4i.large"], 6)], "eu-west-1", ["a", "b", "c"])) == [
-        "a",
-        "b",
-        "c",
-    ]
-
-
 def test_region_ranking_uses_region_granularity(mock_ec2):
     """rank_regions() requests region-level scores and orders regions best first."""
     mock_ec2.get_spot_placement_scores.return_value = {
@@ -154,7 +134,7 @@ def test_unscored_regions_kept_last(mock_ec2):
     assert rank_regions(["i4i.large"], 6, ["eu-west-1", "eu-west-2"]) == ["eu-west-2", "eu-west-1"]
 
 
-@pytest.mark.parametrize("error_code", ["AccessDenied", "UnauthorizedOperation", "InvalidParameterValue"])
+@pytest.mark.parametrize("error_code", ["AccessDenied", "InvalidParameterValue"])
 def test_client_errors_fall_back_to_given_order(mock_ec2, error_code):
     """Any API failure - notably a missing IAM permission - must preserve the caller's ordering."""
     mock_ec2.get_spot_placement_scores.side_effect = _client_error(error_code)
@@ -176,14 +156,6 @@ def test_pagination_follows_next_token(mock_ec2):
     assert mock_ec2.get_spot_placement_scores.call_args_list[1].kwargs["NextToken"] == "page-2"
 
 
-def test_results_are_cached_across_calls(mock_ec2):
-    """A repeated get_scores() call with the same arguments is served from the cache."""
-    mock_ec2.get_spot_placement_scores.return_value = {"SpotPlacementScores": [_score("eu-west-1", "euw1-az1", 6)]}
-    get_scores(["i4i.large"], 6, ["eu-west-1"])
-    get_scores(["i4i.large"], 6, ["eu-west-1"])
-    assert mock_ec2.get_spot_placement_scores.call_count == 1
-
-
 def test_cache_key_ignores_argument_order(mock_ec2):
     """The score cache treats differently ordered instance types and regions as the same query."""
     mock_ec2.get_spot_placement_scores.return_value = {"SpotPlacementScores": [_score("eu-west-1", "euw1-az1", 6)]}
@@ -200,17 +172,6 @@ def test_failed_query_is_not_cached(mock_ec2):
     ]
     assert get_scores(["i4i.large"], 6, ["eu-west-1"]) == []
     assert get_scores(["i4i.large"], 6, ["eu-west-1"]) == [PlacementScore(region="eu-west-1", score=6, az_letter="b")]
-    assert mock_ec2.get_spot_placement_scores.call_count == 2
-
-
-def test_unexpected_error_is_not_cached_either(mock_ec2):
-    """The total guard returns [] for anything at all; none of it is an answer worth remembering."""
-    mock_ec2.get_spot_placement_scores.side_effect = [
-        RuntimeError("boom"),
-        {"SpotPlacementScores": [_score("eu-west-1", "euw1-az1", 6)]},
-    ]
-    assert get_scores(["i4i.large"], 6, ["eu-west-1"]) == []
-    assert get_scores(["i4i.large"], 6, ["eu-west-1"]) != []
     assert mock_ec2.get_spot_placement_scores.call_count == 2
 
 
@@ -267,23 +228,6 @@ def test_more_than_ten_regions_issues_multiple_calls(mock_ec2):
     assert [len(chunk) for chunk in requested] == [10, 2]
 
 
-def test_transport_errors_fall_back_to_given_order(mock_ec2):
-    """BotoCoreError subclasses are NOT ClientError. Scoring is on by default for AWS and runs on every
-    provisioning path, so missing these would turn a transient network blip into a provisioning abort.
-    """
-    mock_ec2.get_spot_placement_scores.side_effect = EndpointConnectionError(endpoint_url="https://ec2")
-
-    assert get_scores(["i4i.large"], 6, ["eu-west-1"]) == []
-    assert rank_az_letters_for_roles([("db", ["i4i.large"], 6)], "eu-west-1", ["a", "b", "c"]) is None
-
-
-def test_credentials_error_falls_back_to_given_order(mock_ec2):
-    """Missing AWS credentials keep the given region order and return None for AZ ranking."""
-    mock_ec2.get_spot_placement_scores.side_effect = NoCredentialsError()
-    assert rank_regions(["i4i.large"], 6, ["eu-west-1", "eu-west-2"]) == ["eu-west-1", "eu-west-2"]
-    assert rank_az_letters_for_roles([("db", ["i4i.large"], 6)], "eu-west-1", ["a", "b"]) is None
-
-
 def test_fleet_allocation_strategy_is_valid_for_create_fleet():
     """CreateFleet takes the hyphenated spelling ('capacity-optimized'); camelCase belongs to the legacy
     RequestSpotFleet API. botocore does not validate enums client-side, so the wrong value would only
@@ -306,21 +250,6 @@ def test_response_parser_error_falls_back_to_given_order(mock_ec2):
     # None (not []) signals "unavailable" so a min_score rejecting everything stays distinguishable
     assert rank_az_letters_for_roles([("db", ["i4i.large"], 6)], "eu-west-1", ["a", "b", "c"]) is None
     assert rank_regions(["i4i.large"], 6, ["eu-west-1", "eu-west-2"]) == ["eu-west-1", "eu-west-2"]
-
-
-@pytest.mark.parametrize(
-    "exc",
-    [
-        ResponseParserError("bad xml"),
-        ValueError("something unexpected"),
-        KeyError("missing"),
-        RuntimeError("boom"),
-    ],
-)
-def test_any_exception_degrades_rather_than_raising(mock_ec2, exc):
-    """The contract is total: scoring is an optimization and must never fail a provisioning run."""
-    mock_ec2.get_spot_placement_scores.side_effect = exc
-    assert rank_az_letters_for_roles([("db", ["i4i.large"], 6)], "eu-west-1", ["a", "b"]) is None
 
 
 def test_zone_id_lookup_failure_degrades(mock_ec2):

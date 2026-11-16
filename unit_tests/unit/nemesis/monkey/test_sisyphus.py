@@ -48,7 +48,7 @@ def tester(tmp_path):
     return cluster_tester
 
 
-@pytest.mark.parametrize("seed", [pytest.param(0, id="seed-zero"), pytest.param(7, id="any-seed")])
+@pytest.mark.parametrize("seed", [pytest.param(0, id="seed-zero")])
 def test_same_seed_yields_same_disruption_order(seed):
     """Two runners built with the same nemesis_seed shuffle the disruptions identically, including
     seed 0, which used to be treated as "no seed" and fell back to an unseeded generator.

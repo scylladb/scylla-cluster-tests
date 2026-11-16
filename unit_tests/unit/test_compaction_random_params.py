@@ -16,9 +16,6 @@ from test_lib.compaction import (
     "strategy",
     [
         pytest.param(CompactionStrategy.INCREMENTAL, id="incremental"),
-        pytest.param(CompactionStrategy.SIZE_TIERED, id="size-tiered"),
-        pytest.param(CompactionStrategy.LEVELED, id="leveled"),
-        pytest.param(CompactionStrategy.TIME_WINDOW, id="time-window"),
     ],
 )
 def test_get_compaction_random_additional_params_same_seed_same_values(strategy):

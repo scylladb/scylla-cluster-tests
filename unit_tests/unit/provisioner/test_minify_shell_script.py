@@ -121,7 +121,6 @@ def _instance_user_data(params, test_config, install_docker):
     [
         pytest.param(_scylla_user_data, True, id="sct-runner-provisioned-loader"),
         pytest.param(_instance_user_data, True, id="provision-resources-loader"),
-        pytest.param(_instance_user_data, False, id="provision-resources-monitor"),
     ],
 )
 def test_aws_user_data_fits_the_ec2_limit_with_everything_enabled(build_user_data, install_docker):

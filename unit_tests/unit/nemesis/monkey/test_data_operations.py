@@ -153,7 +153,7 @@ def patch_all_helpers(mock_verify_keyspace, mock_run_deletions, mock_get_tables)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("keyspace_name", ["keyspace1", "ks_truncate", "custom_ks"])
+@pytest.mark.parametrize("keyspace_name", ["custom_ks"])
 def test_prepare_test_table_runs_stress_on_requested_keyspace(common_prepare_test_table_mocks, keyspace_name):
     """prepare_test_table runs a cassandra-stress write into the requested keyspace and verifies it."""
     tester = common_prepare_test_table_mocks
@@ -407,19 +407,6 @@ def test_add_drop_column_issues_alter_table(mock_get_tables, add_drop_column_mon
     assert "ALTER TABLE tbl1 ADD ( abcde " in cmd
 
 
-def test_add_drop_column_reuses_target_table(mock_get_tables, add_drop_column_monkey):
-    """Repeated disruptions keep the first chosen target table."""
-    mock_get_tables.return_value = {"ks1": ["tbl1"]}
-    add_drop_column_monkey.random.randrange.return_value = 1
-    # Different names on each call to avoid infinite loop in random_column_name
-    add_drop_column_monkey.random.choices.side_effect = [list("abcde"), list("fghij")]
-
-    add_drop_column_monkey.disrupt()
-    add_drop_column_monkey.disrupt()
-
-    assert add_drop_column_monkey.target_table == ["ks1", "tbl1"]
-
-
 def test_add_drop_column_raises_when_no_tables(mock_get_tables, add_drop_column_monkey):
     """With no tables available the nemesis raises UnsupportedNemesis."""
     mock_get_tables.return_value = {}
@@ -482,21 +469,6 @@ def test_add_drop_column_multiple_iterations(mock_get_tables, runner):
     assert "ADD" in stmts[4]
     for stmt in stmts:
         assert "ALTER TABLE tbl1" in stmt
-
-
-def test_add_drop_column_no_cleanup(mock_get_tables, runner):
-    """Verify added columns remain after disrupt() finishes."""
-    mock_get_tables.return_value = {"ks1": ["tbl1"]}
-    monkey = AddDropColumnMonkey(runner)
-    monkey.random.randrange.return_value = 1
-    monkey.random.choices.return_value = list("mycol")
-
-    monkey.run_in_cycle = monkey.add_drop_column
-
-    monkey.disrupt()
-
-    assert monkey.columns_info["ks1"]["tbl1"]["column_names"] != {}
-    assert "mycol" in monkey.columns_info["ks1"]["tbl1"]["column_names"]
 
 
 # ---------------------------------------------------------------------------

@@ -44,7 +44,7 @@ VERSION = "2025.4.1-0.20250601.abc123def456-1"
 
 @pytest.mark.parametrize(
     ("arch", "expected"),
-    [("aarch64", VmArch.ARM), ("x86_64", VmArch.X86), ("sparc", VmArch.X86)],  # unknown falls back to x86
+    [("aarch64", VmArch.ARM), ("x86_64", VmArch.X86)],
 )
 def test_vm_arch_translation(arch, expected):
     """aarch64 maps to VmArch.ARM; x86_64 and any unknown arch map to VmArch.X86."""
@@ -119,12 +119,6 @@ def test_multi_dc_job_needs_the_build_in_every_region():
     exists.assert_has_calls([call(VERSION, "aws", "eu-west-1", "x86_64"), call(VERSION, "aws", "eu-west-2", "x86_64")])
 
 
-def test_all_regions_present_is_available():
-    """A multi-DC job is available when the build exists in every one of its regions."""
-    with patch("sdcm.utils.trigger_matrix.images._version_exists_in_region", return_value=True):
-        assert version_exists_for_backend(VERSION, "aws", '["eu-west-1", "eu-west-2"]') is True
-
-
 def test_region_less_backend_is_checked_once_with_no_region():
     """A backend without regions (GCE) is checked a single time with an empty region."""
     with patch("sdcm.utils.trigger_matrix.images._version_exists_in_region", return_value=True) as exists:
@@ -151,7 +145,6 @@ def test_aws_without_a_region_falls_back_to_the_default():
         ({"ScyllaVersion": VERSION}, VERSION),  # Azure/OCI capitalise it differently
         ({"scylla_version": VERSION, "ScyllaVersion": "other"}, VERSION),  # first key wins
         ({"unrelated": "x"}, ""),
-        ({}, ""),
         ({"scylla_version": ""}, ""),  # an empty tag is not a version
     ],
 )

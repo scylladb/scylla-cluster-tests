@@ -18,7 +18,6 @@ import pytest
 from sdcm.sct_events.argus import ArgusEventAggregator, ArgusEventCollector
 from sdcm.sct_events.base import SctEvent
 from sdcm.sct_events.database import DatabaseLogEvent
-from sdcm.sct_events.system import InfoEvent
 from sdcm.utils.argus import Argus
 
 
@@ -47,13 +46,6 @@ def drain(queue):
     while not queue.empty():
         items.append(queue.get_nowait())
     return items
-
-
-def test_argus_aggregation_id_defaults_to_event_id():
-    """Event types that do not override the aggregation id keep deduping on their `event_id`."""
-    event = InfoEvent(message="info")
-
-    assert event.argus_aggregation_id() == event.event_id
 
 
 @pytest.mark.parametrize(

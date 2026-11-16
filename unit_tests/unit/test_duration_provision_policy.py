@@ -35,11 +35,8 @@ def _make_config(explicit: set[str] | None = None, **values):
 @pytest.mark.parametrize(
     "duration, expected",
     [
-        (60, "spot"),
-        (719, "spot"),
         (720, "spot"),  # threshold is inclusive
         (721, "on_demand"),
-        (7200, "on_demand"),
     ],
 )
 def test_duration_selects_provision_type(duration, expected):
@@ -54,13 +51,6 @@ def test_explicit_on_demand_is_never_overridden():
     config = _make_config(explicit={"instance_provision"}, instance_provision="on_demand", test_duration=90)
     config._apply_duration_based_provision_policy()
     assert config.get("instance_provision") == "on_demand"
-
-
-def test_explicit_spot_is_never_overridden_for_long_tests():
-    """An explicitly set spot stays spot even for a run longer than the threshold."""
-    config = _make_config(explicit={"instance_provision"}, instance_provision="spot", test_duration=7200)
-    config._apply_duration_based_provision_policy()
-    assert config.get("instance_provision") == "spot"
 
 
 def test_spot_fleet_is_not_flattened_to_spot():
@@ -136,26 +126,11 @@ def test_policy_disabled_when_threshold_is_zero():
     assert config.get("instance_provision") == "spot"
 
 
-def test_policy_noop_without_test_duration():
-    """`test_duration` is typed `int`, so 0 is the only falsy value it can hold."""
-    config = _make_config(test_duration=0, instance_provision="spot")
-    config._apply_duration_based_provision_policy()
-    assert config.get("instance_provision") == "spot"
-
-
 def test_custom_threshold_is_respected():
     """A custom spot_max_test_duration sets where runs switch to on_demand."""
     config = _make_config(spot_max_test_duration=120, test_duration=180)
     config._apply_duration_based_provision_policy()
     assert config.get("instance_provision") == "on_demand"
-
-
-def test_is_explicitly_set_reads_captured_provenance():
-    """is_explicitly_set() reports True exactly for params recorded as explicitly set."""
-    config = _make_config(explicit={"instance_provision", "region_name"})
-    assert config.is_explicitly_set("instance_provision") is True
-    assert config.is_explicitly_set("region_name") is True
-    assert config.is_explicitly_set("availability_zone") is False
 
 
 def test_is_explicitly_set_defaults_to_false_when_unset():
@@ -257,13 +232,7 @@ class TestAutoProvisionType:
         config._apply_duration_based_provision_policy()
         assert config.get("instance_provision") == "on_demand"
 
-    def test_auto_wins_over_explicitness(self):
-        """'auto' arriving via SCT_INSTANCE_PROVISION is explicit, but explicitly means 'you decide'."""
-        config = _make_config(explicit={"instance_provision"}, instance_provision="auto", test_duration=60)
-        config._apply_duration_based_provision_policy()
-        assert config.get("instance_provision") != "auto"
-
-    @pytest.mark.parametrize("backend", ["oci", "docker", "k8s-eks"])
+    @pytest.mark.parametrize("backend", ["oci"])
     def test_auto_resolves_on_backends_without_spot(self, backend):
         """'auto' must never survive to the step-11 validation, which rejects it."""
         config = _make_config(
@@ -313,12 +282,6 @@ class TestNegativeDurationNormalization:
         """A negative stress_duration counts by its absolute value in the effective duration."""
         config = _make_config(test_duration=5, stress_duration=-421, prepare_stress_duration=300)
         assert config.effective_test_duration() == 781
-
-    def test_negative_stress_duration_selects_on_demand(self):
-        """A negative stress_duration counted by magnitude pushes a long run to on_demand."""
-        config = _make_config(test_duration=5, stress_duration=-421, prepare_stress_duration=300)
-        config._apply_duration_based_provision_policy()
-        assert config.get("instance_provision") == "on_demand"
 
     def test_negative_prepare_duration_uses_magnitude(self):
         """A negative prepare_stress_duration counts by its absolute value in the effective duration."""

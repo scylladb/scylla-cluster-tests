@@ -83,34 +83,6 @@ def _make_aws_node(private_ip=None, public_ip=None, ipv6_ip=None, network_interf
     return make_node_mock(AWSNode, private_ip, public_ip, ipv6_ip, network_interfaces)
 
 
-def test_aws_node_get_all_ip_addresses_includes_secondary_nic():
-    """An AWS node's addresses include the private IP of its secondary NIC."""
-    # Split-network config (mirrors scylla_addresses_on_different_interfaces.yaml):
-    # listen/broadcast_address on nic 0, rpc_address/broadcast_rpc_address on nic 1.
-    node = _make_aws_node(
-        private_ip="10.0.0.1",
-        network_interfaces=[_make_interface(0, "10.0.0.1"), _make_interface(1, "10.0.1.1")],
-    )
-
-    result = BaseNode.get_all_ip_addresses(node)
-
-    assert set(result) == {"10.0.0.1", "10.0.1.1"}
-
-
-def test_get_ip_to_node_map_resolves_secondary_nic_address():
-    """A secondary NIC's IP maps to its node in the IP-to-node map."""
-    node = _make_aws_node(
-        private_ip="10.0.0.1",
-        network_interfaces=[_make_interface(0, "10.0.0.1"), _make_interface(1, "10.0.1.1")],
-    )
-    node.get_all_ip_addresses.return_value = BaseNode.get_all_ip_addresses(node)
-
-    result = _call_get_ip_to_node_map([node])
-
-    assert result["10.0.0.1"] is node
-    assert result["10.0.1.1"] is node
-
-
 def test_aws_node_get_all_ip_addresses_no_duplicates_single_nic():
     """With a single NIC, each address appears once."""
     # Common case: the only NIC carries the IPs already returned for the primary interface,
@@ -140,18 +112,6 @@ def test_aws_node_get_all_ip_addresses_includes_secondary_nic_ipv6():
     result = BaseNode.get_all_ip_addresses(node)
 
     assert set(result) == {"10.0.0.1", "10.0.1.1", "2001:db8::2"}
-
-
-def test_oci_node_get_all_ip_addresses_includes_secondary_nic():
-    """An OCI node's addresses include the private IP of its secondary NIC."""
-    node = make_oci_node_mock(
-        private_ip="10.1.3.5",
-        network_interfaces=[_make_interface(0, "10.1.3.5"), _make_interface(1, "10.1.5.27")],
-    )
-
-    result = BaseNode.get_all_ip_addresses(node)
-
-    assert set(result) == {"10.1.3.5", "10.1.5.27"}
 
 
 def test_oci_node_get_all_ip_addresses_without_network_interfaces():

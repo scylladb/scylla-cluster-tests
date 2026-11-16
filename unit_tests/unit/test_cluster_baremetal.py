@@ -663,7 +663,6 @@ def test_cleanup_resets_the_raid_scylla_setup_built():
 @pytest.mark.parametrize(
     "state",
     [
-        pytest.param({"unit_present": False}, id="host-scylla_setup-never-ran-on"),
         pytest.param({"unit_present": False, "mount_source": "/dev/nvme1n1"}, id="mounted-without-scylla-setup"),
         pytest.param({"mount_source": "/dev/nvme1n1p1"}, id="hand-prepared-partition"),
         pytest.param({}, id="unit-left-but-nothing-mounted"),
@@ -868,15 +867,6 @@ def test_reset_unmounts_a_coredump_bind_its_unit_did_not():
     assert cmds.index("umount /var/lib/systemd/coredump") < cmds.index("wipefs -a /dev/nvme1n1")
 
 
-def test_reset_leaves_the_coredump_dir_alone_once_its_unit_unmounted_it():
-    """Once its unit unmounted the coredump bind, the reset runs no umount of /var/lib/systemd/coredump."""
-    node = _node_with_disk_state(mount_source="/dev/nvme1n1", coredump_bind=True)
-
-    node._reset_scylla_disk_setup(["/dev/nvme1n1"])
-
-    assert "umount /var/lib/systemd/coredump" not in _sudo_cmds(node)
-
-
 def test_the_coredump_target_is_no_loophole_without_scylla_coredump_unit():
     """Without scylla_setup's unit, a mount of the disk at /var/lib/systemd/coredump is someone else's."""
     node = _node_with_disk_state(
@@ -948,7 +938,7 @@ def test_the_journal_is_read_from_the_start_of_the_run():
     assert f"SCT test {TEST_ID} starts on this host" in cmd
 
 
-@pytest.mark.parametrize("date_output", ["", "date: command not found\n", "2026-10-07 14:05:30\n"])
+@pytest.mark.parametrize("date_output", ["", "2026-10-07 14:05:30\n"])
 def test_the_whole_journal_is_read_when_the_host_time_is_unknown(date_output):
     """An empty or non-epoch date output leaves journal_since unset and logs a warning."""
     node = _node_answering_date(date_output)

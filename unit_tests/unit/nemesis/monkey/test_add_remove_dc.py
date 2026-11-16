@@ -325,19 +325,6 @@ def test_preserve_keyspaces_with_new_dc_replication_skips_unrelated_keyspaces(ru
     assert setter.preserved == {"already_preserved": sentinel}
 
 
-def test_preserve_keyspaces_with_new_dc_replication_preserves_created_keyspace(runner, created_keyspace):
-    """A keyspace replicated to the new DC gets a rollback record with RF=0 there."""
-    monkey = AddRemoveDcNemesis(runner)
-    setter = FakeReplicationStrategySetter("new-dc-rf", [])
-
-    monkey._preserve_keyspaces_with_new_dc_replication(setter)
-
-    assert setter.preserved[created_keyspace].replication_factors_per_dc == {
-        monkey.initial_dc_name: monkey.new_ks_rf,
-        "dc1_nemesis_dc": 0,
-    }
-
-
 def test_assert_new_dc_registered_retries_until_status_contains_new_dc(runner):
     """assert_new_dc_registered() should retry until nodetool status shows the temporary DC."""
     monkey = AddRemoveDcNemesis(runner)

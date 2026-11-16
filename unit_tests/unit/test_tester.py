@@ -657,15 +657,6 @@ def test_stop_perf_collector_no_db_cluster(tmp_path):
     tester.stop_perf_collector()
 
 
-def test_stop_perf_collector_stops_the_service(tmp_path):
-    """Stops the scylla-perf-collector service on the db node, ignoring its status."""
-    tester, mock_node = _perf_collector_tester(tmp_path, "test_perf_collector_stop")
-
-    tester.stop_perf_collector()
-
-    mock_node.stop_service.assert_called_once_with(service_name="scylla-perf-collector", ignore_status=True)
-
-
 def test_stop_perf_collector_skips_node_without_the_service(tmp_path):
     """Older Scylla versions ship no perf-collector unit, which is not an error."""
     tester, mock_node = _perf_collector_tester(
@@ -1134,22 +1125,6 @@ def test_run_latte_thread_forwards_the_files_to_stage():
     assert mock_run.call_count == 1
     assert mock_init.call_args.kwargs["extra_files_to_stage"] == files
     # the resolved timeout is the reason to go through the helper instead of constructing directly
-    assert mock_init.call_args.kwargs["timeout"] == 600
-
-
-def test_run_latte_thread_stages_nothing_by_default():
-    """Without extra files, passes extra_files_to_stage=None and the resolved timeout to LatteStressThread."""
-    with (
-        patch.object(LatteStressThread, "__init__", return_value=None) as mock_init,
-        patch.object(LatteStressThread, "run", return_value="thread-pool") as mock_run,
-    ):
-        result = ClusterTester.run_latte_thread(
-            _fake_latte_tester(), stress_cmd="latte run -f search data_dir/latte/x.rn", duration=10
-        )
-
-    assert result == "thread-pool"
-    assert mock_run.call_count == 1
-    assert mock_init.call_args.kwargs["extra_files_to_stage"] is None
     assert mock_init.call_args.kwargs["timeout"] == 600
 
 

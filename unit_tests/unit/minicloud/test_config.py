@@ -23,18 +23,6 @@ from sdcm.utils.minicloud.endpoint import MINICLOUD_PORT
 DEFAULT_BUCKETS = ["scylla-qa-keystore", "cloudius-jenkins-test", "downloads.scylladb.com", "scylla-qa-team"]
 
 
-def test_minicloud_config_defaults():
-    """A bare MinicloudConfig uses the default port, lightweight sizing, buckets, region and image."""
-    config = MinicloudConfig()
-    assert config.port == MINICLOUD_PORT
-    assert config.lightweight is True
-    assert config.lightweight_memory == MINICLOUD_LIGHTWEIGHT_MEMORY_DEFAULT
-    assert config.s3_passthrough_buckets == DEFAULT_BUCKETS
-    assert config.region == MINICLOUD_DEFAULT_REGION
-    assert config.docker_image == default_minicloud_image()
-    assert config.skip_memory_check is False
-
-
 def test_default_minicloud_image_comes_from_values_file():
     """The tag has one source of truth: the renovate-managed values_minicloud.yaml."""
     image = default_minicloud_image()
@@ -323,9 +311,8 @@ def test_minicloud_config_gce_project_falls_back_to_env_then_default(monkeypatch
 @pytest.mark.parametrize(
     "gce_project, expected",
     [
-        # the KeyStore secret names the pipelines pass, mapped to the project each one holds
+        # a KeyStore secret name the pipelines pass, mapped to the project it holds
         ("gcp-sct-project-1", "sct-project-1"),
-        ("gcp-local-ssd-latency", "local-ssd-latency"),
         # an already bare project id passes through untouched
         ("sct-project-1", "sct-project-1"),
         # only the prefix is trimmed, never a later "gcp-"

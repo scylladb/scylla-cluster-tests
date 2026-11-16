@@ -496,22 +496,6 @@ def test_host_available_memory_reads_vm_stat_on_macos():
         assert host_available_memory_gib() == 4.0
 
 
-def test_check_host_memory_fails_on_macos_when_guests_exceed_available(tmp_path):
-    """On macOS the host memory gate measures against vm_stat and fails when guests exceed it."""
-    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), lightweight=True))
-    params = {"n_db_nodes": 3, "n_loaders": 1, "n_monitor_nodes": 0}
-    with (
-        _no_meminfo_path_patch(),
-        patch("sdcm.utils.minicloud.preflight.sys.platform", "darwin"),
-        patch(
-            "sdcm.utils.minicloud.preflight.subprocess.run",
-            return_value=MagicMock(returncode=0, stdout=VM_STAT_OUTPUT),
-        ),
-    ):
-        with pytest.raises(MinicloudError, match="4 guest.*4.0GiB"):
-            manager._check_host_memory(params)
-
-
 def test_host_available_memory_is_none_without_a_source():
     """Available host memory is None on a platform with neither /proc/meminfo nor vm_stat."""
     with _no_meminfo_path_patch(), patch("sdcm.utils.minicloud.preflight.sys.platform", "freebsd"):

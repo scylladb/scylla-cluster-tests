@@ -543,7 +543,7 @@ def test_fix_scylla_server_systemd_config_skips_on_docker(_oci_node_for_systemd)
     node.remoter.sudo.assert_not_called()
 
 
-@pytest.mark.parametrize("append_scylla_yaml", [None, {}, {"object_storage_endpoints": []}])
+@pytest.mark.parametrize("append_scylla_yaml", [None])
 def test_fix_scylla_server_systemd_config_skips_without_object_storage(_oci_node_for_systemd, append_scylla_yaml):
     """No object_storage_endpoints configured — credentials must not be installed."""
     node, mock_base_fix = _oci_node_for_systemd

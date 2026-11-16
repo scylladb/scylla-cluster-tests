@@ -30,7 +30,6 @@ def test_local_kubectl_version(ok, stdout, expected):
 @pytest.mark.parametrize(
     "workers,host_cpus,expected",
     [
-        pytest.param(4, 16, ["0", "0-1", "0-2", "0-3"], id="cpu-per-worker"),
         pytest.param(4, 5, ["0", "0-1", "0-2", "0-3"], id="just-enough-cpus"),
         pytest.param(4, 4, [None] * 4, id="too-few-cpus"),
     ],

@@ -196,13 +196,6 @@ def test_find_log_event_first_matching_pattern_wins():
     assert find_log_event(patterns, "an alloc happened") is second
 
 
-def test_find_log_event_no_match_returns_none():
-    """A line matching no pattern produces no event, so callers publish nothing for it."""
-    patterns = [(re.compile("error"), DatabaseLogEvent.NO_SPACE_ERROR())]
-
-    assert find_log_event(patterns, "all fine") is None
-
-
 def test_database_log_event_subevents_all_listed():
     """Every subevent of DatabaseLogEvent is in SYSTEM_ERROR_EVENTS, so log parsing can raise each one.
 

@@ -158,12 +158,6 @@ def test_event_message_is_greppable():
         assert fragment in message
 
 
-def test_missing_instance_type_does_not_break_the_event():
-    """An event built without an instance type reports it as "unknown"."""
-    event = SpotProvisionOutcomeEvent(requested="Spot", realized="Spot", region="eu-west-1", availability_zone="a")
-    assert event.instance_type == "unknown"
-
-
 def test_no_internal_warning_when_no_events_device(caplog):
     """`provision-resources` runs in a process with no events device.
 

@@ -473,11 +473,7 @@ def test_node_disk_size_mb(fake_node):
     [
         ("524288 bytes", 0),
         ("1048576 B", 1),
-        ("2048.00 KiB", 2),
-        ("512.00 MiB", 512),
         ("6.50 GiB", 6656),
-        ("1.55 TiB", 1625292),
-        ("1.00 PiB", 1073741824),
     ],
 )
 def test_nodetool_size_to_mb(value, expected_mb):

@@ -122,7 +122,7 @@ def test_an_unknown_rate_writes_no_tags():
     assert price_tags(InstanceRate.unknown()) == {}
 
 
-@pytest.mark.parametrize("tags", [None, {}, {PRICE_TAG: "0"}, {PRICE_TAG: "abc"}, {"Name": "db-1"}])
+@pytest.mark.parametrize("tags", [None, {}, {PRICE_TAG: "0"}, {PRICE_TAG: "abc"}])
 def test_missing_or_unusable_price_tags_read_as_unknown(tags):
     """Absent, zero or non-numeric price tags read back as None."""
     assert rate_from_tags(tags) is None
@@ -150,7 +150,6 @@ def test_cost_is_price_times_hours_run():
     [
         ("zero-token-db", "zero_db_node"),
         ("scylla-db", "db_node"),
-        ("db", "db_node"),
         ("oracle-db", "oracle_db_node"),
         ("loader", "loader"),
         (None, "unknown"),

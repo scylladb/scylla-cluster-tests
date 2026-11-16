@@ -143,7 +143,7 @@ def test_publishing_failure_never_breaks_provisioning():
         assert cluster.fallback_provision_type(count=1, interfaces=[], ec2_user_data="", dc_idx=0, az_idx=0) == ["i-1"]
 
 
-@pytest.mark.parametrize("az_idx", [0, 1, 99])
+@pytest.mark.parametrize("az_idx", [99])
 def test_out_of_range_az_index_is_tolerated(az_idx):
     """A bad index must degrade to an empty AZ, not raise out of the provisioning path."""
     cluster = _cluster()

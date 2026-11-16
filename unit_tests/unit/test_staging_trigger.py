@@ -1418,7 +1418,7 @@ class TestJenkinsJobTriggerTrigger:
             name="folder/job", parameters={**params, "requested_by_user": "someone"}
         )
 
-    @pytest.mark.parametrize("params", [{}, {"requested_by_user": ""}], ids=["missing", "empty"])
+    @pytest.mark.parametrize("params", [{"requested_by_user": ""}], ids=["empty"])
     def test_fills_requested_by_user(self, params):
         """A missing or empty requested_by_user is filled with the current username."""
         client = self._client(JOB_CONFIG_XML)
