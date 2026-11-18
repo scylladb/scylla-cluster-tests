@@ -82,6 +82,9 @@ perf_dataset_sizing:
   reference_disk_gb: 800
   scale_step: 0.25
 
+# latte_cs_alike.rn keys each cycle 'cycle % row_count + offset'. Every command sets offset=0, so that its cycle
+# range alone selects its keys, as in the test-case: a command whose end cycle equals row_count also covers key 0,
+# so the preload writes every key the reads, split over the loaders or not, read.
 prepare_write_cmd:
   - >-
     latte run --function write --consistency ALL --duration 62500
@@ -94,21 +97,21 @@ prepare_write_cmd:
     latte run --function write --consistency ALL --duration 62500
     --threads 2 --concurrency 8 --rate 2000
     --start-cycle 62501 --end-cycle 125000
-    -P row_count=250000 -P offset=62500
+    -P row_count=250000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 62500
     --threads 2 --concurrency 8 --rate 2000
     --start-cycle 125001 --end-cycle 187500
-    -P row_count=250000 -P offset=125000
+    -P row_count=250000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 62500
     --threads 2 --concurrency 8 --rate 2000
     --start-cycle 187501 --end-cycle 250000
-    -P row_count=250000 -P offset=187500
+    -P row_count=250000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -124,21 +127,21 @@ stress_cmd_w:
     latte run --function write --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 150001 --end-cycle 300000
-    -P row_count=600000 -P offset=150000
+    -P row_count=600000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 300001 --end-cycle 450000
-    -P row_count=600000 -P offset=300000
+    -P row_count=600000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 450001 --end-cycle 600000
-    -P row_count=600000 -P offset=450000
+    -P row_count=600000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -154,21 +157,21 @@ stress_cmd_r:
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 2001 --end-cycle 4000
-    -P row_count=8000 -P offset=2000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 4001 --end-cycle 6000
-    -P row_count=8000 -P offset=4000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 6001 --end-cycle 8000
-    -P row_count=8000 -P offset=6000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -184,21 +187,21 @@ stress_cmd_cache_warmup:
     latte run --function read --consistency ALL --duration 2000
     --threads $threads --concurrency $concurrency
     --start-cycle 2001 --end-cycle 4000
-    -P row_count=8000 -P offset=2000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency ALL --duration 2000
     --threads $threads --concurrency $concurrency
     --start-cycle 4001 --end-cycle 6000
-    -P row_count=8000 -P offset=4000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency ALL --duration 2000
     --threads $threads --concurrency $concurrency
     --start-cycle 6001 --end-cycle 8000
-    -P row_count=8000 -P offset=6000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -214,21 +217,21 @@ stress_cmd_m:
     latte run --function write:1,read:1 --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 2001 --end-cycle 4000
-    -P row_count=8000 -P offset=2000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write:1,read:1 --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 4001 --end-cycle 6000
-    -P row_count=8000 -P offset=4000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write:1,read:1 --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 6001 --end-cycle 8000
-    -P row_count=8000 -P offset=6000
+    -P row_count=8000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -244,20 +247,20 @@ stress_cmd_read_disk:
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 62501 --end-cycle 125000
-    -P row_count=250000 -P offset=62500
+    -P row_count=250000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 125001 --end-cycle 187500
-    -P row_count=250000 -P offset=125000
+    -P row_count=250000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
     --start-cycle 187501 --end-cycle 250000
-    -P row_count=250000 -P offset=187500
+    -P row_count=250000 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
