@@ -150,6 +150,7 @@ from sdcm.utils.aws_utils import (
     ec2_ami_get_root_device_name,
 )
 from sdcm.utils.ci_tools import get_job_name, get_job_url
+from sdcm.utils.cluster_config import ConfigScope, set_cluster_config
 from sdcm.utils.minicloud.config import MinicloudConfig
 from sdcm.utils.minicloud.endpoint import is_minicloud_active
 from sdcm.utils.minicloud.manager import MinicloudManager
@@ -1447,6 +1448,9 @@ class ClusterTester(unittest.TestCase):
                         # TODO: Replace with strong password generation
             else:
                 self.set_system_auth_rf(db_cluster=self.db_cluster)
+
+            for option, value in (self.params.get("cluster_level_config") or {}).items():
+                set_cluster_config(self.db_cluster.data_nodes[0], option, value, ConfigScope.CLUSTER)
 
             if self.db_cluster.vector_store_cluster:
                 self.db_cluster.vector_store_cluster.configure_with_scylla_cluster(self.db_cluster)
