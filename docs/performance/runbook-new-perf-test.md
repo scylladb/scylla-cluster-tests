@@ -107,7 +107,12 @@ results. `null` is explicit and documents intent — an omitted key is not the s
 
 ## Step 5 — Jenkinsfile
 
-`jenkins-pipelines/performance/branch-perf-v17/scylla-{enterprise,master}/perf-regression/<name>.jenkinsfile`.
+`jenkins-pipelines/performance/branch-perf-v18/scylla-{enterprise,master}/perf-regression/<name>.jenkinsfile`.
+The master PR needs the `backport/perf-v18` label, so the job file reaches the branch it runs
+from (see [pipelines-and-scheduling.md](pipelines-and-scheduling.md#5-perf-branches-and-the-job-creator)).
+The job creator creates the job on its next Sunday run after the backport PR merges to
+`branch-perf-v18`. To get it sooner, run `QA-tools/create-sct-test-jobs-for-branch` by hand
+with `sct_branch=branch-perf-v18`.
 
 Use `performance_staging/` first if the test is still experimental.
 

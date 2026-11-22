@@ -47,7 +47,12 @@ scylla-enterprise-perf-regression-predefined-throughput-steps-tablets.jenkinsfil
   -> scylla-enterprise-perf-regression-predefined-throughput-steps-i8g-tablets.jenkinsfile
 ```
 
-Naming convention in `branch-perf-v17/scylla-enterprise/perf-regression/` is
+Put the new jobs in the perf branch tree that holds the jobs they copy, so both run the same
+SCT code. Look up where the job file is: today every perf job is in `branch-perf-v17/`, and
+SCT-1029 moves the latte jobs to `branch-perf-v18/` one at a time (see
+[pipelines-and-scheduling.md](pipelines-and-scheduling.md#5-perf-branches-and-the-job-creator)).
+The master PR needs the `backport/perf-vN` label of that branch.
+The naming convention is
 `<family>-<hardware>-<topology>`, e.g. `-i8g-tablets`, `-z4d-highlssd-tablets`,
 `-azure-vnodes`.
 
