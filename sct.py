@@ -81,6 +81,7 @@ lazy from sdcm.utils.argus import (
     get_argus_use_tunnel_from_env,
 )
 lazy from sdcm.utils.aws_kms import AwsKms
+lazy from sdcm.utils.azure_builder import AzureBuilder
 lazy from sdcm.utils.azure_region import AzureRegion
 lazy from sdcm.utils.builder_access import get_builder_ssh_sources
 lazy from sdcm.utils.cloud_monitor import cloud_report, cloud_qa_report
@@ -2753,7 +2754,7 @@ def clean_runner_instances(runner_ip, test_status, backend, user, billing_projec
 def configure_jenkins_builders(cloud_provider, regions):
     add_file_logger()
     logging.basicConfig(level=logging.INFO)
-    if cloud_provider in ("aws", "gce", "oci"):
+    if cloud_provider in ("aws", "gce", "oci", "azure"):
         get_builder_ssh_sources()
 
     match cloud_provider:
@@ -2766,7 +2767,7 @@ def configure_jenkins_builders(cloud_provider, regions):
         case "oci":
             OciBuilder.configure_in_all_region(regions=regions)
         case "azure":
-            raise NotImplementedError("configure_jenkins_builders doesn't support Azure yet")
+            AzureBuilder.configure_in_all_region(regions=list(regions))
 
 
 @cli.command("nemesis-list", help="get the list of select disrupt function for SisyphusMonkey")
