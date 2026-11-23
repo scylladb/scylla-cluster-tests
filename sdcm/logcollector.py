@@ -30,7 +30,6 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 import requests
-from botocore.exceptions import ClientError
 from invoke.exceptions import Failure as InvokeFailure
 from invoke.exceptions import UnexpectedExit
 from requests.adapters import HTTPAdapter
@@ -77,11 +76,18 @@ from sdcm.utils.docker_utils import get_docker_bridge_gateway
 from sdcm.utils.gce_utils import gce_private_addresses, gce_public_addresses
 from sdcm.utils.grafana_api import GRAFANA_ANNOTATIONS_API_PATH, GRAFANA_SEARCH_API_PATH
 from sdcm.utils.k8s import KubernetesOps
+from sdcm.utils.oob_runner import ProvisionerCommandRunner, oob_runner_for
 from sdcm.utils.parallel_object import ParallelObject
 from sdcm.utils.s3_remote_uploader import upload_remote_files_directly_to_s3
 from sdcm.xcloud.api_client import ScyllaCloudAPIClient
 
 LOGGER = logging.getLogger(__name__)
+
+# per-node budget when logs may come through Run Command: ~3 minutes per log on Azure
+OOB_COLLECT_TIMEOUT = 1800
+# Run Command is slow (Azure: 20-40s per call), so without SSH only the logs that tell why the
+# node never came up go through it. A DB node has ~30 command logs that would take ~40 minutes.
+RUN_COMMAND_LOGS = ("system.log", "cloud-init-output.log", "cloud-init.log")
 
 # SSH state of the node whose logs this thread collects, checked once per node:
 # on a node without SSH each is_up() waits 30s, and every log entity used to ask again.
@@ -146,11 +152,11 @@ class CollectingNode:
         return isinstance(self._instance, dict) and self._instance.get("InstanceId") is not None
 
     @cached_property
-    def aws_ssm_runner(self) -> Optional[SSMCommandRunner]:
+    def oob_runner(self) -> SSMCommandRunner | ProvisionerCommandRunner | None:
         if self.is_aws:
             region = self._instance.get("Placement").get("AvailabilityZone")[:-1]
             return SSMCommandRunner(region_name=region, instance_id=self._instance.get("InstanceId"))
-        return None
+        return oob_runner_for(self._instance)
 
     @retrying(
         n=30,
@@ -849,17 +855,17 @@ class LogCollector:
 
             except (Libssh2_Failure, InvokeFailure) as details:
                 LOGGER.error("Error during creating remote directory %s", details)
-        elif not ssh_connected and (ssm_runner := node.aws_ssm_runner):
+        elif not ssh_connected and (oob_runner := node.oob_runner):
             try:
-                ssm_result = ssm_runner.run(f"mkdir -p {remote_dir}", ignore_status=True)
-                ok = ssm_result.ok
+                oob_result = oob_runner.run(f"mkdir -p {remote_dir}", ignore_status=True)
+                ok = oob_result.ok
                 if not ok:
-                    LOGGER.error("SSM command failed for instance %s: mkdir", ssm_runner.instance_id)
+                    LOGGER.error("Out-of-band command failed for instance %s: mkdir", oob_runner.instance_id)
 
             # Not only ClientError: botocore raises e.g. EndpointConnectionError, and an error here
             # would stop the whole node collection, before the local files like console_output.log
             except Exception as e:  # noqa: BLE001
-                LOGGER.error("Failed to run SSM command: %r", e)
+                LOGGER.error("Failed to run out-of-band command: %r", e)
                 remote_dir = self.node_remote_dir
         else:
             remote_dir = self.node_remote_dir
@@ -883,28 +889,33 @@ class LogCollector:
             except Libssh2_Failure, InvokeFailure:
                 ssh_connected = False
 
-        # Check if node is AWS-based
-        if not ssh_connected and (ssm_runner := node.aws_ssm_runner):
-            LOGGER.info("Collecting Node %s via SSM: %s", node.name, log_filename)
+        # SSH is down: AWS SSM, or the Run Command of Azure and OCI
+        if not ssh_connected and (oob_runner := node.oob_runner):
+            if isinstance(oob_runner, ProvisionerCommandRunner) and Path(log_filename).name not in RUN_COMMAND_LOGS:
+                return None, False
+            LOGGER.info("Collecting Node %s out-of-band: %s", node.name, log_filename)
             Path(log_filename).parent.mkdir(parents=True, exist_ok=True)
 
-            # Use SSM to run the command and save it to a local file
+            # Run the command through the cloud API and save it to a local file
             is_file_remote = False
 
             try:
                 collect_log_command = f"{cmd}"
-                ssm_result = ssm_runner.run_command_and_save_output(
+                oob_result = oob_runner.run_command_and_save_output(
                     command=collect_log_command,
                     local_output_file=log_filename,
                     comment=f"Collect log {log_filename}",
                     ignore_status=True,
                 )
-                ok = ssm_result.ok
-                if not ssm_result.ok:
-                    LOGGER.error("SSM command failed for instance %s: %s ", ssm_runner.instance_id, collect_log_command)
+                ok = oob_result.ok
+                if not oob_result.ok:
+                    LOGGER.error(
+                        "Out-of-band command failed for instance %s: %s ", oob_runner.instance_id, collect_log_command
+                    )
                     return None, is_file_remote
-            except (ClientError, ImportError, AttributeError, TypeError, ValueError, KeyError, IndexError) as e:
-                LOGGER.error("Failed to run SSM command: %s", e)
+            # any cloud SDK error: it must not stop the collection of the node's local files
+            except Exception as e:  # noqa: BLE001
+                LOGGER.error("Failed to run out-of-band command: %r", e)
                 return None, is_file_remote
         return log_filename if ok else None, is_file_remote
 
@@ -963,12 +974,17 @@ class LogCollector:
         def collect_logs_per_node(node):
             LOGGER.info("Collecting logs on host: %s", node.name)
             # Set in the worker thread, so each node keeps its own answer
-            ssh_up_token = _NODE_SSH_UP.set(bool(node.remoter and node.remoter.is_up()))
+            ssh_up = bool(node.remoter and node.remoter.is_up())
+            ssh_up_token = _NODE_SSH_UP.set(ssh_up)
+            log_entities = self.log_entities
+            if not ssh_up and getattr(node, "oob_runner", None):
+                # each out-of-band call takes up to a minute: the short logs first, the journal last
+                log_entities = sorted(log_entities, key=lambda entity: entity.name == "system.log")
             try:
                 remote_node_dir = self.create_remote_storage_dir(node)
                 local_node_dir = os.path.join(self.local_dir, node.name)
                 local_parent_dir = self.local_dir
-                for log_entity in self.log_entities:
+                for log_entity in log_entities:
                     try:
                         log_entity.collect(
                             node=node,
@@ -993,8 +1009,12 @@ class LogCollector:
             return []
         if workers_number := len(self.nodes):
             workers_number = min(workers_number, 30)
+            timeout = self.collect_timeout
+            if any(oob_runner_for(getattr(node, "_instance", None)) for node in self.nodes):
+                # Azure Run Command calls are slow, a few minutes per log
+                timeout = max(timeout, OOB_COLLECT_TIMEOUT)
             try:
-                results = ParallelObject(self.nodes, num_workers=workers_number, timeout=self.collect_timeout).run(
+                results = ParallelObject(self.nodes, num_workers=workers_number, timeout=timeout).run(
                     collect_logs_per_node, ignore_exceptions=True
                 )
                 for result in results:

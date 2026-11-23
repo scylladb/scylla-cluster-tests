@@ -64,6 +64,12 @@ AZURE_SUPPORTED_NETWORK_INTERFACES = 8
 class AzureProvisioner(Provisioner):
     """Provides api for VM provisioning in Azure cloud, tuned for Scylla QA."""
 
+    # Run Command returns the last 4096 bytes of stdout, and one call takes 20-40 seconds.
+    # A log's last 128 KB gzips to ~16K base64 characters: 6 slices, ~3 minutes per log.
+    oob_chunk_size = 3000
+    oob_max_chunks = 6
+    oob_max_log_bytes = 128 * 1024
+
     def __init__(
         self, test_id: str, region: str, availability_zone: str, azure_service: AzureService = AzureService(), **config
     ):
