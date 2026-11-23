@@ -12,6 +12,7 @@
 # Copyright (c) 2022 ScyllaDB
 
 import logging
+import os
 from typing import Any, List
 
 from sdcm.provision import provisioner_factory
@@ -146,6 +147,7 @@ def provision_instances_with_fallback(
         try:
             wait_cloud_init_completes(remoter=remoter, instance=v_m)
         except Exception:
+            _save_console(provisioner, v_m.name)
             # No node exists yet to watch for reclaims, so ask the cloud, or SCT-707 retries nothing.
             if pricing_model.is_spot() and _was_reclaimed(provisioner, v_m.name):
                 SpotTerminationEvent(
@@ -165,6 +167,19 @@ def provision_instances_with_fallback(
             num_workers=min(len(instance_pairs), MAX_PROVISION_WAIT_WORKERS),
         ).run(wait_instance_ready, ignore_exceptions=False)
     return provisioned_instances
+
+
+def _save_console(provisioner: Provisioner, name: str) -> None:
+    """Save the console of an instance whose SSH never came up, for the log collector (SCT-1471).
+
+    No node object exists yet, so neither its console checker nor its init failure saves it. The
+    collector finds `<name>/console_output.log` anywhere under the test logdir.
+    """
+    try:
+        if checker := provisioner.console_checker(name, os.path.join(TestConfig.logdir(), name)):
+            checker.stop()  # stop() of a checker never started fetches and saves the console once
+    except Exception:  # noqa: BLE001
+        LOGGER.warning("Failed to save the console of %s", name, exc_info=True)
 
 
 def provision_sct_resources(params: SCTConfiguration, test_config: TestConfig, **provisioner_config: Any) -> None:

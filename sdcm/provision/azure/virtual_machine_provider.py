@@ -419,14 +419,16 @@ class VirtualMachineProvider:
             )
         return storage_profile
 
-    def run_command(self, name: str, command: str) -> Result:
+    def run_command(self, name: str, command: str, timeout: float | None = None) -> Result:
         if name not in self._cache:
             raise AttributeError(f"Instance '{name}' does not exist in resource group '{self._resource_group_name}'")
         LOGGER.debug("Running command '%s' on instance: %s", command, name)
         command_object = RunCommandInput(command_id="RunShellScript", script=[command])
-        result = self._azure_service.compute.virtual_machines.begin_run_command(
+        poller = self._azure_service.compute.virtual_machines.begin_run_command(
             self._resource_group_name, name, command_object
-        ).result()
+        )
+        if (result := poller.result(timeout=timeout)) is None:  # still running after `timeout`
+            raise TimeoutError(f"Run Command on {name} did not finish in {timeout}s")
         LOGGER.debug("Finished running command '%s' on instance: %s: %s", command, name, result.value[0])
         try:
             stdout, stderr = result.value[0].message.split("[stdout]\n")[1].split("\n[stderr]\n")[0:2]

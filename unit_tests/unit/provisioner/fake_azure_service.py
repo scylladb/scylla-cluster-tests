@@ -83,9 +83,7 @@ class ResultableObject:
         self.stdout = stdout
         self.stderr = stderr
 
-    def result(
-        self,
-    ):
+    def result(self, timeout=None):
         """Return a RunCommandResult whose status message embeds the stored stdout and stderr like Azure does."""
         value = InstanceViewStatus(
             code="ProvisioningState/succeeded",

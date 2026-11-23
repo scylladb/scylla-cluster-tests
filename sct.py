@@ -459,6 +459,10 @@ def provision_resources(backend, test_name: str, config: str):
             raise ValueError(f"backend {backend} is not supported")
     except Exception as exc:
         LOGGER.error("Unable to provision resources - aborting the test...", exc_info=True)
+        if test_config and test_config.test_id():
+            # the test never runs to mark a logdir with its id: mark this one, so collect-logs finds
+            # the consoles saved here of nodes whose SSH never came up (SCT-1471)
+            test_config.mark_logdir_with_test_id()
         _report_provision_error_to_argus(exc, params=params, test_config=test_config, backend=backend)
         # A failed run still recorded which provision type it was trying for, in which region and AZ. That is
         # the outcome most worth having, so flush it here too rather than only on the success path.
