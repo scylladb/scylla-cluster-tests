@@ -2,13 +2,15 @@ from __future__ import absolute_import, annotations
 
 import logging
 import threading
+import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from functools import wraps
 from typing import Callable, Iterable, List
 
 LOGGER = logging.getLogger("utils")
+WAIT_STEP = 10  # seconds, the longest delay before an exception raised from another thread gets in the waiting one
 
 
 class ParallelObject:
@@ -90,8 +92,13 @@ class ParallelObject:
                     futures.append((self._thread_pool.submit(func, obj), obj))
             time_out = self.timeout
             for future, target_obj in futures:
+                # Wait in steps: an exception raised in this thread from another one, like KillNemesis,
+                # gets in only between two steps, as a single wait runs in C until it ends.
+                deadline = None if time_out is None else time.monotonic() + time_out
+                while not future.done() and (deadline is None or time.monotonic() < deadline):
+                    wait([future], WAIT_STEP if deadline is None else min(WAIT_STEP, deadline - time.monotonic()))
                 try:
-                    result = future.result(time_out)
+                    result = future.result(0)
                 except FuturesTimeoutError as exception:
                     results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
                     time_out = 0.001  # if there was a timeout on one of the futures there is no need to wait for all
