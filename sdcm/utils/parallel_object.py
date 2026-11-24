@@ -3,13 +3,23 @@ from __future__ import absolute_import, annotations
 import atexit
 import logging
 import threading
+import time
 import traceback
+<<<<<<< HEAD
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from concurrent.futures.thread import _python_exit
+||||||| parent of 4d07fadae (fix(parallel_object): wait for each result in steps of 10 s)
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+=======
+from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+>>>>>>> 4d07fadae (fix(parallel_object): wait for each result in steps of 10 s)
 from functools import wraps
 from typing import Iterable, Callable, List
 
 LOGGER = logging.getLogger("utils")
+WAIT_STEP = 10  # seconds, the longest delay before an exception raised from another thread gets in the waiting one
 
 
 class ParallelObject:
@@ -77,6 +87,7 @@ class ParallelObject:
             func = func_wrap(func)
 
         futures = []
+<<<<<<< HEAD
 
         for obj in self.objects:
             if unpack_objects and isinstance(obj, (list, tuple)):
@@ -98,6 +109,62 @@ class ParallelObject:
                 results.append(ParallelObjectResult(obj=target_obj, exc=None, result=result))
 
         self.clean_up(futures)
+||||||| parent of 4d07fadae (fix(parallel_object): wait for each result in steps of 10 s)
+        try:
+            for obj in self.objects:
+                if unpack_objects and isinstance(obj, (list, tuple)):
+                    futures.append((self._thread_pool.submit(func, *obj), obj))
+                elif unpack_objects and isinstance(obj, dict):
+                    futures.append((self._thread_pool.submit(func, **obj), obj))
+                else:
+                    futures.append((self._thread_pool.submit(func, obj), obj))
+            time_out = self.timeout
+            for future, target_obj in futures:
+                try:
+                    result = future.result(time_out)
+                except FuturesTimeoutError as exception:
+                    results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
+                    time_out = 0.001  # if there was a timeout on one of the futures there is no need to wait for all
+                except Exception as exception:  # noqa: BLE001
+                    results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
+                else:
+                    results.append(ParallelObjectResult(obj=target_obj, exc=None, result=result))
+        finally:
+            # Also when the submission or the wait is interrupted, as by the CriticalTestFailure raised in
+            # the main thread when a CRITICAL event kills the test: the objects that did not start must not
+            # run on after the test ends, and the interpreter waits for the pool's threads before it exits.
+            self.clean_up()
+=======
+        try:
+            for obj in self.objects:
+                if unpack_objects and isinstance(obj, (list, tuple)):
+                    futures.append((self._thread_pool.submit(func, *obj), obj))
+                elif unpack_objects and isinstance(obj, dict):
+                    futures.append((self._thread_pool.submit(func, **obj), obj))
+                else:
+                    futures.append((self._thread_pool.submit(func, obj), obj))
+            time_out = self.timeout
+            for future, target_obj in futures:
+                # Wait in steps: an exception raised in this thread from another one, like KillNemesis,
+                # gets in only between two steps, as a single wait runs in C until it ends.
+                deadline = None if time_out is None else time.monotonic() + time_out
+                while not future.done() and (deadline is None or time.monotonic() < deadline):
+                    wait([future], WAIT_STEP if deadline is None else min(WAIT_STEP, deadline - time.monotonic()))
+                try:
+                    result = future.result(0)
+                except FuturesTimeoutError as exception:
+                    results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
+                    time_out = 0.001  # if there was a timeout on one of the futures there is no need to wait for all
+                except Exception as exception:  # noqa: BLE001
+                    results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
+                else:
+                    results.append(ParallelObjectResult(obj=target_obj, exc=None, result=result))
+        finally:
+            # Also when the submission or the wait is interrupted, as by the CriticalTestFailure raised in
+            # the main thread when a CRITICAL event kills the test: the objects that did not start must not
+            # run on after the test ends, and the interpreter waits for the pool's threads before it exits.
+            self.clean_up()
+>>>>>>> 4d07fadae (fix(parallel_object): wait for each result in steps of 10 s)
 
         if ignore_exceptions:
             return results
