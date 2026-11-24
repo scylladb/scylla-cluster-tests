@@ -626,8 +626,10 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             step_duration: Duration for this step
             stop_test_on_failure: False reports a failing stress command as an error instead of stopping the test
 
-        Returns the step's results and, for latency_calculator_decorator, the HDR tags to build
-        the histograms of the step from.
+        Returns the step's results and a dict with, for latency_calculator_decorator, the HDR tags to build
+        the histograms of the step from, and 'stress_end': when the stress commands ended. The decorator
+        returns several minutes later, after its screenshots and uploads, so the time it returns at is not
+        the end of the load.
         """
         results = []
         stress_queue = []
@@ -652,6 +654,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             results.extend(self.get_stress_results(queue=stress, store_results=False))
             if results:
                 self.log.debug("One c-s command results: %s", results[-1])
+        stress_end = time.time()
         # NOTE: the returned 'hdr_tags' will be used by the 'latency_calculator_decorator' decorator.
         # Every stress thread derives its own tags from the command it actually runs, which is the
         # only place the tags of a step can come from: they are tool specific (cassandra-stress
@@ -663,7 +666,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             dict.fromkeys(tag for queue in stress_queue for tag in (getattr(queue, "hdr_tags", None) or []))
         )
         self.log.debug("HDR tags of the step, collected from %s stress queue(s): %s", len(stress_queue), hdr_tags)
-        return results, {"hdr_tags": hdr_tags}
+        return results, {"hdr_tags": hdr_tags, "stress_end": stress_end}
 
     def drop_keyspace(self, keyspace_name):
         self.log.debug(f"Drop keyspace {keyspace_name}")
@@ -1057,9 +1060,12 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         stress_num,
         num_loaders,
     ) -> tuple[bool, int | None] | None:
-        """Run one fixed-rate step and return whether it passed and its throughput (None: no results).
+        """Run one fixed-rate step of the search, and record it in `total_summary`.
 
-        Returns None when a loader ran out of CPU: the search is then stopped, as the step measured the loaders.
+        Returns:
+            `(passed, throughput)` for a step with results; `(False, None)` for a step without results, which the
+            search runs once more; None when a loader ran out of CPU, after stopping the search, as the step
+            measured the loaders.
         """
         step_params = self.search_step_params(workload=workload, rate=rate, p99_limit_ms=p99_limit_ms)
         step_start = time.time()
@@ -1072,15 +1078,15 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             num_loaders=num_loaders,
         )
         total_summary.update(step_summary)
-        if busy_loaders := self.busy_loaders(step_start, time.time(), search.config.max_loader_cpu_pct):
+        step = step_summary[step_name]
+        # Both checks read the stress only, not the step's schema setup and its waits for compactions.
+        stress_start, stress_end = step.get("stress_start", step_start), step.get("stress_end", time.time())
+        if busy_loaders := self.busy_loaders(stress_start, stress_end, search.config.max_loader_cpu_pct):
             search.stop_on_loader_cpu(rate=rate, loaders_cpu_pct=busy_loaders)
             return None
-        step = step_summary[step_name]
         # Measured in every step, so the results show how close each step came to the busiest shard's limit;
         # it decides a step only with max_busiest_shard_util_pct.
-        busiest_util = self.busiest_shard_utilization(
-            step.get("stress_start", step_start), step.get("stress_end", time.time())
-        )
+        busiest_util = self.busiest_shard_utilization(stress_start, stress_end)
         step["busiest_shard_util_pct"] = busiest_util
         util_limit = search.config.max_busiest_shard_util_pct
         within_util = util_limit is None or busiest_util is None or busiest_util <= util_limit
@@ -1215,13 +1221,13 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             self.run_step
         )
         stress_start = time.time()
-        results, _ = run_step(
+        results, step_info = run_step(
             stress_cmds=workload.cs_cmd_tmpl,
             step_params=step_params,
             step_duration=step_duration,
             stop_test_on_failure=stop_test_on_failure,
         )
-        stress_end = time.time()
+        stress_end = step_info["stress_end"]
         self.log.debug("All c-s commands results collected and saved in Argus")
 
         summary_result = self.check_latency_during_steps(step=step_name)
