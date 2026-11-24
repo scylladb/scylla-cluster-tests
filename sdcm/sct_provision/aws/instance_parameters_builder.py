@@ -34,6 +34,9 @@ class AWSInstanceParamsBuilder(AWSInstanceParamsBuilderBase, metaclass=abc.ABCMe
     region_id: int = Field(exclude=True)
     user_data_raw: Union[str, UserDataBuilderBase] = Field(exclude=True)
     availability_zone: int = 0
+    # an AZ letter outside the configured `availability_zone`, for DB nodes spilling over from an exhausted AZ;
+    # `availability_zone` must then stay 0
+    spill_over_availability_zone: str | None = Field(default=None, exclude=True)
     placement_group: str | None = None
 
     _INSTANCE_TYPE_PARAM_NAME: str = None
@@ -125,6 +128,8 @@ class AWSInstanceParamsBuilder(AWSInstanceParamsBuilderBase, metaclass=abc.ABCMe
 
     @cached_property
     def _availability_zones(self) -> List[str]:
+        if self.spill_over_availability_zone:
+            return [self.spill_over_availability_zone]
         return self.params.get("availability_zone").split(",")
 
     @cached_property

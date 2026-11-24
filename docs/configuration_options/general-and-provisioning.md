@@ -382,7 +382,7 @@ Force running iotune on the DB nodes, regardless if image has predefined values
 
 ## **instance_provision** / SCT_INSTANCE_PROVISION
 
-[`instance_provision`](#instance_provision): spot|on_demand|spot_fleet|auto. 'auto' defers the choice to [`spot_max_test_duration`](#spot_max_test_duration): spot at or below the threshold, on_demand above it. Because every Jenkins pipeline gives the `provision_type` job parameter a concrete default, 'auto' is the opt-in a job needs for duration-based selection to apply at all. Resolved to a concrete value at config load, so nothing downstream ever sees 'auto'.
+[`instance_provision`](#instance_provision): spot|on_demand|spot_fleet|auto. 'auto' defers the choice to [`spot_max_test_duration`](#spot_max_test_duration): spot at or below the threshold, on_demand above it. Because every Jenkins pipeline gives the `provision_type` job parameter a concrete default, 'auto' is the opt-in a job needs for duration-based selection to apply at all. Resolved to a concrete value at config load, so nothing downstream ever sees 'auto'. AWS 'spot_fleet' launches through EC2 Fleet in all-or-nothing batches of 10, spot or nothing - never on-demand; with [`simulated_racks`](#simulated_racks), the DB nodes an AZ has no spot capacity for spill into the region's other AZs.
 
 **default:** spot
 

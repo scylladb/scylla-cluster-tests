@@ -192,6 +192,7 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
                 instance_parameters=instance_parameters,
                 count=count,
                 tags=tags,
+                keep_partial=provision_parameters.partial,
             )
         instances = self._execute_spot_instance_request(
             provision_parameters=provision_parameters,
@@ -222,8 +223,9 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
         instance_parameters: List[AWSInstanceParams],
         count: int,
         tags: List[TagsType],
+        keep_partial: bool = False,
     ) -> List[Instance]:
-        """Provision exactly `count` instances through EC2 Fleet, in all-or-nothing batches.
+        """Provision `count` instances through EC2 Fleet, in all-or-nothing batches.
 
         All entries of `instance_parameters` are expected to be identical except for their `InstanceType`: the
         shared part becomes the fleets' launch template and each distinct instance type becomes an override, so
@@ -232,7 +234,8 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
         specification, so one exhausted pool failed the whole request.
 
         When the AZ runs out of capacity before `count`, the launched instances are rolled back and nothing is
-        returned, for the caller's fallback.
+        returned, unless `keep_partial` is set: then they are tagged as the first nodes of `tags` and returned, for
+        the caller to place the rest in another AZ.
         """
         region_name = provision_parameters.region_name
         instance_parameters_dict = instance_parameters[0].model_dump(
@@ -255,14 +258,16 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
             resource_tags=tags_as_ec2_tags({key: value for key, value in tags[0].items() if key != "Name"}),
             spot=provision_parameters.spot,
         )
-        if len(instance_ids) < count:
+        if len(instance_ids) < count and not keep_partial:
             if instance_ids:
                 terminate_instances_by_id(region_name=region_name, instance_ids=instance_ids)
             return []
+        if not instance_ids:
+            return []
         LOGGER.info("EC2 Fleet instances: %s", instance_ids)
         try:
-            for ind, instance_id in enumerate(instance_ids):
-                instance_tags = tags.pop()
+            # In order, so a partial set takes the first nodes' tags and the caller can continue with the rest.
+            for ind, (instance_id, instance_tags) in enumerate(zip(instance_ids, tags)):
                 # Every instance starts with the first node's tags; one left with them would duplicate its NodeIndex.
                 if not set_tags_on_instances(
                     region_name=region_name,

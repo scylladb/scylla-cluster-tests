@@ -435,6 +435,38 @@ def test_a_failing_batch_terminates_what_the_others_launched(fleet_mocks):
     fleet_mocks["delete_template"].assert_called_once()
 
 
+@pytest.mark.parametrize("keep_partial", [True, False])
+def test_an_exhausted_az_hands_back_its_instances_only_for_spill_over(provision_parameters, keep_partial):
+    """For spill-over the caller places the rest in the next AZ; otherwise the partial set is rolled back."""
+    provisioner = AWSInstanceProvisioner()
+    tags = [{"NodeIndex": str(index)} for index in range(1, 4)]
+    with (
+        patch("sdcm.provision.aws.provisioner.provision_ec2_fleet", return_value=["i-1", "i-2"]),
+        patch("sdcm.provision.aws.provisioner.set_tags_on_instances", return_value=True) as set_tags,
+        patch(
+            "sdcm.provision.aws.provisioner.find_instance_by_id",
+            side_effect=lambda region_name, instance_id: instance_id,
+        ),
+        patch("sdcm.provision.aws.provisioner.terminate_instances_by_id") as terminate,
+    ):
+        instances = provisioner._execute_ec2_fleet_instance_request(
+            provision_parameters=provision_parameters,
+            instance_parameters=[make_instance_parameters("i7i.large")],
+            count=3,
+            tags=tags,
+            keep_partial=keep_partial,
+        )
+
+    if keep_partial:
+        assert instances == ["i-1", "i-2"]
+        # the first nodes' tags, so the caller continues with the rest
+        assert [call.kwargs["tags"]["NodeIndex"] for call in set_tags.call_args_list] == ["1", "2"]
+        terminate.assert_not_called()
+    else:
+        assert instances == []
+        terminate.assert_called_once_with(region_name="us-east-1", instance_ids=["i-1", "i-2"])
+
+
 def test_partial_plain_spot_request_is_rolled_back(provision_parameters):
     """ProvisionPlan treats any non-empty result as success, so a partial set must become [] for fallback to run."""
     provisioner = AWSInstanceProvisioner()
