@@ -228,6 +228,24 @@ def test_create_spot_fleet_terminates_its_instances_when_tagging_them_fails(wrap
     terminate.assert_called_once_with(region_name="eu-west-1", instance_ids=["i-1", "i-2"])
 
 
+def test_create_spot_fleet_terminates_a_partial_set_it_cannot_hand_back(wrapper):
+    with (
+        patch("sdcm.ec2_client.provision_ec2_fleet", return_value=["i-1", "i-2"]),
+        patch("sdcm.ec2_client.terminate_instances_by_id") as terminate,
+        pytest.raises(CreateSpotFleetError, match="could not launch 3 spot instances"),
+    ):
+        wrapper.create_spot_fleet(
+            instance_type="i7i.large",
+            image_id="ami-1",
+            region_name="eu-west-1a",
+            network_if=[],
+            count=3,
+            tag_specifications=[{"Tags": [{"Key": "TestId", "Value": "t-1"}]}],
+        )
+
+    terminate.assert_called_once_with(region_name="eu-west-1", instance_ids=["i-1", "i-2"])
+
+
 def test_create_spot_fleet_raises_when_aws_cannot_launch_them_all(wrapper):
     with (
         patch("sdcm.ec2_client.provision_ec2_fleet", return_value=[]),

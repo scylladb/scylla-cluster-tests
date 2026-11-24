@@ -17,6 +17,8 @@ import datetime
 import logging
 import time
 import uuid
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from textwrap import dedent
 from typing import (
     Any,
@@ -42,9 +44,10 @@ from mypy_boto3_ec2.type_defs import (
 from sdcm.provision.aws.capacity_reservation import SCTCapacityReservation
 from sdcm.provision.aws.constants import (
     EC2_FLEET_ALLOCATION_STRATEGY,
+    EC2_FLEET_BATCH_SIZE,
     EC2_FLEET_LAUNCH_TEMPLATE_PREFIX,
     EC2_FLEET_MAX_ATTEMPTS,
-    EC2_FLEET_MAX_TARGET_CAPACITY,
+    EC2_FLEET_MAX_PARALLEL_REQUESTS,
     EC2_FLEET_RETRY_BACKOFF,
     EC2_FLEET_RETRYABLE_ERROR_CODES,
     EC2_FLEET_TYPE_INSTANT,
@@ -370,7 +373,9 @@ def create_ec2_fleet_instance_request(
     The request is all-or-nothing: `MinTargetCapacity` equals `count`, so AWS launches every instance or
     none of them, rather than SCT launching a partial set and terminating it again. AWS requires
     `SingleAvailabilityZone` (or `SingleInstanceType`) alongside it; single-AZ is what SCT asks for anyway,
-    since the launch template's subnet pins the AZ.
+    since the launch template's subnet pins the AZ. AWS checks the minimum against each instance type separately
+    (seen in practice; undocumented), so all `count` instances come from one type - which is why
+    `provision_ec2_fleet()` keeps requests small.
 
     `instance_types` is ordered by preference: with the `capacity-optimized-prioritized` Spot
     strategy, AWS prefers earlier entries on a best-effort basis while still optimizing for capacity.
@@ -524,35 +529,37 @@ def provision_ec2_fleet(
     resource_tags: List[Dict[str, str]],
     spot: bool = True,
 ) -> List[str]:
-    """Launch exactly `count` instances with one all-or-nothing EC2 Fleet request.
+    """Launch up to `count` instances in one AZ, in all-or-nothing EC2 Fleet batches.
 
     This is the single EC2 Fleet entry point, shared by the upfront `provision-resources` path
     (`AWSInstanceProvisioner`) and the in-test path (`EC2ClientWrapper.create_spot_fleet`, used by `add_nodes`).
+
+    AWS checks an all-or-nothing request's minimum against each instance type separately, so one request for the
+    whole count would need a single type with that much spare capacity. Instead the count is split into batches of
+    `EC2_FLEET_BATCH_SIZE`, up to `EC2_FLEET_MAX_PARALLEL_REQUESTS` in flight, each offered every instance type, so
+    each batch can come from whichever type has room. A batch that fails although it offered every type shows the
+    AZ has no capacity left: no more batches are sent, and the ones in flight keep what they launch.
 
     Args:
         region_name: AWS region to launch in.
         instance_parameters: RunInstances-style parameters shared by every instance type (AMI, network
             interfaces, user data already base64-encoded, block devices, instance tags, ...). They are staged in a
-            throwaway launch template, because EC2 Fleet can't take an inline launch specification.
+            throwaway launch template, because EC2 Fleet can't take an inline launch specification. Their subnet
+            pins the AZ.
         instance_types: interchangeable instance types, preferred first.
-        count: number of instances; at most `EC2_FLEET_MAX_TARGET_CAPACITY`, AWS's all-or-nothing limit.
-        resource_tags: EC2-format tags for the fleet and its launch template, so clean-resources can find a
+        count: number of instances.
+        resource_tags: EC2-format tags for the fleets and their launch template, so clean-resources can find a
             template left behind by a provisioning process that was killed mid-request (see SCT-779).
         spot: request spot capacity (the default) or on-demand.
 
     Returns:
-        The ids of the `count` launched instances, or an empty list when AWS could not launch them all. Transient
-        errors (throttling, AWS-side failures) are retried first. On success the `instant` fleet record is left
-        alone: AWS doesn't allow deleting it while keeping its instances, and removes it once they terminate.
+        The ids of the launched instances. Fewer than `count` means the AZ ran out of capacity; the caller either
+        moves the rest to another AZ or terminates these. On success the `instant` fleet records are left alone:
+        AWS doesn't allow deleting them while keeping their instances, and removes them once those terminate.
 
     Raises:
-        ValueError: if `count` exceeds what one all-or-nothing request can launch.
+        Exception: whatever a batch raised, after every instance the other batches launched was terminated.
     """
-    if count > EC2_FLEET_MAX_TARGET_CAPACITY:
-        raise ValueError(
-            f"EC2 Fleet can launch at most {EC2_FLEET_MAX_TARGET_CAPACITY} instances all-or-nothing in one request, "
-            f"{count} were requested in {region_name}; spread the nodes over more availability zones"
-        )
     instance_types = filter_instance_types_offered(
         region_name, (instance_parameters.get("Placement") or {}).get("AvailabilityZone"), instance_types
     )
@@ -562,6 +569,87 @@ def provision_ec2_fleet(
         instance_parameters=instance_parameters,
         tags=resource_tags,
     )
+    try:
+        instance_ids = _launch_ec2_fleet_batches(
+            region_name=region_name,
+            template_id=template_id,
+            instance_types=instance_types,
+            count=count,
+            resource_tags=resource_tags,
+            spot=spot,
+        )
+    finally:
+        delete_launch_template(region_name=region_name, template_id=template_id)
+    if len(instance_ids) < count:
+        LOGGER.warning(
+            "EC2 Fleet launched %d of %d instances in %s: a batch of up to %d found no capacity in any of %s",
+            len(instance_ids),
+            count,
+            (instance_parameters.get("Placement") or {}).get("AvailabilityZone") or region_name,
+            EC2_FLEET_BATCH_SIZE,
+            ", ".join(instance_types),
+        )
+    return instance_ids
+
+
+def _launch_ec2_fleet_batches(
+    region_name: str,
+    template_id: str,
+    instance_types: List[str],
+    count: int,
+    resource_tags: List[Dict[str, str]],
+    spot: bool,
+) -> List[str]:
+    """Send `count` in batches, a few at a time, until it is launched or a batch finds no capacity."""
+    pending = deque(min(EC2_FLEET_BATCH_SIZE, count - start) for start in range(0, count, EC2_FLEET_BATCH_SIZE))
+    launched: List[str] = []
+    exhausted = False
+    error: Optional[Exception] = None
+    with ThreadPoolExecutor(max_workers=EC2_FLEET_MAX_PARALLEL_REQUESTS, thread_name_prefix="ec2-fleet") as pool:
+        in_flight = set()
+        while True:
+            while pending and not exhausted and error is None and len(in_flight) < EC2_FLEET_MAX_PARALLEL_REQUESTS:
+                in_flight.add(
+                    pool.submit(
+                        _launch_ec2_fleet_batch,
+                        region_name=region_name,
+                        template_id=template_id,
+                        instance_types=instance_types,
+                        count=pending.popleft(),
+                        resource_tags=resource_tags,
+                        spot=spot,
+                    )
+                )
+            if not in_flight:
+                break
+            done, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+            for future in done:
+                try:
+                    batch_ids = future.result()
+                except Exception as exc:  # noqa: BLE001 - re-raised below, once the other batches are rolled back
+                    error = error or exc
+                    continue
+                launched.extend(batch_ids)
+                exhausted = exhausted or not batch_ids
+    if error is not None:
+        if launched:
+            terminate_instances_by_id(region_name=region_name, instance_ids=launched)
+        raise error
+    return launched
+
+
+def _launch_ec2_fleet_batch(
+    region_name: str,
+    template_id: str,
+    instance_types: List[str],
+    count: int,
+    resource_tags: List[Dict[str, str]],
+    spot: bool,
+) -> List[str]:
+    """Launch exactly `count` instances with one all-or-nothing EC2 Fleet request, retrying transient errors.
+
+    Returns the ids of the `count` instances, or an empty list when AWS could not launch them all.
+    """
     fleet_id = None
     instance_ids: List[str] = []
     try:
@@ -578,8 +666,7 @@ def provision_ec2_fleet(
             if len(instance_ids) >= count:
                 return instance_ids
             # MinTargetCapacity makes AWS launch all or nothing, so a partial set should never arrive. If one does,
-            # it is useless to SCT - the cluster needs the exact node count - and keeping it would leak instances:
-            # roll it back, then retry if the errors were transient, or else leave it to the caller's fallback.
+            # roll it back - a batch is the unit the caller counts in - then retry if the errors were transient.
             retry = attempt < EC2_FLEET_MAX_ATTEMPTS and is_ec2_fleet_retryable(errors)
             LOGGER.error(
                 "EC2 Fleet %s in %s provisioned %d of %d requested instances (attempt %d/%d)%s.",
@@ -597,6 +684,16 @@ def provision_ec2_fleet(
             # already rolled back, so the error handler below must not touch them again
             fleet_id, instance_ids = None, []
             if not retry:
+                if is_ec2_fleet_retryable(errors):
+                    # The caller can't tell this from a lack of capacity: both end the AZ. Say which one it was.
+                    LOGGER.warning(
+                        "EC2 Fleet batch of %d in %s gave up after %d attempts that each hit transient errors (%s). "
+                        "The AZ is now treated as out of capacity, though it may have had capacity.",
+                        count,
+                        region_name,
+                        EC2_FLEET_MAX_ATTEMPTS,
+                        ", ".join(sorted({error.get("ErrorCode", "") for error in errors})),
+                    )
                 return []
             time.sleep(EC2_FLEET_RETRY_BACKOFF * attempt)
         return []
@@ -605,8 +702,6 @@ def provision_ec2_fleet(
             region_name=region_name, fleet_id=fleet_id, terminate_instances=True, instance_ids=instance_ids
         )
         raise
-    finally:
-        delete_launch_template(region_name=region_name, template_id=template_id)
 
 
 def sort_by_index(item: dict) -> str:
