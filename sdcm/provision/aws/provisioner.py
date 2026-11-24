@@ -32,12 +32,14 @@ from sdcm.provision.aws.utils import (
     ec2_clients,
     ec2_services,
     find_instance_by_id,
+    get_spot_request_instance_ids,
     provision_ec2_fleet,
     set_tags_on_instances,
     terminate_instances_by_id,
     wait_for_provision_request_done,
 )
 from sdcm.provision.common.provisioner import InstanceProvisionerBase, ProvisionParameters, TagsType
+from sdcm.provision.provisioner import ProvisionError
 from sdcm.utils.aws_utils import tags_as_ec2_tags
 
 LOGGER = logging.getLogger(__name__)
@@ -257,11 +259,13 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
         try:
             for ind, instance_id in enumerate(instance_ids):
                 instance_tags = tags.pop()
-                set_tags_on_instances(
+                # Every instance starts with the first node's tags; one left with them would duplicate its NodeIndex.
+                if not set_tags_on_instances(
                     region_name=region_name,
                     instance_ids=[instance_id],
                     tags={"Name": f"spot_fleet_{instance_id}_{ind}"} | instance_tags,
-                )
+                ):
+                    raise ProvisionError(f"Failed to tag EC2 Fleet instance {instance_id} in {region_name}")
             return [
                 find_instance_by_id(region_name=region_name, instance_id=instance_id) for instance_id in instance_ids
             ]
@@ -303,6 +307,12 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
         if not instance_ids:
             with contextlib.suppress(Exception):
                 self._ec2_client(provision_parameters).cancel_spot_instance_requests(SpotInstanceRequestIds=request_ids)
+            # Some requests may have been fulfilled before the others failed or the wait timed out. Cancelling them
+            # doesn't terminate their instances, and nothing else would: they belong to no cluster.
+            if launched := get_spot_request_instance_ids(
+                region_name=provision_parameters.region_name, request_ids=request_ids
+            ):
+                terminate_instances_by_id(region_name=provision_parameters.region_name, instance_ids=launched)
             return []
         for ind, instance_id in enumerate(instance_ids):
             instance_tags = tags.pop()
