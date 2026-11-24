@@ -67,6 +67,11 @@ class PerformanceConfigMixin(BaseModel):
         "have a chance of applying; not needed for INSERT-based write "
         "workloads on a fresh table.",
     )
+    perf_nemesis_write_preload: Boolean = SctField(
+        description="Run prepare_write_cmd before the write load of test_latency_write_with_nemesis. "
+        "Set it to false when stress_cmd_w writes the data that the nemesis operations need, "
+        "so the write load starts from an empty table, as in the predefined throughput steps test.",
+    )
     perf_simple_query_extra_command: String = SctField(
         description="Extra command line options to pass to perf_simple_query",
     )
