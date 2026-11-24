@@ -94,7 +94,8 @@ rate a search picks (`sdcm/utils/rate_search.py`):
    first step runs at the baseline x the shards instead, and the bounds are `baseline_range_pct` (25%) below and
    above it, within the minimum and maximum rates.
 2. Bisect between the highest passing and the lowest failing rate until they are within `precision_pct` (5), or `max_steps` (10, the bounds included)
-   is used up: 7 steps with the default bounds, about 4 from a baseline. Between the minimum and maximum rates,
+   is used up: about 7 steps with the default bounds, and about 4 from a baseline, plus one when the search narrows
+   to a bound and runs it, and the repeat runs of the best rate. Between the minimum and maximum rates,
    which are about 60 times apart, the middle is on a log scale, `sqrt(low x high)`, so the first steps don't go
    to the top. Around a baseline, it is the plain middle, `(low + high) / 2`. Until a step passes, the minimum rate,
    or the baseline's lower bound, counts as the highest passing rate without being run, since almost every run
@@ -123,6 +124,12 @@ closely. Without a monitor, it's not measured and doesn't decide the step. Each 
 latte keeps the threads of the sub-test's first `perf_gradual_throttle_steps` entry and gets the requests split
 over them as its concurrency, which is per thread; other tools get them as threads. The cache warmup uses the threads
 and concurrency of that first entry.
+
+After the search, the best rate runs `repeat_runs` (2 in `best_throughput.yaml`, 0 when not set) more times,
+named `rate_<rate>_repeat_<n>`, and is the result only when every run passes. When one fails, the next lower
+passing rate is repeated instead, within `max_repeat_steps` (6) repeat runs; when none passes all its runs, the
+search stops with `not repeatable` and the run reports an error. The repeat runs don't run after a search that
+ended with an error.
 
 A step that collected no results (e.g. a failed latency collection) runs once more at the same rate, named
 `rate_<rate>_retry`; the rerun doesn't use the step budget. If that has no results either, the search stops
