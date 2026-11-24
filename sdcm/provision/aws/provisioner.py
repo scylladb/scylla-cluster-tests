@@ -223,14 +223,16 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
         count: int,
         tags: List[TagsType],
     ) -> List[Instance]:
-        """Provision exactly `count` spot instances with one all-or-nothing EC2 Fleet request.
+        """Provision exactly `count` instances through EC2 Fleet, in all-or-nothing batches.
 
         All entries of `instance_parameters` are expected to be identical except for their `InstanceType`: the
-        shared part becomes the fleet's launch template and each distinct instance type becomes an override, so
-        AWS can satisfy the request from whichever instance pool has capacity. Overrides keep the list order as
-        their priority, so the preferred (first) instance type wins whenever its pool can take the request. This
-        is what Spot Fleet could not do for us -- SCT always sent it a single-type launch specification, so one
-        exhausted pool failed the whole request.
+        shared part becomes the fleets' launch template and each distinct instance type becomes an override, so
+        AWS can satisfy each batch from whichever instance pool has capacity. Overrides keep the list order as
+        their priority. This is what Spot Fleet could not do for us -- SCT always sent it a single-type launch
+        specification, so one exhausted pool failed the whole request.
+
+        When the AZ runs out of capacity before `count`, the launched instances are rolled back and nothing is
+        returned, for the caller's fallback.
         """
         region_name = provision_parameters.region_name
         instance_parameters_dict = instance_parameters[0].model_dump(
@@ -253,7 +255,9 @@ class AWSInstanceProvisioner(InstanceProvisionerBase):
             resource_tags=tags_as_ec2_tags({key: value for key, value in tags[0].items() if key != "Name"}),
             spot=provision_parameters.spot,
         )
-        if not instance_ids:
+        if len(instance_ids) < count:
+            if instance_ids:
+                terminate_instances_by_id(region_name=region_name, instance_ids=instance_ids)
             return []
         LOGGER.info("EC2 Fleet instances: %s", instance_ids)
         try:
