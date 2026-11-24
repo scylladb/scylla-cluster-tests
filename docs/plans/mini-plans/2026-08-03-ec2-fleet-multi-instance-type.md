@@ -41,7 +41,10 @@ RequestSpotFleet caller.
   (`get_provisioned_fleet_instance_ids()` + `describe_spot_fleet_request_history`) is therefore
   dropped rather than mirrored; error classification reads the `Errors` list directly
   (`is_ec2_fleet_retryable()` / `log_ec2_fleet_errors()`).
-- **All-or-nothing, no batches.** Each AZ's nodes go into one request with
+- **All-or-nothing, no batches** (replaced by batches of 10 with AZ spill-over, see
+  `2026-11-24-ec2-fleet-batches-and-az-spill-over.md`: AWS checks `MinTargetCapacity` against each
+  instance type separately, so one request doesn't combine capacity across types). Each AZ's nodes
+  go into one request with
   `SpotOptions.MinTargetCapacity` = count and `SingleAvailabilityZone`, so AWS launches every
   instance or none. SCT never pays for a partial set it must throw away, and there are no earlier
   batches to roll back when a later one fails. AWS caps `MinTargetCapacity` at 1000, so a request

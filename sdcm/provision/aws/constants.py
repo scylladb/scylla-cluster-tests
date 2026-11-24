@@ -29,10 +29,14 @@ SPOT_PRICE_TOO_LOW = "price-too-low"
 SPOT_CAPACITY_NOT_AVAILABLE_ERROR = "capacity-not-available"
 # Spot request event type that is signaling that it won't be processed due to the lack of resources on AWS side
 
-EC2_FLEET_MAX_TARGET_CAPACITY = 1000
-# Most instances one all-or-nothing EC2 Fleet request can launch: `SpotOptions.MinTargetCapacity` (and its
-# on-demand twin) accepts at most 1000. SCT requests each AZ's nodes in a single request rather than in batches,
-# so this is a per-AZ ceiling.
+EC2_FLEET_BATCH_SIZE = 10
+# Instances per all-or-nothing EC2 Fleet request. AWS checks a request's `MinTargetCapacity` against each instance
+# type separately, so one request for a whole AZ needs a single type with that much spare capacity. Small batches
+# let each come from whichever type has room, and a batch that fails although it offered every type shows the AZ
+# has no capacity left. Must stay at or below 1000, AWS's `MinTargetCapacity` limit.
+
+EC2_FLEET_MAX_PARALLEL_REQUESTS = 5
+# EC2 Fleet batches in flight at a time for one AZ.
 
 EC2_FLEET_LAUNCH_TEMPLATE_PREFIX = "sct-fleet-"
 # Name prefix of the throwaway launch templates backing EC2 Fleet requests. clean-resources only

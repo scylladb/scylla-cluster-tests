@@ -286,7 +286,7 @@ class EC2ClientWrapper:
         tag_specifications=Sequence[TagSpecificationTypeDef],
         alternative_instance_types=None,
     ):
-        """Create `count` spot instances with one all-or-nothing EC2 Fleet request.
+        """Create `count` spot instances in one AZ through EC2 Fleet, in all-or-nothing batches.
 
         Args:
             instance_type: Preferred instance type.
@@ -307,7 +307,8 @@ class EC2ClientWrapper:
             The launched EC2.Instance objects.
 
         Raises:
-            CreateSpotFleetError: If EC2 Fleet can't launch all `count` instances.
+            CreateSpotFleetError: If EC2 Fleet can't launch all `count` instances; whatever it launched is
+                terminated first.
         """
         assert tag_specifications, "Tag specifications is a must for all instances creation api"
         instance_tags = tag_specifications[0]["Tags"]
@@ -336,7 +337,9 @@ class EC2ClientWrapper:
             # clean-resources finds a template left behind by a killed provisioning process (SCT-779)
             resource_tags=[tag for tag in instance_tags if tag["Key"] != "Name"],
         )
-        if not instance_ids:
+        if len(instance_ids) < count:
+            if instance_ids:
+                terminate_instances_by_id(region_name=self.region_name, instance_ids=instance_ids)
             raise CreateSpotFleetError(
                 error_response={
                     "Error": {

@@ -13,18 +13,22 @@
 
 """Unit tests for AWSInstanceProvisioner EC2 Fleet provisioning."""
 
+import threading
+from itertools import count as counter
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from sdcm.provision.aws.constants import (
+    EC2_FLEET_BATCH_SIZE,
     EC2_FLEET_LAUNCH_TEMPLATE_PREFIX,
     EC2_FLEET_MAX_ATTEMPTS,
-    EC2_FLEET_MAX_TARGET_CAPACITY,
+    EC2_FLEET_MAX_PARALLEL_REQUESTS,
     EC2_FLEET_RETRY_BACKOFF,
 )
 from sdcm.provision.aws.instance_parameters import AWSInstanceParams, AWSPlacementInfo
 from sdcm.provision.aws.provisioner import AWSInstanceProvisioner
+from sdcm.provision.aws.utils import provision_ec2_fleet
 from sdcm.provision.common.provisioner import ProvisionParameters
 from sdcm.provision.provisioner import ProvisionError
 
@@ -206,7 +210,8 @@ def test_transient_fleet_errors_are_retried(provision_parameters, fleet_mocks):
     fleet_mocks["delete_template"].assert_called_once()
 
 
-def test_transient_fleet_error_retries_are_bounded(provision_parameters, fleet_mocks):
+def test_transient_fleet_error_retries_are_bounded(provision_parameters, fleet_mocks, caplog):
+    """Transient-error retries stop after EC2_FLEET_MAX_ATTEMPTS, and the log says the AZ ended on throttling."""
     fleet_mocks["create_fleet"].return_value = ("fleet-1", [], [{"ErrorCode": "RequestLimitExceeded"}])
     provisioner = AWSInstanceProvisioner()
 
@@ -223,6 +228,29 @@ def test_transient_fleet_error_retries_are_bounded(provision_parameters, fleet_m
     # no wait after the last attempt, the caller's fallback takes over right away
     assert fleet_mocks["sleep"].call_count == EC2_FLEET_MAX_ATTEMPTS - 1
     fleet_mocks["delete_template"].assert_called_once()
+    # a run must show that the AZ ended on throttling, not on a lack of capacity
+    assert any(
+        f"gave up after {EC2_FLEET_MAX_ATTEMPTS} attempts that each hit transient errors (RequestLimitExceeded)"
+        in message
+        for message in caplog.messages
+    )
+
+
+def test_fleet_batch_without_capacity_is_not_reported_as_throttled(provision_parameters, fleet_mocks, caplog):
+    """A batch that ends for lack of capacity is neither retried nor logged as throttled."""
+    fleet_mocks["create_fleet"].return_value = ("fleet-1", [], [{"ErrorCode": "InsufficientInstanceCapacity"}])
+    provisioner = AWSInstanceProvisioner()
+
+    instances = provisioner._execute_ec2_fleet_instance_request(
+        provision_parameters=provision_parameters,
+        instance_parameters=[make_instance_parameters("i7i.large")],
+        count=2,
+        tags=[{"NodeIndex": "1"}, {"NodeIndex": "2"}],
+    )
+
+    assert instances == []
+    assert fleet_mocks["create_fleet"].call_count == 1
+    assert not any("transient errors" in message for message in caplog.messages)
 
 
 def test_launch_template_is_deleted_when_fleet_request_raises(provision_parameters, fleet_mocks):
@@ -302,8 +330,8 @@ def test_spot_fleet_uses_ec2_fleet_even_for_a_single_node():
     assert fleet_request.call_args.kwargs["count"] == 1
 
 
-def test_large_request_is_one_fleet_request_for_the_whole_count(provision_parameters):
-    """No batches: the whole count goes into one all-or-nothing request, so there is nothing to roll back."""
+def test_large_request_is_one_fleet_call_for_the_whole_count(provision_parameters):
+    """The whole count goes to one EC2 Fleet call, which splits it into batches itself."""
     provisioner = AWSInstanceProvisioner()
     with patch.object(provisioner, "_execute_ec2_fleet_instance_request", return_value=["i"] * 600) as fleet_request:
         provisioner._provision_spot_instances(
@@ -317,20 +345,106 @@ def test_large_request_is_one_fleet_request_for_the_whole_count(provision_parame
     assert fleet_request.call_args.kwargs["count"] == 600
 
 
-def test_request_above_all_or_nothing_limit_fails_loudly(provision_parameters, fleet_mocks):
-    provisioner = AWSInstanceProvisioner()
+def _fleet_launching(fail_on=(), raise_on=(), delay=0.0):
+    """A `create_ec2_fleet_instance_request` stand-in launching each batch in full, numbered in call order.
 
-    with pytest.raises(ValueError, match=f"at most {EC2_FLEET_MAX_TARGET_CAPACITY} instances"):
-        provisioner._execute_ec2_fleet_instance_request(
-            provision_parameters=provision_parameters,
-            instance_parameters=[make_instance_parameters("i7i.large")],
-            count=EC2_FLEET_MAX_TARGET_CAPACITY + 1,
-            tags=[{"NodeIndex": "1"}],
-        )
+    The batches in `fail_on` launch nothing - the AZ has no capacity for them - and those in `raise_on` raise.
+    """
+    calls = counter(1)
+    lock = threading.Lock()
 
-    # rejected before anything was created in AWS
-    fleet_mocks["create_template"].assert_not_called()
-    fleet_mocks["create_fleet"].assert_not_called()
+    def launch(count, **_):
+        with lock:
+            call = next(calls)
+        threading.Event().wait(delay)  # `fleet_mocks` patches time.sleep away
+        if call in raise_on:
+            raise RuntimeError(f"batch {call} failed")
+        if call in fail_on:
+            return f"fleet-{call}", [], [{"ErrorCode": "UnfulfillableCapacity"}]
+        return f"fleet-{call}", [f"i-{call}-{index}" for index in range(count)], []
+
+    return launch
+
+
+def _provision(count):
+    return provision_ec2_fleet(
+        region_name="us-east-1",
+        instance_parameters={"ImageId": "ami-1234", "Placement": {"AvailabilityZone": "us-east-1a"}},
+        instance_types=["i7i.large"],
+        count=count,
+        resource_tags=[{"Key": "TestId", "Value": "t-1"}],
+    )
+
+
+def test_a_large_count_is_launched_in_batches_from_one_launch_template(fleet_mocks):
+    """AWS checks a request's minimum against each type alone, so batches let each come from any type with room."""
+    fleet_mocks["create_fleet"].side_effect = _fleet_launching()
+
+    instance_ids = _provision(45)
+
+    assert len(instance_ids) == 45
+    assert sorted(call.kwargs["count"] for call in fleet_mocks["create_fleet"].call_args_list) == [5, 10, 10, 10, 10]
+    assert {call.kwargs["count"] for call in fleet_mocks["create_fleet"].call_args_list} <= {EC2_FLEET_BATCH_SIZE, 5}
+    fleet_mocks["create_template"].assert_called_once()
+    fleet_mocks["delete_template"].assert_called_once_with(region_name="us-east-1", template_id="lt-1234")
+
+
+def test_batches_are_sent_a_few_at_a_time(fleet_mocks):
+    """No more than EC2_FLEET_MAX_PARALLEL_REQUESTS batches are in flight at once."""
+    in_flight, most_in_flight, lock = [0], [0], threading.Lock()
+    launch = _fleet_launching(delay=0.05)
+
+    def tracked(**kwargs):
+        with lock:
+            in_flight[0] += 1
+            most_in_flight[0] = max(most_in_flight[0], in_flight[0])
+        try:
+            return launch(**kwargs)
+        finally:
+            with lock:
+                in_flight[0] -= 1
+
+    fleet_mocks["create_fleet"].side_effect = tracked
+
+    assert len(_provision(100)) == 100
+    assert most_in_flight[0] == EC2_FLEET_MAX_PARALLEL_REQUESTS
+
+
+def test_a_batch_without_capacity_ends_the_az_and_the_rest_is_handed_back(fleet_mocks):
+    """A batch offered every type; if none had room the AZ is exhausted, so no more batches go there."""
+    fleet_mocks["create_fleet"].side_effect = _fleet_launching(fail_on={3})
+    with patch("sdcm.provision.aws.utils.EC2_FLEET_MAX_PARALLEL_REQUESTS", 1):
+        instance_ids = _provision(45)
+
+    assert instance_ids == [f"i-{call}-{index}" for call in (1, 2) for index in range(10)]
+    assert fleet_mocks["create_fleet"].call_count == 3
+
+
+def test_batches_in_flight_keep_what_they_launch_after_the_az_runs_out(fleet_mocks):
+    """Batches already in flight keep what they launch after another batch finds the AZ out of capacity."""
+    fleet_mocks["create_fleet"].side_effect = _fleet_launching(fail_on={1})
+
+    instance_ids = _provision(45)
+
+    # the first five batches go out together; the four that succeed are kept, and nothing more is sent
+    assert len(instance_ids) == 35
+    assert fleet_mocks["create_fleet"].call_count == EC2_FLEET_MAX_PARALLEL_REQUESTS
+
+
+def test_a_failing_batch_terminates_what_the_others_launched(fleet_mocks):
+    """A batch that raises terminates what the other batches launched and still deletes the launch template."""
+    fleet_mocks["create_fleet"].side_effect = _fleet_launching(raise_on={3})
+    with (
+        patch("sdcm.provision.aws.utils.EC2_FLEET_MAX_PARALLEL_REQUESTS", 1),
+        patch("sdcm.provision.aws.utils.terminate_instances_by_id") as terminate,
+        pytest.raises(RuntimeError, match="batch 3 failed"),
+    ):
+        _provision(45)
+
+    terminate.assert_called_once_with(
+        region_name="us-east-1", instance_ids=[f"i-{call}-{index}" for call in (1, 2) for index in range(10)]
+    )
+    fleet_mocks["delete_template"].assert_called_once()
 
 
 def test_partial_plain_spot_request_is_rolled_back(provision_parameters):
