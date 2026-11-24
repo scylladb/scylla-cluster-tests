@@ -37,6 +37,8 @@ class ProvisionPlanBuilder(BaseModel):
     region_name: str
     availability_zone: str
     provisioner: InstanceProvisionerBase
+    # spot_fleet: return what the AZ could launch, so the caller can spill the rest into the next AZ
+    spill_over: bool = False
 
     @property
     def _provision_request_on_demand(self) -> Optional[ProvisionParameters]:
@@ -62,6 +64,7 @@ class ProvisionPlanBuilder(BaseModel):
             name="Spot Fleet",
             spot=True,
             fleet=True,
+            partial=self.spill_over,
             region_name=self.region_name,
             availability_zone=self.availability_zone,
         )

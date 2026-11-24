@@ -31,12 +31,15 @@ from mypy_boto3_ec2.service_resource import EC2ServiceResource
 
 from sdcm import cluster, ec2_client, sct_abs_path, wait
 from sdcm.cluster_cassandra import BaseCassandraCluster, CassandraNodeMixin
-from sdcm.ec2_client import CreateSpotInstancesError
+from sdcm.ec2_client import CreateSpotFleetError, CreateSpotInstancesError
 from sdcm.kernel_panic_checker import AWSKernelPanicChecker
 from sdcm.nemesis.utils.node_allocator import mark_new_nodes_as_running_nemesis
+from sdcm.provision.aws.az_resolver import AZResolver, is_az_spill_over_enabled
+from sdcm.provision.aws.constants import SPOT_CAPACITY_NOT_AVAILABLE_ERROR
 from sdcm.provision.aws.utils import (
     configure_set_preserve_hostname_script,
     count_instance_types_by_id,
+    terminate_instances_by_id,
 )
 from sdcm.provision.common.spot_outcome import record_spot_provision_outcome
 from sdcm.provision.common.utils import configure_hosts_set_hostname_script
@@ -56,7 +59,7 @@ from sdcm.sct_events.filters import DbEventsFilter
 from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.sct_provision.aws.cluster import PlacementGroup
 from sdcm.utils.aws_ssm_runner import SSMCommandRunner
-from sdcm.utils.aws_utils import ec2_instance_wait_public_ip, tags_as_ec2_tags
+from sdcm.utils.aws_utils import EC2NetworkConfiguration, ec2_instance_wait_public_ip, tags_as_ec2_tags
 from sdcm.utils.common import MINICLOUD_PENDING_INSTANCES_TIMEOUT, PENDING_INSTANCES_TIMEOUT, list_instances_aws
 from sdcm.utils.decorators import retrying
 from sdcm.utils.minicloud.endpoint import is_minicloud_active
@@ -212,15 +215,11 @@ class AWSCluster(cluster.BaseCluster):
         self.log.debug("Created instances: %s." % instances)
         return instances
 
-    def _create_spot_instances(
-        self, count, interfaces, ec2_user_data="", dc_idx=0, instance_type=None, is_zero_node=False, ami_id=None
-    ):
-        ec2 = ec2_client.EC2ClientWrapper(region_name=self.region_names[dc_idx])
-        subnet_info = ec2.get_subnet_info(interfaces[0]["SubnetId"])
-        spot_params = dict(
+    def _spot_request_params(self, count, interfaces, region_az, ec2_user_data, dc_idx, instance_type, ami_id) -> dict:
+        return dict(
             instance_type=instance_type or self._ec2_instance_type,
             image_id=ami_id or self._ec2_ami_id[dc_idx],
-            region_name=subnet_info["AvailabilityZone"],
+            region_name=region_az,
             network_if=interfaces,
             key_pair=self._credentials[dc_idx].key_pair_name,
             user_data=ec2_user_data,
@@ -230,19 +229,15 @@ class AWSCluster(cluster.BaseCluster):
             placement_group_name=self.placement_group_name,
             tag_specifications=[{"Tags": tags_as_ec2_tags(self.tags)}],
         )
-        if self.instance_provision == INSTANCE_PROVISION_SPOT_FLEET:
-            # One all-or-nothing EC2 Fleet request for the whole count, so DB nodes added mid-test (cluster growth,
-            # nemesis) get the same instance type alternatives as the initial cluster.
-            instances = ec2.create_spot_fleet(
-                **spot_params,
-                alternative_instance_types=self._fleet_alternative_instance_types(
-                    spot_params["instance_type"], is_zero_node
-                ),
-            )
-            if is_zero_node:
-                ec2.add_tags(instances, {"ZeroTokenNode": "True"})
-            return instances
 
+    def _create_spot_instances(
+        self, count, interfaces, ec2_user_data="", dc_idx=0, instance_type=None, is_zero_node=False, ami_id=None
+    ):
+        ec2 = ec2_client.EC2ClientWrapper(region_name=self.region_names[dc_idx])
+        subnet_info = ec2.get_subnet_info(interfaces[0]["SubnetId"])
+        spot_params = self._spot_request_params(
+            count, interfaces, subnet_info["AvailabilityZone"], ec2_user_data, dc_idx, instance_type, ami_id
+        )
         limit = SPOT_CNT_LIMIT
         request_cnt = 1
         tail_cnt = 0
@@ -263,6 +258,84 @@ class AWSCluster(cluster.BaseCluster):
             ec2.add_tags(instances, {"ZeroTokenNode": "True"})
 
         return instances
+
+    def _create_spot_fleet_instances(
+        self, count, interfaces, ec2_user_data="", dc_idx=0, instance_type=None, is_zero_node=False, ami_id=None
+    ) -> list[tuple[str, list]]:
+        """Launch `count` spot nodes through EC2 Fleet, moving what this AZ can't take into the next one.
+
+        DB nodes added mid-test (cluster growth, nemesis) get the same instance type alternatives as the initial
+        cluster. Token-owning DB nodes spill into the region's other AZs when `is_az_spill_over_enabled()`, as on
+        the upfront path; everything else needs the whole count in this AZ.
+
+        Returns:
+            (AZ name, instances) for every AZ that launched nodes, this one first.
+
+        Raises:
+            CreateSpotFleetError: If no AZ can take the rest; everything this call launched is terminated first.
+        """
+        ec2 = ec2_client.EC2ClientWrapper(region_name=self.region_names[dc_idx])
+        instance_type = instance_type or self._ec2_instance_type
+        alternatives = self._fleet_alternative_instance_types(instance_type, is_zero_node)
+        spill_over = not is_zero_node and self.node_type == "scylla-db" and is_az_spill_over_enabled(self.params)
+        launched = []
+        missing = count
+        try:
+            placements = self._fleet_placements(ec2, dc_idx, interfaces, instance_type, spill_over)
+            for index, (region_az, az_interfaces) in enumerate(placements):
+                if index:
+                    self.log.warning(
+                        "No spot capacity left for %d of %d nodes; launching them in %s", missing, count, region_az
+                    )
+                instances = ec2.create_spot_fleet(
+                    **self._spot_request_params(
+                        missing, az_interfaces, region_az, ec2_user_data, dc_idx, instance_type, ami_id
+                    ),
+                    alternative_instance_types=alternatives,
+                    allow_partial=spill_over,
+                )
+                if instances:
+                    if is_zero_node:
+                        ec2.add_tags(instances, {"ZeroTokenNode": "True"})
+                    launched.append((region_az, instances))
+                missing -= len(instances)
+                if missing <= 0:
+                    return launched
+            raise CreateSpotFleetError(
+                error_response={
+                    "Error": {
+                        "Code": SPOT_CAPACITY_NOT_AVAILABLE_ERROR,
+                        "Message": f"No availability zone of {self.region_names[dc_idx]} has spot capacity left for "
+                        f"{missing} of {count} nodes",
+                    }
+                },
+                operation_name="create_spot_fleet",
+            )
+        except Exception:
+            if instance_ids := [instance.instance_id for _, instances in launched for instance in instances]:
+                terminate_instances_by_id(region_name=self.region_names[dc_idx], instance_ids=instance_ids)
+            raise
+
+    def _fleet_placements(self, ec2, dc_idx, interfaces, instance_type, spill_over):
+        """Yield (AZ name, network interfaces) to launch in, in order.
+
+        First the interfaces' own AZ, then, with `spill_over`, the region's other AZs offering `instance_type`, with
+        their SCT subnets - looked up only once the first runs out.
+        """
+        region = self.region_names[dc_idx]
+        region_az = ec2.get_subnet_info(interfaces[0]["SubnetId"])["AvailabilityZone"]
+        yield region_az, interfaces
+        if not spill_over:
+            return
+        for letter in AZResolver(self.params).spill_over_az_letters(region, instance_type):
+            if f"{region}{letter}" == region_az:
+                continue
+            subnet_ids = EC2NetworkConfiguration(regions=[region], availability_zones=[letter], params=self.params)
+            az_subnets = subnet_ids.subnets[0][0]
+            yield (
+                f"{region}{letter}",
+                [interface | {"SubnetId": az_subnets[interface["DeviceIndex"]]} for interface in interfaces],
+            )
 
     def _fleet_alternative_instance_types(self, instance_type, is_zero_node=False) -> list[str]:
         """Instance types EC2 Fleet may use instead of the requested one: token-owning `instance_type_db` nodes.
@@ -354,7 +427,7 @@ class AWSCluster(cluster.BaseCluster):
             # spot or nothing, whatever the count: no ladder, so a failure raises out of here rather than
             # downgrading to on-demand.
             try:
-                instances = self._create_spot_instances(
+                placements = self._create_spot_fleet_instances(
                     count,
                     interfaces,
                     ec2_user_data,
@@ -373,18 +446,22 @@ class AWSCluster(cluster.BaseCluster):
                     count=count,
                 )
                 raise
-            # One record per type EC2 Fleet actually launched.
-            for realized_type, realized_count in self._fleet_instance_type_counts(
-                instances, dc_idx, instance_type, is_zero_node
-            ):
-                self._publish_provision_outcome(
-                    requested=INSTANCE_PROVISION_SPOT_FLEET,
-                    realized=INSTANCE_PROVISION_SPOT_FLEET,
-                    dc_idx=dc_idx,
-                    az_idx=az_idx,
-                    instance_type=realized_type,
-                    count=realized_count,
-                )
+            instances = []
+            # One record per AZ the nodes landed in and per type EC2 Fleet actually launched.
+            for region_az, az_instances in placements:
+                instances.extend(az_instances)
+                for realized_type, realized_count in self._fleet_instance_type_counts(
+                    az_instances, dc_idx, instance_type, is_zero_node
+                ):
+                    self._publish_provision_outcome(
+                        requested=INSTANCE_PROVISION_SPOT_FLEET,
+                        realized=INSTANCE_PROVISION_SPOT_FLEET,
+                        dc_idx=dc_idx,
+                        az_idx=az_idx,
+                        instance_type=realized_type,
+                        count=realized_count,
+                        availability_zone=region_az.removeprefix(self.region_names[dc_idx]),
+                    )
         else:
             instances = self.fallback_provision_type(
                 count,
@@ -399,7 +476,9 @@ class AWSCluster(cluster.BaseCluster):
 
         return instances
 
-    def _publish_provision_outcome(self, requested, realized, dc_idx=0, az_idx=0, instance_type=None, count=0) -> None:
+    def _publish_provision_outcome(
+        self, requested, realized, dc_idx=0, az_idx=0, instance_type=None, count=0, availability_zone=None
+    ) -> None:
         """Record requested vs realized provision type for the legacy (in-test) provisioning path.
 
         `ProvisionPlan` covers the upfront `provision-resources` path; this covers everything that does not go
@@ -410,7 +489,8 @@ class AWSCluster(cluster.BaseCluster):
         shared recorder publishes straight through the normal pipeline - no Argus handoff needed.
 
         Never raises: this sits on the hot path for every legacy provision and every add_nodes, and a
-        reporting failure must not break node creation.
+        reporting failure must not break node creation. `availability_zone` is the AZ letter the nodes landed in,
+        when they spilled out of the configured one at `az_idx`.
         """
         azs = [az.strip() for az in (self.params.get("availability_zone") or "").split(",") if az.strip()]
         region = self.region_names[dc_idx] if dc_idx < len(self.region_names) else ""
@@ -418,7 +498,7 @@ class AWSCluster(cluster.BaseCluster):
             requested=requested,
             realized=realized,
             region=region,
-            availability_zone=azs[az_idx] if az_idx < len(azs) else "",
+            availability_zone=availability_zone or (azs[az_idx] if az_idx < len(azs) else ""),
             instance_type=instance_type or self._ec2_instance_type,
             count=count,
         )
@@ -588,7 +668,9 @@ class AWSCluster(cluster.BaseCluster):
         )
         instances = results[region_name]
 
-        if az_idx is not None and instances:
+        # With logical racks a node's rack doesn't depend on its AZ, and spot_fleet DB nodes may have spilled out of
+        # the configured AZ (`is_az_spill_over_enabled`), so every AZ's instances belong to the requested rack.
+        if az_idx is not None and instances and not self.params.get("simulated_racks"):
             # bucket by actual AZ letter so instances can be found even if provisioning
             # moved them away from params["availability_zone"] (AZ fallback flow)
             by_az = {}
