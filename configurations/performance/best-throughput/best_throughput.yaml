@@ -1,7 +1,8 @@
 # Best-throughput run (SCT-580): every step runs at a fixed rate that a search picks, looking for the highest
 # rate with P99 within perf_gradual_latency_limit (default 10 ms). The result is the BestThroughputResult Argus
-# table. Used on top of a predefined-steps test-case; its perf_gradual_throttle_steps only give each workload's
-# latte threads, and perf_gradual_threads are ignored while the search is set.
+# table. Used on top of a predefined-steps test-case: the search runs none of its steps, and takes only the threads
+# of each workload's first perf_gradual_throttle_steps entry (else perf_gradual_threads).
+# How to run it: docs/performance/runbook-best-throughput.md.
 
 # The bounds are per DB shard, so they fit any cluster size: 3 x i8g.4xlarge (45 shards) searches 45k-2.7M op/s.
 # They are a first guess, to check on i4i, i8g and z4d: each runs only when the search narrows to it, and there
@@ -16,6 +17,11 @@ perf_best_throughput_search:
     min_sent_ratio: 0.98
     baseline_range_pct: 25
     max_loader_cpu_pct: 90
+    # The best rate runs 2 more times and is the result only when all 3 runs pass; when one fails, the next lower
+    # passing rate is repeated instead, within 6 repeat runs. Where the busiest shard tips moves between runs, and
+    # a rate that passed once may not pass again.
+    repeat_runs: 2
+    max_repeat_steps: 6
 
 # Per-shard best throughput by DB instance family and sub-test, from the first runs on each family. With a
 # baseline the search starts at it, within +-25%, and takes about 4 steps instead of 7. Results that don't scale
@@ -31,6 +37,11 @@ perf_best_throughput_baselines:
 # broke down within 8 minutes, so 15-minute steps would not have changed a result (SCT-580). The write and mixed
 # durations are still to be measured.
 perf_gradual_step_duration: {"read": '10m', "write": '30m', "mixed": '30m', "read_disk_only": '10m'}
+
+# Time for a full search, so the test timeout doesn't end a run before it reports: 180 minutes for setup, preload
+# and teardown, plus (30-minute step + ~10 minutes of waits for compactions and tablet splits) for each of 10
+# search steps, 6 repeat runs and 2 reruns of steps without results. Raise it with longer steps or more of them.
+test_duration: 900
 
 # Steps over the latency limit are expected here: they bound the search. Drop the per-step P99 limits of
 # test_default.yaml so they don't fail the run. The search uses perf_gradual_latency_limit (default 10 ms)

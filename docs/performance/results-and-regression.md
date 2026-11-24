@@ -198,18 +198,19 @@ sends none, so the predefined-steps jobs keep their tables as they are.
 
 | Column | Contents |
 |---|---|
-| `Throughput` | HDR-measured op/s of the best step (INTEGER, `higher_is_better=True`); `0` when no step passed |
+| `Throughput` | HDR-measured op/s of the best step (INTEGER, `higher_is_better=True`); `0` when there is no result (`none passed`, `min rate fails`, `not repeatable`) |
 | `Rate` | The fixed rate of the best step |
 | `Threads` | Thread count of the best step (latte: threads per command) |
 | `P99 write`, `P99 read` | P99 at the best step, worst across HDR tags of the same operation (ms) |
 | `P99 limit` | The limit used, from `perf_gradual_latency_limit` |
 | `Step` | Step name, or `none passed` |
-| `Stop reason` | `narrowed`, `budget`, `min rate fails` or `max rate passes`. `max rate passes` means the maximum rate stayed within the limit, so `Throughput` is a lower bound, not the limit. A search whose step collected no results twice, or whose loaders went over `max_loader_cpu_pct` CPU in a step, sends no row |
+| `Stop reason` | `narrowed`, `budget`, `repeat fell back`, `none passed`, `min rate fails`, `max rate passes` or `not repeatable` ([test-catalog.md](test-catalog.md) says what each means). After `max rate passes`, `Throughput` is a lower bound, not the limit. A search that stopped with `no results` or `loader cpu` sends no row |
 
 `find_best_throughput` (`sdcm/utils/latency.py`) picks the step: P99 of every operation within the
 limit (for mixed, read and write both), ranked by `cycle_hdr_throughput`, not by thread count or
-rate. After a rate search, a step that measured under `min_sent_ratio` of its rate is skipped too: the
-search counted it as failed. Steps without HDR results are skipped. The limit is `perf_gradual_latency_limit[<workload>]`,
+rate. After a rate search, a step the search counted as failed is skipped too: one that measured under
+`min_sent_ratio` of its rate, or whose busiest shard was over `max_busiest_shard_util_pct`. After repeat runs,
+only the confirmed rate's steps are candidates. Steps without HDR results are skipped. The limit is `perf_gradual_latency_limit[<workload>]`,
 else its `default` entry (10 ms). The table carries no validation rules yet; it is there to build
 history across versions.
 

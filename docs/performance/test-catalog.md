@@ -84,56 +84,55 @@ threshold YAML must use:
 - Thread counts vary per step -> step name is `<rate>_<threads>_threads`.
 - A name repeats -> suffixed with an occurrence counter (`unthrottled_1`, `unthrottled_2`).
 
-**Best-throughput search** (SCT-580). When `perf_best_throughput_search` is set for a sub-test, the
-sub-test runs no step of `perf_gradual_throttle_steps`/`perf_gradual_threads`. It runs fixed-rate steps whose
-rate a search picks (`sdcm/utils/rate_search.py`):
+**Best-throughput search** (SCT-580, `sdcm/utils/rate_search.py`). With `perf_best_throughput_search` set for a
+sub-test, it finds the highest rate the cluster holds with P99 within `perf_gradual_latency_limit` (10 ms). Every
+step runs at a fixed rate that the search picks; `perf_gradual_throttle_steps` and `perf_gradual_threads` aren't
+run. Steps are named `rate_<rate>`.
 
-1. Run the middle, on a log scale, of `min_rate_per_shard` and `max_rate_per_shard` x the DB nodes' shard count
-   (default 1000 and 60000 per shard): `sqrt(min x max)`. With a baseline in
-   `perf_best_throughput_baselines` for the DB instance family (`i8g` for `i8g.4xlarge`) and the sub-test, the
-   first step runs at the baseline x the shards instead, and the bounds are `baseline_range_pct` (25%) below and
-   above it, within the minimum and maximum rates.
-2. Bisect between the highest passing and the lowest failing rate until they are within `precision_pct` (5), or `max_steps` (10, the bounds included)
-   is used up: 7 steps with the default bounds, about 4 from a baseline. Between the minimum and maximum rates,
-   which are about 60 times apart, the middle is on a log scale, `sqrt(low x high)`, so the first steps don't go
-   to the top. Around a baseline, it is the plain middle, `(low + high) / 2`. Until a step passes, the minimum rate,
-   or the baseline's lower bound, counts as the highest passing rate without being run, since almost every run
-   passes it. Until a step fails, the maximum rate, or the baseline's upper bound, counts as the lowest failing
-   rate without being run: a step at it overloads the cluster and leaves a compaction backlog for every later
-   step.
-3. Run the minimum or maximum rate only when the search narrows to it, or the minimum as the last step of the
-   budget when no step passed. The minimum must pass there, else the
-   search stops with `min rate fails` and the run reports an error. The maximum must fail there, which ends the
-   search as `narrowed`; else the search stops with `max rate passes`: the best throughput is only a lower bound,
-   and the run reports an error. A baseline bound runs the same way when the search narrows to it; when it is crossed,
-   it moves out by another `baseline_range_pct`.
+*A step passes* when the P99 of every operation is within the limit and the step measured at least
+`min_sent_ratio` (0.98) of its rate. A step that measured less fails whatever its P99, since latte counts latency
+from each request's scheduled start and a lagging loader goes over the limit too.
+With `max_busiest_shard_util_pct` set (off by default), a step whose busiest DB shard was over it fails too.
+Every step measures that shard's average reactor utilization and saves it as `busiest_shard_util_pct`.
 
-A step passes when the P99 of every operation is within `perf_gradual_latency_limit` (default 10 ms) and its
-HDR-measured throughput is at least `min_sent_ratio` (0.98) of its rate. A step that measured less fails,
-whatever its P99: latte measures the latency from each request's scheduled start, so a loader that lags goes
-over the limit too. A loader over `max_loader_cpu_pct` (90%) CPU during a step, read from its node_exporter on
-the monitor, stops the search with an error and no best-throughput row: the step measured the loaders, not the
-cluster. Raise `n_loaders`. Without a monitor, the check is skipped with a warning, as is a loader the monitor has
-no CPU samples for. Every step also measures the busiest DB shard's average reactor utilization over its stress,
-without the first minute and the last 30 seconds, and logs it and saves it in the step's results as
-`busiest_shard_util_pct`. With `max_busiest_shard_util_pct` set (not by default), a step over it fails too, and
-can't be the best step: the busiest shard either holds a rate steadily or tips into an overload it doesn't recover
-from, and where it tips moves 5-10% between runs, so the limit keeps the result below that point, where it repeats
-closely. Without a monitor, it's not measured and doesn't decide the step. Each step gets `rate x P99 limit` requests in flight (Little's law), split over the commands:
-latte keeps the threads of the sub-test's first `perf_gradual_throttle_steps` entry and gets the requests split
-over them as its concurrency, which is per thread; other tools get them as threads. The cache warmup uses the threads
-and concurrency of that first entry.
+*Choosing the rates.* Rates are per DB shard, times the cluster's shards.
+- **Without a baseline**, the first step is the log-scale middle of `min_rate_per_shard` and
+  `max_rate_per_shard` (1,000 and 60,000): `sqrt(min x max)`. Each next step bisects, on the log scale, between
+  the highest passing and the lowest failing rate. This takes about 7 steps.
+- **With a baseline** in `perf_best_throughput_baselines` for the instance family (`i8g` for `i8g.4xlarge`; a
+  full type wins), the first step is the baseline, between bounds `baseline_range_pct` (25%) below and above it.
+  The search bisects on the plain middle and takes about 4 steps. A bound that is crossed moves out by another 25%.
+- **Bounds** count as passing (the lower) and failing (the upper) without being run, since a step at the maximum
+  would overload the cluster and leave a compaction backlog. A bound runs only when the search narrows to it, or
+  the minimum as the last step when nothing passed.
 
-A step that collected no results (e.g. a failed latency collection) runs once more at the same rate, named
-`rate_<rate>_retry`; the rerun doesn't use the step budget. If that has no results either, the search stops
-with `no results`, the run reports an error, and no best-throughput row goes to Argus.
+The search stops when the passing and failing rates are within `precision_pct` (5%), or after `max_steps` (10).
 
-Steps are named `rate_<rate>`; the best passing one is reported as `BestThroughputResult`.
-`configurations/performance/best-throughput/best_throughput.yaml` turns the search on for every sub-test with
-no per-step P99 limits (steps over the limit are expected), and sets 30-minute steps for write and mixed and
-10-minute steps for read and read_disk_only. On the
-latte test-case, `latte_time_bound_write.yaml` makes the write steps time-bound too, so a step writes
-rate x duration rows instead of the whole 1.6B-row key range.
+*Repeat runs.* The best rate then runs `repeat_runs` more times (2 in `best_throughput.yaml`, as runs on equal
+clusters tip 5-10% apart), named `rate_<rate>_repeat_<n>`, and is the result only when every run passes. When one
+fails, the next lower passing rate is repeated instead, within `max_repeat_steps` (6), and the search ends as
+`repeat fell back`, with how far below the best rate the result is. The best step is then the highest throughput
+of the confirmed rate's runs.
+
+*How it ends.* The search ends `narrowed`, `budget` or `repeat fell back` with a result; the last two are less
+precise than `precision_pct`. It ends with an error on `none passed`
+(the budget ran out before a step passed, e.g. far below a baseline), `min rate fails` or `max rate passes` (the
+bounds don't fit the cluster), `not repeatable` (no rate passed all its repeat runs
+within `max_repeat_steps`), `no results` (a step collected none twice; it is rerun once as `rate_<rate>_retry`)
+or `loader cpu` (a loader went over `max_loader_cpu_pct`, 90%). The last two send no row to Argus.
+[runbook-best-throughput.md](runbook-best-throughput.md#4-read-the-result) says what each means for the result.
+
+*Load per step.* Each step gets `rate x P99 limit` requests in flight (Little's law), split over the stress
+commands. latte keeps the threads of the sub-test's first `perf_gradual_throttle_steps` entry and gets the
+requests as its concurrency; other tools get them as threads.
+
+*Configuration.* `configurations/performance/best-throughput/best_throughput.yaml` turns the search on for every
+sub-test and drops the per-step P99 error limits, as steps over the limit are expected. It sets 30-minute steps
+for write and mixed, so compactions and tablet splits happen within a step, and 10-minute steps for read and
+read_disk_only. `latte_time_bound_write.yaml` makes the latte write steps time-bound, so a step writes
+`rate x duration` rows instead of the whole 1.6B-row range. The result goes to Argus as `BestThroughputResult`
+([results-and-regression.md](results-and-regression.md#best-throughput-table)). To run a search and read its
+result, see [runbook-best-throughput.md](runbook-best-throughput.md).
 
 **Goodput under overload** (`perf_overload_steps`, `sdcm/utils/overload.py`, SCYLLADB-3267). After the
 best step, one throttled step per factor (`overload_1.3x`, `overload_2x`) offers that multiple of the best

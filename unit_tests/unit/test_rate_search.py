@@ -9,7 +9,14 @@ from urllib.parse import unquote
 import pytest
 
 import performance_regression_gradual_grow_throughput as gradual_grow_module
-from sdcm.utils.rate_search import RateSearch, RateSearchConfig, baseline_for, in_flight_for
+from sdcm.utils.rate_search import (
+    ERROR_STOP_KINDS,
+    RateRepeat,
+    RateSearch,
+    RateSearchConfig,
+    baseline_for,
+    in_flight_for,
+)
 
 LATTE_READ = (
     "latte run --function read --consistency QUORUM --duration $duration "
@@ -208,6 +215,18 @@ def test_baseline_search_moves_the_lower_bound_out_when_it_fails():
     assert search.stop_kind == "narrowed"
 
 
+def test_baseline_search_that_passes_nothing_stops_with_an_error():
+    """A baseline search whose budget runs out before a step passes ends with 'none passed', an error."""
+    search = RateSearch(config=RateSearchConfig(baseline_per_shard=20000, max_steps=6), shards=1)
+    ran = _run(search, _limit_at(500))
+    assert len(ran) == 6
+    assert min(ran) > search.min_rate
+    assert search.highest_passing is None
+    assert search.stop_kind == "none passed"
+    assert search.stop_kind in ERROR_STOP_KINDS
+    assert f"below {min(ran)} op/s" in search.stop_reason
+
+
 @pytest.mark.parametrize("limit, stop_kind", [(500, "min rate fails"), (10**9, "max rate passes")])
 def test_baseline_search_stops_at_the_min_and_max_rates(limit, stop_kind):
     """Moving bounds stop at the minimum and maximum rates, with their errors."""
@@ -280,6 +299,12 @@ def test_in_flight_for(rate, p99_limit_ms, expected):
             id="workload overrides default key by key",
         ),
         pytest.param(
+            {"default": {"repeat_runs": 2}, "read": {"max_repeat_steps": 4}},
+            "read",
+            RateSearchConfig(repeat_runs=2, max_repeat_steps=4),
+            id="repeat runs",
+        ),
+        pytest.param(
             {"default": {}, "read": {"max_busiest_shard_util_pct": 98.5}},
             "read",
             RateSearchConfig(max_busiest_shard_util_pct=98.5),
@@ -316,6 +341,8 @@ def _test_instance(run_gradual_step, threads=32, stress_cmd=LATTE_READ):
     )
     instance.configured_step_params = lambda workload_type: test_class.configured_step_params(instance, workload_type)
     instance.search_step_params = lambda **kwargs: test_class.search_step_params(instance, **kwargs)
+    instance.run_search_step = lambda *args: test_class.run_search_step(instance, *args)
+    instance.repeat_best_rate = lambda *args: test_class.repeat_best_rate(instance, *args)
     workload = SimpleNamespace(workload_type="read", cs_cmd_tmpl=[stress_cmd] * 4)
     return test_class, instance, workload
 
@@ -579,6 +606,26 @@ def test_busy_loaders_rate_window_holds_two_scrapes():
     assert window_minutes >= 2
 
 
+@pytest.mark.parametrize(
+    "start, end, first_sample",
+    [
+        pytest.param(1000, 1600, 1240, id="first_lookback_starts_with_the_window"),
+        pytest.param(1000, 1100, 1100, id="short_window_read_at_its_end"),
+    ],
+)
+def test_busy_loaders_skip_the_cpu_use_before_the_window(start, end, first_sample):
+    """No sample's 4-minute lookback reaches before the window, where a cache warm-up may have used the CPU."""
+    test_class = gradual_grow_module.PerformanceRegressionPredefinedStepsTest
+    windows = []
+
+    def query(query, start, end, scrap_metrics_step):
+        windows.append((start, end))
+        return []
+
+    test_class.busy_loaders(_cpu_instance(SimpleNamespace(query=query)), start, end, max_cpu_pct=90)
+    assert windows == [(first_sample, end)]
+
+
 def test_busy_loaders_warns_about_loaders_the_monitor_has_no_cpu_for(caplog):
     """Loaders the monitor has no CPU for are named in a warning."""
     test_class = gradual_grow_module.PerformanceRegressionPredefinedStepsTest
@@ -663,6 +710,14 @@ def test_search_step_params_give_enough_requests_in_flight(stress_cmd, threads, 
             {"threads": 620},
             id="rate-only steps and perf_gradual_threads",
         ),
+        pytest.param(
+            {
+                "perf_gradual_throttle_steps": {"read": ["100000", {"threads": 32, "rate": "300000"}]},
+                "perf_gradual_threads": {"read": 4},
+            },
+            {"threads": 4},
+            id="rate-only first step, not a later step's threads",
+        ),
         pytest.param({}, {}, id="nothing configured"),
     ],
 )
@@ -679,3 +734,223 @@ def test_fixed_steps_are_not_required_when_the_search_is_set(helper):
     instance = SimpleNamespace(params={"perf_best_throughput_search": {"default": {}}}, db_cluster=None)
     instance.rate_search_config = lambda workload_type: test_class.rate_search_config(instance, workload_type)
     assert getattr(test_class, helper)(instance, "read") == []
+
+
+def _repeat(repeat: RateRepeat, outcomes) -> list[int]:
+    """Drive the repeat runs with `outcomes`, a list of (passed, throughput) in run order; return the rates run."""
+    ran, outcomes = [], iter(outcomes)
+    while (rate := repeat.next_rate()) is not None:
+        ran.append(rate)
+        passed, throughput = next(outcomes)
+        repeat.record(rate=rate, passed=passed, throughput=throughput)
+    return ran
+
+
+def test_repeat_confirms_the_best_rate_when_every_run_passes():
+    """A rate that passes all its repeat runs is confirmed."""
+    repeat = RateRepeat([1287562, 1425516, 1379531], repeat_runs=2, max_steps=6)
+    assert _repeat(repeat, [(True, 1425000)] * 2) == [1425516, 1425516]
+    assert repeat.confirmed_rate == 1425516
+    assert repeat.stop_kind is None
+
+
+def test_repeat_steps_down_to_the_next_lower_passing_rate_when_a_run_fails():
+    """When a repeat run fails, the next lower passing rate is repeated."""
+    repeat = RateRepeat([1287562, 1425516, 1379531], repeat_runs=2, max_steps=6)
+    # 1,425,516 passes its first repeat and fails the second; 1,379,531 passes both.
+    ran = _repeat(repeat, [(True, 1425000), (False, 1400000), (True, 1379000), (True, 1379000)])
+    assert ran == [1425516, 1425516, 1379531, 1379531]
+    assert repeat.confirmed_rate == 1379531
+
+
+def test_repeat_is_not_repeatable_when_every_passing_rate_fails_a_run():
+    """When every passing rate fails a run, the result is 'not repeatable'."""
+    repeat = RateRepeat([900000, 800000], repeat_runs=2, max_steps=6)
+    assert _repeat(repeat, [(False, 890000), (True, 800000), (False, 790000)]) == [900000, 800000, 800000]
+    assert repeat.confirmed_rate is None
+    assert repeat.stop_kind == "not repeatable"
+    assert "800000 op/s, failed" in repeat.stop_reason
+
+
+def test_repeat_stops_at_its_budget():
+    """Repeating stops at its budget, as 'not repeatable'."""
+    repeat = RateRepeat([900000, 800000, 700000], repeat_runs=2, max_steps=3)
+    assert _repeat(repeat, [(True, 900000), (False, 850000), (True, 800000)]) == [900000, 900000, 800000]
+    assert repeat.confirmed_rate is None
+    assert repeat.stop_kind == "not repeatable"
+    assert "budget of 3" in repeat.stop_reason
+
+
+def test_repeat_reruns_a_run_without_results_outside_the_budget():
+    """A repeat run without results runs once more, outside the budget."""
+    repeat = RateRepeat([900000], repeat_runs=2, max_steps=2)
+    assert _repeat(repeat, [(False, None), (True, 900000), (True, 900000)]) == [900000] * 3
+    assert repeat.confirmed_rate == 900000
+
+
+def test_repeat_stops_when_a_run_has_no_results_twice():
+    """A repeat run without results twice stops the repeats with 'no results'."""
+    repeat = RateRepeat([900000], repeat_runs=2, max_steps=6)
+    assert _repeat(repeat, [(False, None), (False, None)]) == [900000, 900000]
+    assert repeat.stop_kind == "no results"
+
+
+def _flaky_step(fail_steps):
+    """P99 crosses 10 ms at 500k op/s; the steps named in `fail_steps` go over the limit at any rate."""
+    run_steps = []
+
+    def run_gradual_step(workload, throttle_step_dict, num_threads, step_name, stress_num, num_loaders):
+        run_steps.append(step_name)
+        rate = int(throttle_step_dict["rate"])
+        return {step_name: _step_summary(rate, p99=50.0 if step_name in fail_steps else rate / 50000, throughput=rate)}
+
+    return run_steps, run_gradual_step
+
+
+def test_test_class_repeats_the_best_rate_and_steps_down_when_a_repeat_fails(caplog):
+    """The test class repeats the best rate and steps down when a repeat fails, and logs how far down."""
+    run_steps, run_gradual_step = _flaky_step({"rate_400194_repeat_2"})
+    test_class, instance, workload = _test_instance(run_gradual_step)
+    search = RateSearch(config=RateSearchConfig(max_steps=4, repeat_runs=2), shards=40)
+    total_summary = {}
+    with caplog.at_level(logging.INFO):
+        test_class.run_rate_search(
+            instance, workload=workload, search=search, total_summary=total_summary, stress_num=1, num_loaders=4
+        )
+    assert run_steps == [
+        "rate_309839",
+        "rate_862330",
+        "rate_516898",
+        "rate_400194",
+        "rate_400194_repeat_1",
+        "rate_400194_repeat_2",
+        "rate_309839_repeat_1",
+        "rate_309839_repeat_2",
+    ]
+    assert search.repeated
+    assert search.confirmed_rate == 309839
+    # The result is below the search's best rate, so the stop reason says so instead of the search's own "budget".
+    assert search.stop_kind == "repeat fell back"
+    assert "400194 op/s, failed a repeat run; 309839 op/s, 22.6% lower" in search.stop_reason
+    assert search.stop_kind not in ERROR_STOP_KINDS
+    assert f"Rate repeat for 'read' ran 4 steps: {search.stop_reason}" in caplog.text
+
+
+def test_a_confirmed_best_rate_keeps_the_search_stop_reason():
+    """When the search's best rate passes all its repeat runs, the search's own stop reason stands."""
+    search = RateSearch(config=RateSearchConfig(repeat_runs=2), shards=1)
+    _run(search, _limit_at(25000))
+    stop_kind, best_rate = search.stop_kind, search.passing_rates()[0]
+    repeat = RateRepeat(search.passing_rates(), repeat_runs=2, max_steps=6)
+    _repeat(repeat, [(True, best_rate)] * 2)
+    search.end_repeats(repeat)
+    assert search.confirmed_rate == best_rate
+    assert search.stop_kind == stop_kind == "narrowed"
+
+
+def test_test_class_reports_an_error_when_no_rate_passes_all_its_runs(monkeypatch):
+    """When no rate passes all its runs, the test class reports an error event."""
+    events = []
+    monkeypatch.setattr(
+        gradual_grow_module,
+        "TestFrameworkEvent",
+        lambda **kwargs: SimpleNamespace(publish=lambda: events.append(kwargs)),
+    )
+    run_steps, run_gradual_step = _flaky_step({"rate_400194_repeat_1", "rate_309839_repeat_1"})
+    test_class, instance, workload = _test_instance(run_gradual_step)
+    search = RateSearch(config=RateSearchConfig(max_steps=4, repeat_runs=2), shards=40)
+    test_class.run_rate_search(
+        instance, workload=workload, search=search, total_summary={}, stress_num=1, num_loaders=4
+    )
+    assert run_steps[4:] == ["rate_400194_repeat_1", "rate_309839_repeat_1"]
+    assert search.confirmed_rate is None
+    assert search.stop_kind == "not repeatable"
+    assert [event["severity"] for event in events] == [gradual_grow_module.Severity.ERROR]
+
+
+def test_test_class_does_not_repeat_without_repeat_runs():
+    """Without repeat_runs, nothing is repeated."""
+    run_steps, run_gradual_step = _flaky_step(set())
+    test_class, instance, workload = _test_instance(run_gradual_step)
+    search = RateSearch(config=RateSearchConfig(max_steps=4), shards=40)
+    test_class.run_rate_search(
+        instance, workload=workload, search=search, total_summary={}, stress_num=1, num_loaders=4
+    )
+    assert not any("repeat" in name for name in run_steps)
+    assert not search.repeated
+
+
+def test_test_class_does_not_repeat_after_a_search_error(monkeypatch):
+    """A search that stopped with an error repeats nothing."""
+    monkeypatch.setattr(
+        gradual_grow_module, "TestFrameworkEvent", lambda **kwargs: SimpleNamespace(publish=lambda: None)
+    )
+    run_steps = []
+
+    def run_gradual_step(workload, throttle_step_dict, num_threads, step_name, stress_num, num_loaders):
+        run_steps.append(step_name)
+        rate = int(throttle_step_dict["rate"])
+        return {step_name: _step_summary(rate, p99=1.0, throughput=rate)}
+
+    test_class, instance, workload = _test_instance(run_gradual_step)
+    search = RateSearch(config=RateSearchConfig(max_steps=10, repeat_runs=2, max_rate_per_shard=10000), shards=40)
+    test_class.run_rate_search(
+        instance, workload=workload, search=search, total_summary={}, stress_num=1, num_loaders=4
+    )
+    assert search.stop_kind == "max rate passes"
+    assert not any("repeat" in name for name in run_steps)
+
+
+def test_best_step_candidates_after_repeat_runs():
+    """After repeat runs, only the confirmed rate's steps can be the best step; none when no rate was confirmed."""
+    pick = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.best_step_candidates
+    total_summary = {
+        "rate_1425516": {"rate": 1425516},
+        "rate_1425516_repeat_1": {"rate": 1425516},
+        "rate_1425516_repeat_2": {"rate": 1425516},
+        "rate_1379531": {"rate": 1379531},
+        "rate_1379531_repeat_1": {"rate": 1379531},
+        "rate_1379531_repeat_2": {"rate": 1379531},
+    }
+    search = RateSearch(config=RateSearchConfig(repeat_runs=2), shards=45)
+    # No repeat runs: every step.
+    assert pick(total_summary, search) is total_summary
+    assert pick(total_summary, None) is total_summary
+    # 1,425,516 failed a repeat run and 1,379,531 passed all: only its steps, though 1,425,516 measured more.
+    search.repeated, search.confirmed_rate = True, 1379531
+    assert list(pick(total_summary, search)) == ["rate_1379531", "rate_1379531_repeat_1", "rate_1379531_repeat_2"]
+    # No rate passed all its runs: no step.
+    search.confirmed_rate = None
+    assert pick(total_summary, search) == {}
+
+
+@pytest.mark.parametrize(
+    "steps, search, expected",
+    [
+        pytest.param(
+            [{"threads": 32, "rate": "300000"}, {"threads": 64, "concurrency": 128, "rate": "600000"}],
+            True,
+            {"threads": 32, "concurrency": 128},
+            id="search_without_a_first_step_concurrency",
+        ),
+        pytest.param(
+            [{"threads": 32, "concurrency": 55, "rate": "300000"}],
+            True,
+            {"threads": 32, "concurrency": 55},
+            id="search_with_a_first_step_concurrency",
+        ),
+        pytest.param(
+            ["100000", {"threads": 64, "concurrency": 128, "rate": "600000"}],
+            False,
+            {"threads": 64, "concurrency": 128},
+            id="fixed_steps",
+        ),
+    ],
+)
+def test_warmup_params_never_leave_concurrency_unset(steps, search, expected):
+    """A cache warm-up gets a concurrency whenever any step of the test-case configures one."""
+    test_class = gradual_grow_module.PerformanceRegressionPredefinedStepsTest
+    instance = SimpleNamespace(params={"perf_gradual_throttle_steps": {"read": steps}})
+    instance.configured_step_params = lambda workload_type: test_class.configured_step_params(instance, workload_type)
+    workload = SimpleNamespace(workload_type="read", num_threads=[32, 64], throttle_steps=[] if search else steps)
+    assert test_class.warmup_params(instance, workload, search=search) == expected
