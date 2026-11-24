@@ -12,6 +12,9 @@ class ProvisionParameters(BaseModel):
     availability_zone: str
     spot: bool  # Signals on whether instance could be revoked by cloud provider
     fleet: bool = False  # AWS: launch through EC2 Fleet whatever the count (`instance_provision: spot_fleet`)
+    # AWS EC2 Fleet: hand back what the AZ could launch, rather than rolling it back, so the caller can move the
+    # rest into another AZ (spot_fleet DB nodes with logical racks)
+    partial: bool = False
 
 
 class InstanceParamsBase(BaseModel):

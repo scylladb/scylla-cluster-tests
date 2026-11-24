@@ -53,7 +53,9 @@ class ProvisionPlan(BaseModel):
                     provision_parameters.name,
                     instances,
                 )
-                self._publish_outcome(requested, provision_parameters, instance_parameters, node_count, instances)
+                # a step that may launch part of the count (EC2 Fleet spill-over) reports what it launched
+                launched = len(instances) if provision_parameters.partial else node_count
+                self._publish_outcome(requested, provision_parameters, instance_parameters, launched, instances)
                 return instances
             else:
                 LOGGER.error('%s: Failed to provision instances using "%s"', self.name, provision_parameters.name)

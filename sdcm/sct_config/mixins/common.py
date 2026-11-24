@@ -171,7 +171,9 @@ class CommonConfigMixin(BaseModel):
         "`spot_max_test_duration`: spot at or below the threshold, on_demand above it. Because every Jenkins "
         "pipeline gives the `provision_type` job parameter a concrete default, 'auto' is the opt-in a job needs "
         "for duration-based selection to apply at all. Resolved to a concrete value at config load, so nothing "
-        "downstream ever sees 'auto'.",
+        "downstream ever sees 'auto'. AWS 'spot_fleet' launches through EC2 Fleet in all-or-nothing batches of "
+        "10, spot or nothing - never on-demand; with `simulated_racks`, the DB nodes an AZ has no spot capacity "
+        "for spill into the region's other AZs.",
     )
     instance_provision_fallback_on_demand: Boolean = SctField(
         description="Create the instance on_demand when the requested `instance_provision` type could not be "

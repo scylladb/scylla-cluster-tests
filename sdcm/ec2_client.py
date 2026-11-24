@@ -271,7 +271,7 @@ class EC2ClientWrapper:
         instances = [self.get_instance(instance_id) for instance_id in instance_ids]
         return instances
 
-    def create_spot_fleet(
+    def create_spot_fleet(  # noqa: PLR0913
         self,
         instance_type,
         image_id,
@@ -285,6 +285,7 @@ class EC2ClientWrapper:
         placement_group_name=None,
         tag_specifications=Sequence[TagSpecificationTypeDef],
         alternative_instance_types=None,
+        allow_partial=False,
     ):
         """Create `count` spot instances in one AZ through EC2 Fleet, in all-or-nothing batches.
 
@@ -302,13 +303,15 @@ class EC2ClientWrapper:
             tag_specifications: Tags added to the instances.
             alternative_instance_types: Interchangeable instance types EC2 Fleet may use, at a lower priority,
                 when the preferred type's spot pool can't take the whole request.
+            allow_partial: Return the instances the AZ could launch when it runs out of capacity, possibly none, for
+                the caller to launch the rest in another AZ.
 
         Returns:
-            The launched EC2.Instance objects.
+            The launched EC2.Instance objects: all `count` of them, or fewer with `allow_partial`.
 
         Raises:
-            CreateSpotFleetError: If EC2 Fleet can't launch all `count` instances; whatever it launched is
-                terminated first.
+            CreateSpotFleetError: If EC2 Fleet can't launch all `count` instances and `allow_partial` isn't set;
+                whatever it launched is terminated first.
         """
         assert tag_specifications, "Tag specifications is a must for all instances creation api"
         instance_tags = tag_specifications[0]["Tags"]
@@ -337,7 +340,7 @@ class EC2ClientWrapper:
             # clean-resources finds a template left behind by a killed provisioning process (SCT-779)
             resource_tags=[tag for tag in instance_tags if tag["Key"] != "Name"],
         )
-        if len(instance_ids) < count:
+        if len(instance_ids) < count and not allow_partial:
             if instance_ids:
                 terminate_instances_by_id(region_name=self.region_name, instance_ids=instance_ids)
             raise CreateSpotFleetError(
@@ -350,6 +353,8 @@ class EC2ClientWrapper:
                 operation_name="create_spot_fleet",
             )
 
+        if not instance_ids:
+            return []
         LOGGER.info("Spot instances: %s", instance_ids)
         try:
             for ind, instance_id in enumerate(instance_ids):
