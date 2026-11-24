@@ -90,6 +90,24 @@ def test_spot_fleet_add_nodes_never_falls_back_to_on_demand(cluster, ec2_wrapper
     ec2_wrapper.create_spot_instances.assert_not_called()
 
 
+def test_failed_spot_fleet_add_nodes_is_reported(cluster, ec2_wrapper):
+    """There is no fallback ladder to record the failure, so the spot_fleet branch records it itself."""
+    ec2_wrapper.create_spot_fleet.side_effect = CreateSpotFleetError(
+        error_response={"Error": {"Code": "capacity-not-available", "Message": "no capacity"}},
+        operation_name="create_spot_fleet",
+    )
+    with (
+        patch("sdcm.provision.common.spot_outcome.SpotProvisionOutcomeEvent") as event,
+        pytest.raises(CreateSpotFleetError),
+    ):
+        cluster._create_instances(count=5)
+
+    event.assert_called_once()
+    reported = event.call_args.kwargs
+    assert (reported["requested"], reported["realized"]) == (INSTANCE_PROVISION_SPOT_FLEET, None)
+    assert (reported["instance_type"], reported["count"]) == ("i7i.large", 5)
+
+
 def test_spot_fleet_add_nodes_is_one_request_with_the_db_alternatives(cluster, ec2_wrapper):
     instances = cluster._create_instances(count=50)
 
@@ -141,6 +159,15 @@ def test_only_db_nodes_of_instance_type_db_get_alternatives(cluster, ec2_wrapper
     assert ec2_wrapper.create_spot_fleet.call_args.kwargs["alternative_instance_types"] == []
 
 
+def test_zero_token_nodes_of_instance_type_db_get_no_alternatives(cluster, ec2_wrapper):
+    """Without `zero_token_instance_type_db` a zero-token node asks for `instance_type_db`, but stays single-type."""
+    with patch("sdcm.cluster_aws.count_instance_types_by_id") as lookup:
+        cluster._create_instances(count=1, instance_type="i7i.large", is_zero_node=True)
+
+    assert ec2_wrapper.create_spot_fleet.call_args.kwargs["alternative_instance_types"] == []
+    lookup.assert_not_called()
+
+
 @pytest.fixture
 def wrapper():
     with patch("sdcm.ec2_client.boto3"):
@@ -179,6 +206,26 @@ def test_create_spot_fleet_launches_through_ec2_fleet(wrapper):
     assert parameters["KeyName"] == "sct-key"
     assert parameters["UserData"] == "ZWNobyBoaQ=="  # base64, as launch templates require
     assert parameters["TagSpecifications"] == [{"ResourceType": "instance", "Tags": tags}]
+
+
+def test_create_spot_fleet_terminates_its_instances_when_tagging_them_fails(wrapper):
+    """The caller never gets the instances, so it could neither adopt nor terminate them."""
+    with (
+        patch("sdcm.ec2_client.provision_ec2_fleet", return_value=["i-1", "i-2"]),
+        patch.object(EC2ClientWrapper, "add_tags", side_effect=[None, RuntimeError("CreateTags failed")]),
+        patch("sdcm.ec2_client.terminate_instances_by_id") as terminate,
+        pytest.raises(RuntimeError, match="CreateTags failed"),
+    ):
+        wrapper.create_spot_fleet(
+            instance_type="i7i.large",
+            image_id="ami-1",
+            region_name="eu-west-1a",
+            network_if=[],
+            count=2,
+            tag_specifications=[{"Tags": [{"Key": "TestId", "Value": "t-1"}]}],
+        )
+
+    terminate.assert_called_once_with(region_name="eu-west-1", instance_ids=["i-1", "i-2"])
 
 
 def test_create_spot_fleet_raises_when_aws_cannot_launch_them_all(wrapper):
