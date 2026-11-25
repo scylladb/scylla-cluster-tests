@@ -93,7 +93,7 @@ class CreateIndexNemesis(NemesisBaseClass):
                 ks,
                 cf,
                 filter_out_static_columns=True,
-                filter_out_column_types=["counter"],
+                filter_out_column_types=["counter", "duration"],
                 random_generator=self.runner.random,
             )
             if not column:
