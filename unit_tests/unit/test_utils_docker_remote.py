@@ -12,7 +12,7 @@ import pytest
 from invoke.exceptions import UnexpectedExit
 
 from sdcm.remote.base import RetryableNetworkException
-from sdcm.utils.docker_remote import RemoteDocker
+from sdcm.utils.docker_remote import RemoteDocker, bind_mount
 
 
 @pytest.fixture(name="remote_docker")
@@ -294,3 +294,18 @@ def test_tool_memory_limit_is_last_in_docker_run(limited_loader_node):
         verbose=True,
         retry=3,
     )
+
+
+@pytest.mark.parametrize(
+    ("read_only", "expected"),
+    [
+        pytest.param(False, "-v /home/loader/hdr.hdr:/hdr.hdr:z", id="read-write"),
+        pytest.param(True, "-v /home/loader/hdr.hdr:/hdr.hdr:ro,z", id="read-only"),
+    ],
+)
+def test_bind_mount_sets_the_shared_selinux_label(read_only, expected):
+    assert bind_mount("/home/loader/hdr.hdr", "/hdr.hdr", read_only=read_only) == expected
+
+
+def test_bind_mount_quotes_a_path_that_needs_it():
+    assert bind_mount("/home/loader/loader 1/hdr.hdr", "/hdr.hdr") == "-v '/home/loader/loader 1/hdr.hdr:/hdr.hdr:z'"

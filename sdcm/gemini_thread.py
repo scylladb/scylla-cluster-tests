@@ -28,7 +28,7 @@ from sdcm.stress_thread import DockerBasedStressThread
 from sdcm.utils.argus import report_stress_command
 from sdcm.utils.common import FileFollowerThread
 from sdcm.utils.curl import curl_with_retry
-from sdcm.utils.docker_remote import RemoteDocker
+from sdcm.utils.docker_remote import RemoteDocker, bind_mount
 
 LOGGER = logging.getLogger(__name__)
 
@@ -186,9 +186,10 @@ class GeminiStressThread(DockerBasedStressThread):
         self.gemini_commands.append(cmd)
         return cmd
 
-    def _run_stress(self, loader, loader_idx, cpu_idx):
+    def _run_stress(self, loader, loader_idx, cpu_idx):  # noqa: PLR0914
         schema_url = self.params.get("gemini_schema_url")
-        schema_mount = ""
+        home = loader.remoter.run("echo $HOME", verbose=False).stdout.strip()
+        mounts = []
         schema_path = None
         if schema_url:
             if schema_url.startswith(("http://", "https://")):
@@ -210,7 +211,7 @@ class GeminiStressThread(DockerBasedStressThread):
                     )
                 loader.remoter.send_files(src=schema_url, dst=f"$HOME/{self.gemini_schema_file}")
             schema_path = f"/{self.gemini_schema_file}"
-            schema_mount = f"-v $HOME/{self.gemini_schema_file}:/{self.gemini_schema_file}:z "
+            mounts.append(bind_mount(f"{home}/{self.gemini_schema_file}", schema_path))
 
         for file_name in [
             self.gemini_result_file,
@@ -219,6 +220,7 @@ class GeminiStressThread(DockerBasedStressThread):
             self.gemini_summary_file,
         ]:
             loader.remoter.run(f"touch $HOME/{file_name}", ignore_status=True, verbose=False)
+            mounts.append(bind_mount(f"{home}/{file_name}", f"/{file_name}"))
 
         docker = cleanup_context = RemoteDocker(
             loader,
@@ -230,11 +232,7 @@ class GeminiStressThread(DockerBasedStressThread):
             "--security-opt seccomp=unconfined "
             '--entrypoint="" '
             f"--label shell_marker={self.shell_marker} "
-            f"-v $HOME/{self.gemini_result_file}:/{self.gemini_result_file}:z "
-            f"-v $HOME/{self.gemini_test_statements_file}:/{self.gemini_test_statements_file}:z "
-            f"-v $HOME/{self.gemini_oracle_statements_file}:/{self.gemini_oracle_statements_file}:z "
-            f"-v $HOME/{self.gemini_summary_file}:/{self.gemini_summary_file}:z "
-            f"{schema_mount}",
+            f"{' '.join(mounts)}",
         )
 
         if not os.path.exists(loader.logdir):

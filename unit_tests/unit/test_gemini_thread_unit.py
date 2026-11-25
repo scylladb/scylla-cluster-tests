@@ -12,7 +12,7 @@
 # Copyright (c) 2024 ScyllaDB
 
 import json
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -197,3 +197,29 @@ def test_parse_results_reports_an_unparsable_summary(gemini_thread_unit, tmp_pat
 
     assert not results
     assert "could not parse gemini summary" in errors["loader-1"][0][1]
+
+
+class StopAfterDockerOpts(Exception):
+    """Stops _run_stress once it builds the docker options, so the test needs no container."""
+
+
+def test_run_stress_mounts_the_gemini_files_from_the_loader_home(gemini_thread_unit):
+    """_run_stress mounts each gemini file from the home directory that the loader reports over SSH."""
+    loader = MagicMock()
+    loader.remoter.run.return_value = MagicMock(stdout="/home/loader 1\n")
+
+    with (
+        patch("sdcm.gemini_thread.RemoteDocker", side_effect=StopAfterDockerOpts) as remote_docker,
+        pytest.raises(StopAfterDockerOpts),
+    ):
+        gemini_thread_unit._run_stress(loader=loader, loader_idx=0, cpu_idx=0)
+
+    docker_opts = remote_docker.call_args.kwargs["extra_docker_opts"]
+    for file_name in (
+        gemini_thread_unit.gemini_result_file,
+        gemini_thread_unit.gemini_test_statements_file,
+        gemini_thread_unit.gemini_oracle_statements_file,
+        gemini_thread_unit.gemini_summary_file,
+    ):
+        assert f"-v '/home/loader 1/{file_name}:/{file_name}:z'" in docker_opts
+    assert "$HOME" not in docker_opts
