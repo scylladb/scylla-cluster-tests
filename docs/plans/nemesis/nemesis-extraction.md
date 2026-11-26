@@ -549,16 +549,18 @@ The streaming-exclusive helper `_call_disrupt_func_after_expression_logged` stay
 | `_handle_start_stop_compaction_results` | helper | L533 |
 | `_prepare_start_stop_compaction` | helper | L562 |
 | `_get_random_non_system_ks_cf` | helper | L547 |
-| `_major_compaction` | helper | L1702 |
-| `_corrupt_data_file` | helper | L4202 |
 
-**Shared helper to extract to `utils/common_ops.py`** (first use — `disrupt_start_stop_major_compaction` and `disrupt_corrupt_then_scrub` call it):
+**Shared helper to extract to `utils/common.py`** (the shared helpers module that the earlier phases created; this plan calls it `common_ops.py`):
 
 | Method on NemesisRunner | Standalone function name | Lines |
 |-------------------------|--------------------------|-------|
-| `clear_snapshots` | `clear_snapshots(target_node)` | ~5 |
+| `_major_compaction` | `major_compaction(runner)` | ~15 |
 
-This is the first phase that needs `clear_snapshots`. It is a cross-group utility (also used by snapshot-operations nemesis), so it goes to `sdcm/nemesis/utils/common_ops.py`. Later phases or residual nemesis in `__init__.py` import it from there.
+`_major_compaction` is a cross-group utility: `disrupt_major_compaction` calls it, and so does `disrupt_disable_binary_gossip_execute_major_compaction`, which stays in `NemesisRunner`. `sdcm/nemesis/__init__.py` cannot import from a monkey module, so the helper goes to `sdcm/nemesis/utils/common.py` and both callers import it from there.
+
+**Not part of this phase**:
+- `clear_snapshots` needs no extraction. It is already a standalone function in `sdcm/utils/common.py`, and the monkey modules import it from there.
+- `_corrupt_data_file` (L4202) is not moved. Nothing calls it since `CorruptThenScrubMonkey` was rewritten (b70e8da24). It stays in `NemesisRunner` together with `_choose_file_for_destroy`, which only it calls. Delete both in a follow-up.
 
 **Monkey classes to move from `monkey/__init__.py`**:
 - `StartStopMajorCompaction` (L779)
@@ -568,11 +570,11 @@ This is the first phase that needs `clear_snapshots`. It is a cross-group utilit
 - `MajorCompactionMonkey` (L217)
 - `CorruptThenScrubMonkey` (L752)
 
-**Estimated removal**: ~255 lines from `__init__.py` (~250 group-specific + ~5 `clear_snapshots`), ~40 lines from `monkey/__init__.py`
+**Estimated removal**: ~255 lines from `__init__.py`, ~40 lines from `monkey/__init__.py`
 
 **Definition of Done**:
 - All compaction nemesis live in `monkey/compaction.py`
-- `clear_snapshots` extracted to `sdcm/nemesis/utils/common_ops.py` as a standalone function
+- `major_compaction` extracted to `sdcm/nemesis/utils/common.py` as a standalone function
 - All unit tests pass
 
 ---
@@ -667,7 +669,7 @@ This is the first phase that needs `clear_snapshots`. It is a cross-group utilit
 | 8c | `topology/sequence.py` + `utils/common_ops.py` (`steady_state_latency`, `terminate_and_replace_node`) | ~75 | ~6 | ~81 |
 | 8d | `topology/streaming.py` | ~300 | ~35 | ~335 |
 | 9 | `views_indexes.py` | ~470 | ~30 | ~500 |
-| 10 | `compaction.py` + `utils/common_ops.py` (`clear_snapshots`) | ~255 | ~40 | ~295 |
+| 10 | `compaction.py` + `utils/common.py` (`major_compaction`) | ~255 | ~40 | ~295 |
 | 11 | `audit.py` | ~130 | ~10 | ~140 |
 | 12 | `auth_ldap.py` | ~270 | ~25 | ~295 |
 | 13 | `node_isolation.py` | ~180 | ~15 | ~195 |
@@ -679,7 +681,7 @@ This is the first phase that needs `clear_snapshots`. It is a cross-group utilit
 - Phase 5 creates `utils/topology_ops.py` with `add_and_init_new_cluster_nodes`, `add_new_nodes` (~55 lines)
 - Phase 8a adds `decommission_nodes`, `decommission_nodes_by_criteria`, `terminate_cluster_node` to `utils/topology_ops.py` (~45 lines); adds `reboot_node`, `run_repair`, `rebuild_or_repair` to `utils/common_ops.py` (~30 lines)
 - Phase 8c adds `steady_state_latency`, `terminate_and_replace_node` to `utils/common_ops.py` (~54 lines)
-- Phase 10 adds `clear_snapshots` to `utils/common_ops.py` (~5 lines)
+- Phase 10 adds `major_compaction` to `utils/common.py` (~15 lines)
 
 After all phases, the expected residual in `__init__.py` would be ~750 lines containing:
 - `NemesisRunner` core (init, run, report, node selection, event handling): ~300 lines
