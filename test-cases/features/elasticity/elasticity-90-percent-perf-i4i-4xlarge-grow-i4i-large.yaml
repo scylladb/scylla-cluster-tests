@@ -33,19 +33,14 @@ stress_cmd_m: "cassandra-stress mixed no-warmup cl=QUORUM duration=800m -schema 
 
 n_db_nodes: 3
 simulated_racks: 3
-sizing_db:
-  vcpu: 16
-  # OCI DenseIO.E5 at 16 vCPUs provides 96 GB (12 GB/OCPU); other clouds still pick >=128 naturally.
-  memory: '>=96'
-  local_disk_gb: '>=3000'
+instance_type_db: 'i4i.4xlarge'
 
 nemesis_add_node_cnt: 3
 nemesis_grow_shrink_instance_type: 'i4i.large'
 
 n_loaders: 3
-sizing_loader:
-  vcpu: 8
-  memory: '>=16'
+instance_type_loader: 'c6i.2xlarge'
+instance_type_monitor: 't3.large'
 
 nemesis_class_name: "SisyphusMonkey"
 nemesis_selector: 'GrowShrinkClusterNemesis'
