@@ -71,6 +71,7 @@ from sdcm.sct_events.database import DatabaseLogEvent
 from sdcm.sct_events.decorators import raise_event_on_failure
 from sdcm.sct_events.filters import DbEventsFilter, EventsSeverityChangerFilter
 from sdcm.sct_events.group_common_events import (
+    ignore_audit_log_timeouts,
     ignore_no_space_errors,
     ignore_scrub_invalid_errors,
     decorate_with_context,
@@ -1838,6 +1839,7 @@ class NemesisRunner:
         try:
             self.set_target_node()
             with (
+                ignore_audit_log_timeouts() if nemesis.disruptive else contextlib.nullcontext(),
                 DisruptionEvent(
                     nemesis_name=disruption_name, node=self.target_node, publish_event=True
                 ) as nemesis_event,
