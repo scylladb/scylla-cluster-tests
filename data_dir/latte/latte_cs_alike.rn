@@ -45,6 +45,11 @@ pub const COLUMN_SIZE = latte::param!("column_size", 128);
 pub const COLUMN_COUNT = latte::param!("column_count", 8);
 pub const ROW_COUNT = latte::param!("row_count", 1_000_000);
 pub const OFFSET = latte::param!("offset", 0);
+// Compressible column values (latte 'compressible_blob'). 'repeat_pct = 0' (default) writes
+// incompressible values, like cassandra-stress. 'repeat_pct = 64' with 'alphabet_size = 40'
+// saves about 49 % with LZ4 and 65 % with zstd and a dictionary.
+pub const REPEAT_PCT = latte::param!("repeat_pct", 0);
+pub const ALPHABET_SIZE = latte::param!("alphabet_size", 256);
 // Used only when 'distribution' is set to "gauss"/"normal"
 const GAUSS_MEAN = latte::param!("gauss_mean", 0);
 const GAUSS_STDDEV = latte::param!("gauss_stddev", 0);
@@ -230,7 +235,12 @@ async fn get_partition_idx(db, i) {
 pub async fn get_blob_columns_data(key, idx) {
     let columns = [key];
     for current_column_idx in 0..=COLUMN_COUNT-1 {
-        columns.push(blob(idx + current_column_idx * ROW_COUNT, COLUMN_SIZE));
+        let seed = idx + current_column_idx * ROW_COUNT;
+        if REPEAT_PCT > 0 {
+            columns.push(compressible_blob(seed, COLUMN_SIZE, REPEAT_PCT, ALPHABET_SIZE));
+        } else {
+            columns.push(blob(seed, COLUMN_SIZE));
+        }
     }
     return columns
 }

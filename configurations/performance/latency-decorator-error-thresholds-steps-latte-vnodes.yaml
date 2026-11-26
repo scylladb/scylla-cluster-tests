@@ -1,6 +1,6 @@
-# Latency decorator error thresholds for latte gradual throughput tests with vnodes (tablets disabled)
-# These thresholds are based on latte's performance characteristics which differ from cassandra-stress
-# Null thresholds to be updated after baseline testing on i8g.4xlarge instances
+# Latency thresholds for the latte twin of the c-s i8g vnodes steps job (SCT-1029).
+# The step keys match latte_gradual_load_steps_i8g.yaml. The limits stay null until
+# the latte runs give a baseline.
 
 latency_decorator_error_thresholds:
   write:
@@ -10,15 +10,10 @@ latency_decorator_error_thresholds:
       P99 write:
         fixed_limit: null
       Throughput write:
-        fixed_limit: null  # To be set after baseline testing
+        fixed_limit: null
 
   read:
-    "300000":
-      P90 read:
-        fixed_limit: null
-      P99 read:
-        fixed_limit: null
-    "600000":
+    "500000":
       P90 read:
         fixed_limit: null
       P99 read:
@@ -28,7 +23,12 @@ latency_decorator_error_thresholds:
         fixed_limit: null
       P99 read:
         fixed_limit: null
-    "1100000":
+    "1200000":
+      P90 read:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
+    "1500000":
       P90 read:
         fixed_limit: null
       P99 read:
@@ -39,25 +39,25 @@ latency_decorator_error_thresholds:
       P99 read:
         fixed_limit: null
       Throughput read:
-        fixed_limit: null  # To be set after baseline testing
+        fixed_limit: null
 
   read_disk_only:
-    "80000":
+    "110000":
       P90 read:
         fixed_limit: null
       P99 read:
         fixed_limit: null
-    "165000":
+    "220000":
       P90 read:
         fixed_limit: null
       P99 read:
         fixed_limit: null
-    "250000":
+    "330000":
       P90 read:
         fixed_limit: null
       P99 read:
         fixed_limit: null
-    "300000":
+    "400000":
       P90 read:
         fixed_limit: null
       P99 read:
@@ -68,7 +68,7 @@ latency_decorator_error_thresholds:
       P99 read:
         fixed_limit: null
       Throughput read:
-        fixed_limit: null  # To be set after baseline testing
+        fixed_limit: null
 
   mixed:
     "250000":
@@ -80,7 +80,16 @@ latency_decorator_error_thresholds:
         fixed_limit: null
       P99 read:
         fixed_limit: null
-    "500000":
+    "480000":
+      P90 write:
+        fixed_limit: null
+      P90 read:
+        fixed_limit: null
+      P99 write:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
+    "600000":
       P90 write:
         fixed_limit: null
       P90 read:
@@ -98,15 +107,6 @@ latency_decorator_error_thresholds:
         fixed_limit: null
       P99 read:
         fixed_limit: null
-    "900000":
-      P90 write:
-        fixed_limit: null
-      P90 read:
-        fixed_limit: null
-      P99 write:
-        fixed_limit: null
-      P99 read:
-        fixed_limit: null
     unthrottled:
       P90 write:
         fixed_limit: null
@@ -117,4 +117,4 @@ latency_decorator_error_thresholds:
       P99 read:
         fixed_limit: null
       Throughput write:
-        fixed_limit: null  # To be set after baseline testing
+        fixed_limit: null

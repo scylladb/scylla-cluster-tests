@@ -1,0 +1,46 @@
+# Throughput steps for the latte twin of the c-s i8g.4xlarge steps jobs (SCT-1029).
+# Each step is a dict: {threads: int, concurrency: int, rate: str}.
+#
+# The rates are copied from cassandra_stress_gradual_load_steps_i8g.yaml. They are the
+# targets and are not tuned. Tuning changes threads and concurrency only, as described
+# in docs/plans/performance/branch-perf-v18/spec.md, "Tuning the latte parameters".
+# The read steps are tuned; the other workloads still have their starting values.
+
+perf_gradual_throttle_steps:
+  # Sized from the unthrottled sweep (16 threads x 40, 1 connection per shard: 1.32M ops/s,
+  # 1.94 ms end to end). In flight per loader = rate / 4 loaders x end-to-end latency at
+  # that rate x 1.5, with latte P90 of run 1 as the latency. Capped at the unthrottled 640:
+  # more in flight only queues in Scylla (sweep step 5), and latte tops out at 1.32M, so
+  # 1.2M and 1.5M take the unthrottled setting.
+  read:
+    - {threads: 16, concurrency: 11, rate: '500000'}  # 125k/s x 0.91 ms x 1.5 = 171
+    - {threads: 16, concurrency: 23, rate: '900000'}  # 225k/s x 1.06 ms x 1.5 = 358
+    - {threads: 16, concurrency: 40, rate: '1200000'}
+    - {threads: 16, concurrency: 40, rate: '1500000'}
+    - {threads: 16, concurrency: 40, rate: 'unthrottled'}
+
+  mixed:
+    - {threads: 32, concurrency: 250, rate: '250000'}
+    - {threads: 32, concurrency: 250, rate: '480000'}
+    - {threads: 32, concurrency: 250, rate: '600000'}
+    - {threads: 32, concurrency: 250, rate: '750000'}
+    - {threads: 32, concurrency: 250, rate: 'unthrottled'}
+
+  write:
+    - {threads: 32, concurrency: 20, rate: '350000'}
+    - {threads: 32, concurrency: 20, rate: '600000'}
+    - {threads: 32, concurrency: 20, rate: 'unthrottled'}
+
+  read_disk_only:
+    - {threads: 32, concurrency: 45, rate: '110000'}
+    - {threads: 32, concurrency: 45, rate: '220000'}
+    - {threads: 32, concurrency: 45, rate: '330000'}
+    - {threads: 32, concurrency: 45, rate: '400000'}
+    - {threads: 32, concurrency: 45, rate: 'unthrottled'}
+
+# Duration per step; None means until completion of the stress command
+perf_gradual_step_duration:
+  read: '30m'
+  write: None
+  mixed: '30m'
+  read_disk_only: '30m'

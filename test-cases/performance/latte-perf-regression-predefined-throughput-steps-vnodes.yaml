@@ -1,9 +1,9 @@
 test_metadata:
   description: >-
-    Predefined-throughput-steps performance test driven by latte instead of
-    cassandra-stress: preloads 650M rows into a 3-node i8g.4xlarge vnodes cluster
-    with 4 loaders, then measures latency at fixed throughput steps for write, read,
-    disk-only read and mixed sub-tests.
+    Latte twin of the c-s i8g predefined-throughput-steps test: preloads 650M rows
+    into a 3-node i8g.4xlarge vnodes cluster with 4 loaders, then measures latency at
+    the same fixed throughput steps as the c-s job for read, mixed, disk-only read and
+    write sub-tests.
   test_type: performance
   tier: ondemand
   duration_class: medium
@@ -33,29 +33,29 @@ prepare_write_cmd:
   - >-
     latte run --function write --consistency ALL --duration 162500001
     --threads 60 --concurrency 15 --rate 93750
-    --start-cycle 1 --end-cycle 162500001
-    -P row_count=650000004 -P offset=0
+    --start-cycle 1 --end-cycle 162500002
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 162500001
     --threads 60 --concurrency 15 --rate 93750
-    --start-cycle 162500002 --end-cycle 325000002
-    -P row_count=650000004 -P offset=162500001
+    --start-cycle 162500002 --end-cycle 325000003
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 162500001
     --threads 60 --concurrency 15 --rate 93750
-    --start-cycle 325000003 --end-cycle 487500003
-    -P row_count=650000004 -P offset=325000002
+    --start-cycle 325000003 --end-cycle 487500004
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 162500001
     --threads 60 --concurrency 15 --rate 93750
-    --start-cycle 487500004 --end-cycle 650000004
-    -P row_count=650000004 -P offset=487500003
+    --start-cycle 487500004 --end-cycle 650000005
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -64,29 +64,29 @@ stress_cmd_w:
   - >-
     latte run --function write --consistency QUORUM --duration 402653184
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 1 --end-cycle 402653184
-    -P row_count=1610612736 -P offset=0
+    --start-cycle 1 --end-cycle 402653185
+    -P row_count=1610612737
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency QUORUM --duration 402653184
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 402653185 --end-cycle 805306368
-    -P row_count=1610612736 -P offset=402653184
+    --start-cycle 402653185 --end-cycle 805306369
+    -P row_count=1610612737
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency QUORUM --duration 402653184
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 805306369 --end-cycle 1207959552
-    -P row_count=1610612736 -P offset=805306368
+    --start-cycle 805306369 --end-cycle 1207959553
+    -P row_count=1610612737
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency QUORUM --duration 402653184
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 1207959553 --end-cycle 1610612736
-    -P row_count=1610612736 -P offset=1207959552
+    --start-cycle 1207959553 --end-cycle 1610612737
+    -P row_count=1610612737
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -95,29 +95,29 @@ stress_cmd_r:
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 1 --end-cycle 5000000
-    -P row_count=20000000 -P offset=0
+    --start-cycle 1 --end-cycle 5000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 5000001 --end-cycle 10000000
-    -P row_count=20000000 -P offset=5000000
+    --start-cycle 5000001 --end-cycle 10000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 10000001 --end-cycle 15000000
-    -P row_count=20000000 -P offset=10000000
+    --start-cycle 10000001 --end-cycle 15000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 15000001 --end-cycle 20000000
-    -P row_count=20000000 -P offset=15000000
+    --start-cycle 15000001 --end-cycle 20000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -126,29 +126,29 @@ stress_cmd_cache_warmup:
   - >-
     latte run --function read --consistency ALL --duration 5000000
     --threads $threads --concurrency $concurrency
-    --start-cycle 1 --end-cycle 5000000
-    -P row_count=20000000 -P offset=0
+    --start-cycle 1 --end-cycle 5000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency ALL --duration 5000000
     --threads $threads --concurrency $concurrency
-    --start-cycle 5000001 --end-cycle 10000000
-    -P row_count=20000000 -P offset=5000000
+    --start-cycle 5000001 --end-cycle 10000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency ALL --duration 5000000
     --threads $threads --concurrency $concurrency
-    --start-cycle 10000001 --end-cycle 15000000
-    -P row_count=20000000 -P offset=10000000
+    --start-cycle 10000001 --end-cycle 15000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency ALL --duration 5000000
     --threads $threads --concurrency $concurrency
-    --start-cycle 15000001 --end-cycle 20000000
-    -P row_count=20000000 -P offset=15000000
+    --start-cycle 15000001 --end-cycle 20000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -157,29 +157,29 @@ stress_cmd_m:
   - >-
     latte run --function write:1,read:1 --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 1 --end-cycle 5000000
-    -P row_count=20000000 -P offset=0
+    --start-cycle 1 --end-cycle 5000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write:1,read:1 --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 5000001 --end-cycle 10000000
-    -P row_count=20000000 -P offset=5000000
+    --start-cycle 5000001 --end-cycle 10000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write:1,read:1 --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 10000001 --end-cycle 15000000
-    -P row_count=20000000 -P offset=10000000
+    --start-cycle 10000001 --end-cycle 15000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write:1,read:1 --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 15000001 --end-cycle 20000000
-    -P row_count=20000000 -P offset=15000000
+    --start-cycle 15000001 --end-cycle 20000001
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -188,29 +188,29 @@ stress_cmd_read_disk:
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 1 --end-cycle 162500001
-    -P row_count=650000004 -P offset=0
+    --start-cycle 1 --end-cycle 162500002
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 162500002 --end-cycle 325000002
-    -P row_count=650000004 -P offset=162500001
+    --start-cycle 162500002 --end-cycle 325000003
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 325000003 --end-cycle 487500003
-    -P row_count=650000004 -P offset=325000002
+    --start-cycle 325000003 --end-cycle 487500004
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
-    --start-cycle 487500004 --end-cycle 650000004
-    -P row_count=650000004 -P offset=487500003
+    --start-cycle 487500004 --end-cycle 650000005
+    -P row_count=650000005
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -246,6 +246,7 @@ use_mgmt: false
 email_recipients: ['']
 
 use_hdrhistogram: true
+argus_email_report_template: email_report_performance.yaml
 
 append_scylla_args: '--blocked-reactor-notify-ms 5 --abort-on-lsa-bad-alloc 1 --abort-on-seastar-bad-alloc --abort-on-internal-error 1 --abort-on-ebadf 1'
 append_scylla_yaml:
@@ -255,3 +256,9 @@ use_placement_group: true
 use_prepared_loaders: false
 
 adaptive_timeout_store_metrics: false
+
+collect_nvme_diagnostics: true
+
+teardown_validators:
+  nvme:
+    enabled: true
