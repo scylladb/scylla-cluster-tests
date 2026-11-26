@@ -144,9 +144,9 @@ perf_gradual_throttle_steps: {"read": ['500000', '900000', 'unthrottled'], ...}
 ```yaml
 perf_gradual_throttle_steps:
   read:
-    - {threads: 32, concurrency: 55, rate: '300000'}   # 1760 parallelism
-    - {threads: 32, concurrency: 55, rate: '600000'}
-    - {threads: 32, concurrency: 55}                   # rate omitted = unthrottled
+    - {threads: 32, concurrency: 10, rate: '300000'}
+    - {threads: 32, concurrency: 20, rate: '600000'}
+    - {threads: 32, concurrency: 20}                   # rate omitted = unthrottled
 ```
 
 Both may coexist in one config. Anything in the dict beyond `rate` is passed through as
@@ -173,19 +173,25 @@ parsing. These are cheap and catch the tag and ordering traps above.
 You are not editing the test class. You are producing a parallel config + job set.
 
 1. **New step config.** `configurations/performance/<tool>_gradual_load_steps_<hw>.yaml`.
-   Do not reuse the old tool's rates — different clients reach different ceilings on the same
-   cluster. Re-run baseline discovery per
-   [runbook-recalibrate-steps.md](runbook-recalibrate-steps.md).
+   Keep the old tool's rates: they are the load that Scylla gets, so the P99 of each step
+   compares between the two jobs. A different ceiling of the new client shows in the
+   unthrottled step. Tune only the client parallelism (for latte: threads, concurrency and
+   connections) until each step reaches its rate. The move from cassandra-stress to latte
+   follows this; see "Tuning the latte parameters" in its spec
+   ([SCT-1029](https://scylladb.atlassian.net/browse/SCT-1029)).
 
-   Translating concurrency is not arithmetic, but total parallelism is the right thing to hold
-   roughly constant. The latte plan documents its mapping from the c-s enterprise config:
+   Do not copy the old tool's thread count, and do not hold threads x concurrency equal to
+   it: latte has no fixed client time per request, so the same total gives a different load.
+   Size on the requests in flight at Scylla (`scylla_transport_requests_serving`):
 
-   | Load | c-s threads | latte total parallelism (threads x concurrency) |
-   |---|---|---|
-   | read | 620 | 1760 |
-   | write | 400 | 640 |
-   | mixed | 1900 | 8000 |
-   | read_disk_only | 620 | 1440 |
+   - Find the thread, concurrency and connection split with one unthrottled sweep, one knob
+     per 10-minute step.
+   - Unthrottled step: give latte as many requests in flight as the old tool had.
+   - Throttled steps: concurrency per loader = rate per loader x measured end-to-end latency
+     x 1.5. Do not size on a P99 with 2-3x headroom: when the client falls behind, the extra
+     concurrency floods Scylla and the P99 goes to seconds.
+
+   The full method, with the i8g evidence, is in "Tuning the latte parameters" in the spec.
 
 2. **New test-case YAML** if the stress commands differ structurally, e.g.
    `test-cases/performance/latte-perf-regression-predefined-throughput-steps-tablets.yaml`.
@@ -195,8 +201,10 @@ You are not editing the test class. You are producing a parallel config + job se
    values mostly `null`, pending baseline accumulation. That is the honest starting point:
    record first, gate later.
 
-4. **New jenkinsfiles**, suffixed by tool
-   (`...-predefined-throughput-steps-latte-tablets.jenkinsfile`).
+4. **New jenkinsfiles**, named as the old job plus the tool
+   (`scylla-enterprise-perf-regression-predefined-throughput-steps-i8g-tablets-latte.jenkinsfile`),
+   in the newest perf branch tree. See
+   [pipelines-and-scheduling.md](pipelines-and-scheduling.md).
 
 5. **Trigger entry** in `configurations/triggers/perf-regression.yaml`, then run the generator.
 
@@ -216,5 +224,5 @@ You are not editing the test class. You are producing a parallel config + job se
 - [ ] Step config format chosen; placeholders in the command template for extra params
 - [ ] Argus result table if the output shape is non-standard
 - [ ] Unit tests for command construction, tag resolution, throttle formatting
-- [ ] Baseline re-derived — old rates not carried over
+- [ ] Old rates kept; client sized on the requests in flight at Scylla, found with an unthrottled sweep
 - [ ] Thresholds start `null`, tightened once a baseline exists
