@@ -232,6 +232,7 @@ from sdcm.utils.operations_thread import ThreadParams
 from sdcm.utils.parallel_object import ParallelObject
 from sdcm.utils.raft.common import validate_raft_on_nodes
 from sdcm.utils.replication_strategy_utils import LocalReplicationStrategy, NetworkTopologyReplicationStrategy
+from sdcm.utils.s3_cost import report_s3_cost
 from sdcm.utils.sstable.s3_uploader import upload_system_table_to_s3
 from sdcm.utils.subtest_utils import SUBTESTS_FAILURES
 from sdcm.utils.tablets.common import TabletsConfiguration
@@ -786,6 +787,14 @@ class ClusterTester(unittest.TestCase):
             self.test_config.argus_client().submit_sct_logs(logs_to_save)
         except Exception:
             self.log.error("Error saving logs to Argus", exc_info=True)
+
+    def argus_collect_s3_cost(self):
+        """Send the S3 requests of the test and their cost, when a keyspace of the test is on an S3 bucket.
+
+        The report is in the teardown, so that a failed test reports too.
+        """
+        if start_time := getattr(self, "start_time", None):  # a setup that failed early did not set it
+            report_s3_cost(self.params, self.test_config.argus_client(), start_time)
 
     def argus_collect_gemini_results(self):
         try:
@@ -4497,6 +4506,7 @@ class ClusterTester(unittest.TestCase):
             self.start_perf_collector()
         time.sleep(1)  # Sleep is needed to let final event being saved into files
         self.argus_collect_gemini_results()
+        self.argus_collect_s3_cost()
         self.destroy_localhost()
         if not self.test_config.KEEP_ALIVE_DB_NODES:
             with silence(parent=self, name="Cleaning up SSL config directory"):
