@@ -1739,7 +1739,7 @@ def create_operator_test_release_jobs(branch, username, password, sct_branch, sc
     server.create_job_tree(
         f"{server.base_sct_dir}/jenkins-pipelines/operator",
         create_freestyle_jobs=triggers,
-        template_context={"release_version": get_latest_scylla_release(product="scylla-enterprise")},
+        template_context={"release_version": get_latest_scylla_release()},
     )
 
 
