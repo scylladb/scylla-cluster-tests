@@ -26,8 +26,8 @@ RPM_URL = (
 )
 
 
-def _get_latest_scylla_release(product="scylla"):
-    return get_latest_scylla_release(product=product, verify=False)
+def _get_latest_scylla_release():
+    return get_latest_scylla_release(verify=False)
 
 
 @pytest.fixture(autouse=True)
