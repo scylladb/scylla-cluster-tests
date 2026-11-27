@@ -10,18 +10,21 @@ from unit_tests.unit.nemesis import TestRunner
 
 @pytest.fixture()
 def sleep_mock():
+    """Patch time.sleep so the nemesis waits run instantly."""
     with mock.patch("time.sleep") as sleep_mock:
         yield sleep_mock
 
 
 @pytest.fixture()
 def runner(sleep_mock):
+    """Nemesis test runner with SkipPerIssues disabled."""
     runner = TestRunner()
     with mock.patch("sdcm.nemesis.SkipPerIssues", return_value=False):
         yield runner
 
 
 def test_disrupt_validate_hh_short_downtime_polls_until_hints_stop_then_verifies_drops(runner):
+    """The nemesis polls hints until they stop being sent, then verifies there are no drops or errors."""
     runner.tester.hints_sending_in_progress.side_effect = [True, True, False]
 
     NemesisRunner.disrupt_validate_hh_short_downtime(runner)
@@ -31,6 +34,7 @@ def test_disrupt_validate_hh_short_downtime_polls_until_hints_stop_then_verifies
 
 
 def test_disrupt_validate_hh_short_downtime_waits_60s_before_first_hints_check(runner, sleep_mock):
+    """The nemesis sleeps 60s before it checks hints for the first time."""
     runner.tester.hints_sending_in_progress.return_value = False
     calls = mock.Mock()
     calls.attach_mock(sleep_mock, "sleep")
@@ -44,6 +48,7 @@ def test_disrupt_validate_hh_short_downtime_waits_60s_before_first_hints_check(r
 
 
 def test_disrupt_validate_hh_short_downtime_empty_prometheus_answer_fails_before_wait(runner):
+    """An empty Prometheus answer fails the nemesis before the hints wait starts."""
     # the error that the @retrying of the real check raises after its last try
     runner.tester.hints_sending_in_progress.side_effect = AssertionError("No results from Prometheus")
 
@@ -60,6 +65,7 @@ def test_disrupt_validate_hh_short_downtime_empty_prometheus_answer_fails_before
 
 
 def test_disrupt_validate_hh_short_downtime_hints_never_stop_fails_too_slow(runner):
+    """Hints that never stop being sent fail the nemesis with 'Hints are sent too slow'."""
     runner.tester.hints_sending_in_progress.return_value = True
 
     # stop every wait after 3 attempts in place of its timeout

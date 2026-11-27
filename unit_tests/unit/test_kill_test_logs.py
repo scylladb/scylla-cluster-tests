@@ -24,6 +24,7 @@ from sdcm.tester import ClusterTester, CriticalTestFailure, critical_failure_han
 
 
 def test_kill_test_logs_before_and_after_sending_sigusr2(monkeypatch, caplog):
+    """kill_test logs the calling thread before and the pid after it sends SIGUSR2."""
     sent = []
     monkeypatch.setattr(tester.os, "kill", lambda pid, sig: sent.append(sig))
     cluster_tester = object.__new__(ClusterTester)
@@ -42,6 +43,7 @@ def test_kill_test_logs_before_and_after_sending_sigusr2(monkeypatch, caplog):
 
 @pytest.mark.parametrize("teardown_started", [False, True])
 def test_sigusr2_handler_logs_the_thread_it_runs_in(monkeypatch, caplog, teardown_started):
+    """The SIGUSR2 handler logs the thread it runs in, with or without teardown started."""
     test_config = unittest.mock.Mock()
     test_config.return_value.tester_obj.return_value.teardown_started = teardown_started
     monkeypatch.setattr(tester, "TestConfig", test_config)
