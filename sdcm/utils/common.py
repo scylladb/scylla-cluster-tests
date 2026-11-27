@@ -50,6 +50,8 @@ from urllib.parse import urljoin, urlparse
 
 import boto3
 import requests
+import yaml
+from botocore import UNSIGNED
 from botocore.config import Config
 from botocore.exceptions import ClientError
 from google.cloud.compute_v1 import Image as GceImage
@@ -1324,13 +1326,34 @@ def get_latest_scylla_ami_release(region: str = "eu-west-1", product: ScyllaProd
     return str(max(versions))
 
 
+SCYLLA_DOWNLOADS_BUCKET = "downloads.scylladb.com"
+LATEST_RELEASE_KEY = "downloads/scylla/latest.yaml"
+
+
+def _read_latest_release_file(verify: bool) -> str:
+    """The content of latest.yaml in the downloads bucket.
+
+    botocore retries throttling, 5xx and connection errors by itself.
+    """
+    s3_client: S3Client = boto3.client(
+        "s3", region_name=DEFAULT_AWS_REGION, config=Config(signature_version=UNSIGNED), verify=verify
+    )
+    return s3_client.get_object(Bucket=SCYLLA_DOWNLOADS_BUCKET, Key=LATEST_RELEASE_KEY)["Body"].read().decode()
+
+
 @lru_cache
-def get_latest_scylla_release(product: Literal["scylla", "scylla-enterprise"], verify: bool = True) -> str:
-    """Get latest advertised scylla version from the same service scylla_setup is getting it"""
-    product = product.lstrip("scylla-")
-    url = "https://repositories.scylladb.com/scylla/check_version?system={}"
-    version = requests.get(url.format(product), verify=verify).json()
-    return version["version"]
+def get_latest_scylla_release(verify: bool = True) -> str:
+    """Get the latest GA scylla release: `latest` in the downloads bucket's latest.yaml.
+
+    scylla-pkg promote-release updates the file on every GA promotion.
+    """
+    content = yaml.safe_load(_read_latest_release_file(verify))
+    latest = content.get("latest") if isinstance(content, dict) else None
+    if not (isinstance(latest, str) and re.fullmatch(r"\d+\.\d+\.\d+", latest)):
+        raise ValueError(
+            f"s3://{SCYLLA_DOWNLOADS_BUCKET}/{LATEST_RELEASE_KEY} has no GA version in 'latest': {latest!r}"
+        )
+    return latest
 
 
 def pid_exists(pid):
