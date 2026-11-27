@@ -7,6 +7,7 @@ from sdcm.cluster import BaseMonitorSet
 
 
 def monitor_set(cluster_backend: str, use_mgmt: bool) -> SimpleNamespace:
+    """A stand-in monitor set with the given backend and use_mgmt."""
     params = {"cluster_backend": cluster_backend, "use_mgmt": use_mgmt, "manager_prometheus_port": 5090}
     monitors = SimpleNamespace(params=params, monitor_install_path="/monitor", monitoring_conf_dir="/conf")
     monitors.manager_on_monitor_node = BaseMonitorSet.manager_on_monitor_node.fget(monitors)
@@ -24,6 +25,7 @@ def monitor_set(cluster_backend: str, use_mgmt: bool) -> SimpleNamespace:
     ],
 )
 def test_manager_on_monitor_node(cluster_backend, use_mgmt, expected):
+    """Manager is on the monitor node only with use_mgmt on a non-xcloud backend."""
     assert bool(monitor_set(cluster_backend, use_mgmt).manager_on_monitor_node) is expected
 
 
@@ -36,6 +38,7 @@ def test_manager_on_monitor_node(cluster_backend, use_mgmt, expected):
     ],
 )
 def test_manager_prometheus_target_only_points_to_manager_on_monitor_node(cluster_backend, use_mgmt, expected_targets):
+    """The manager Prometheus target is 127.0.0.1:5090 only when manager runs on the monitor node; else empty."""
     node = MagicMock()
 
     BaseMonitorSet._create_manager_prometheus_yaml(monitor_set(cluster_backend, use_mgmt), node)

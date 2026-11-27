@@ -24,11 +24,13 @@ from sdcm.sct_config.docs.yaml import YamlRenderer
 
 @pytest.fixture(name="yaml_docs", scope="module")
 def fixture_yaml_docs():
+    """Render the SCTConfiguration option reference as YAML, once per module."""
     return ConfigDocs(sct_config.SCTConfiguration).render(YamlRenderer())
 
 
 @pytest.fixture(name="markdown_docs", scope="module")
 def fixture_markdown_docs():
+    """Render the SCTConfiguration option reference as markdown, once per module."""
     return ConfigDocs(sct_config.SCTConfiguration).render(MarkdownRenderer())
 
 
@@ -41,6 +43,7 @@ def fixture_markdown_docs():
     ],
 )
 def test_yaml_shows_default(yaml_docs, field_name, default_value):
+    """The YAML reference shows each sampled option with its default, or N/A when it has none."""
     assert f"{field_name}: {default_value}" in yaml_docs
 
 
@@ -54,6 +57,7 @@ def test_yaml_shows_default(yaml_docs, field_name, default_value):
     ],
 )
 def test_markdown_shows_default(markdown_docs, field_name, default_value):
+    """The markdown reference gives each sampled option a heading with its env var and a default line."""
     assert f"## **{field_name}** / SCT_{field_name.upper()}" in markdown_docs
     assert f"**default:** {default_value}" in markdown_docs
 
@@ -66,6 +70,7 @@ def test_markdown_shows_default(markdown_docs, field_name, default_value):
     ],
 )
 def test_markdown_shows_type(markdown_docs, field_name, type_text):
+    """The markdown reference shows the option type and marks an appendable option as `(appendable)` in it."""
     assert f"## **{field_name}** / SCT_{field_name.upper()}" in markdown_docs
     assert f"**type:** {type_text}" in markdown_docs
     assert "* appendable" not in markdown_docs
@@ -109,6 +114,7 @@ def test_markdown_shows_type(markdown_docs, field_name, type_text):
 def test_markdown_lists_backend_overrides_that_differ_from_base(
     markdown_docs, field_name, backend_override_text, should_exist
 ):
+    """The markdown reference lists backend defaults that differ from the base one, and omits N/A overrides."""
     assert f"## **{field_name}** / SCT_{field_name.upper()}" in markdown_docs
     if should_exist:
         assert backend_override_text in markdown_docs
@@ -117,6 +123,7 @@ def test_markdown_lists_backend_overrides_that_differ_from_base(
 
 
 def test_markdown_documents_section_field_by_dotted_path(markdown_docs):
+    """The markdown entry of a section field is headed by its dotted path and shows its default and YAML example."""
     option_docs = markdown_docs[markdown_docs.index("## **agent.port** / SCT_AGENT__PORT") :].split("<a id=", 1)[0]
 
     assert "**default:** 16000" in option_docs
@@ -124,6 +131,7 @@ def test_markdown_documents_section_field_by_dotted_path(markdown_docs):
 
 
 def test_markdown_index_lists_section_field_by_dotted_path(markdown_docs):
+    """The markdown index links a section field by its dotted path to its group page and names its env var."""
     assert (
         "| [`agent.port`](configuration_options/general-and-provisioning.md#agent.port) | `SCT_AGENT__PORT` |"
         in markdown_docs
@@ -131,4 +139,5 @@ def test_markdown_index_lists_section_field_by_dotted_path(markdown_docs):
 
 
 def test_yaml_nests_section_fields_under_section(yaml_docs):
+    """The YAML reference nests a section field under its section key with its default."""
     assert yaml.safe_load(yaml_docs)["agent"]["port"] == 16000

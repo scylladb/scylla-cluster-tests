@@ -24,11 +24,15 @@ from sdcm.sct_config.types import SctField
 
 
 class RetrySection(ConfigSection):
+    """Nested section with two optional int fields, for the nested merge tests."""
+
     attempts: int | None = SctField(description="Attempts")
     backoff: int | None = SctField(description="Seconds between attempts")
 
 
 class SampleSection(ConfigSection):
+    """Section with plain, appendable and nested-section fields to merge layers into."""
+
     port: int | None = SctField(description="Port")
     level: str | None = SctField(description="Log level")
     args: str | None = SctField(description="Extra arguments", appendable=True)
@@ -37,22 +41,26 @@ class SampleSection(ConfigSection):
 
 
 def merge(current: SampleSection, update: dict) -> SampleSection:
+    """Merge an update dict into a SampleSection the way a later config layer does."""
     return SampleSection(**merged_into_model(current, update))
 
 
 def test_later_layer_merges_section_field_by_field():
+    """A later layer replaces only the section fields it sets and keeps the rest."""
     merged = merge(SampleSection(port=1, level="info"), {"port": 2})
 
     assert (merged.port, merged.level) == (2, "info")
 
 
 def test_nested_section_merges_field_by_field():
+    """A nested section merges field by field too, keeping its fields the update leaves out."""
     merged = merge(SampleSection(retry={"attempts": 3, "backoff": 5}), {"retry": {"backoff": 1}})
 
     assert (merged.retry.attempts, merged.retry.backoff) == (3, 1)
 
 
 def test_list_is_replaced():
+    """A later layer replaces a list field with its own list."""
     merged = merge(SampleSection(hosts=["a", "b"]), {"hosts": ["c"]})
 
     assert merged.hosts == ["c"]
@@ -66,28 +74,33 @@ def test_list_is_replaced():
     ],
 )
 def test_append_on_appendable_field(current, update, expected):
+    """A `++` prefix appends to an appendable string or list field."""
     merged = merge(SampleSection(**current), update)
 
     assert (merged.args, merged.hosts) == expected
 
 
 def test_append_on_field_that_is_not_appendable_fails():
+    """A `++` value on a field without appendable=True raises an AssertionError naming the option."""
     with pytest.raises(AssertionError, match="Option port is not appendable"):
         merge(SampleSection(port=1), {"port": "++2"})
 
 
 def test_yaml_string_for_nested_section_is_parsed_then_merged():
+    """A YAML string given for a nested section is parsed and merged into it field by field."""
     merged = merge(SampleSection(retry={"attempts": 3}), {"retry": "{backoff: 2}"})
 
     assert (merged.retry.attempts, merged.retry.backoff) == (3, 2)
 
 
 def test_unknown_key_in_section_fails():
+    """An unknown key in a section update raises a ValidationError naming the key."""
     with pytest.raises(pydantic.ValidationError, match="prot"):
         merge(SampleSection(), {"prot": 1})
 
 
 def test_assignment_to_section_field_is_validated():
+    """Assigning a value of the wrong type to a section field raises a ValidationError."""
     section = SampleSection()
 
     with pytest.raises(pydantic.ValidationError):
@@ -95,6 +108,7 @@ def test_assignment_to_section_field_is_validated():
 
 
 def test_env_var_merges_into_model_typed_option_from_config_file(monkeypatch, tmp_path):
+    """An SCT_<OPTION>__<FIELD> env var merges into a model-typed option set by a config file."""
     layer = tmp_path / "layer.yaml"
     layer.write_text(yaml.safe_dump({"mgmt_agent_backup_config": {"checkers": 5}}))
     monkeypatch.setenv("SCT_CONFIG_FILES", str(["unit_tests/test_configs/minimal_test_case.yaml", str(layer)]))
@@ -106,6 +120,7 @@ def test_env_var_merges_into_model_typed_option_from_config_file(monkeypatch, tm
 
 
 def test_dotted_get_into_section_raises_and_names_the_attribute(monkeypatch):
+    """config.get() with a dotted path into a section raises a TypeError that names the attribute to read."""
     monkeypatch.setenv("SCT_CONFIG_FILES", str(["unit_tests/test_configs/minimal_test_case.yaml"]))
     conf = sct_config.SCTConfiguration()
 

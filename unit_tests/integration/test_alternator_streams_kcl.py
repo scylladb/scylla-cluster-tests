@@ -31,6 +31,7 @@ pytestmark = [
 
 @pytest.mark.skip("test isn't yet fully working")
 def test_01_kcl_with_ycsb(request, docker_scylla, events, params):
+    """YCSB loads Alternator alongside KCL with positive mean and p99 latencies, and adds nothing to error.log."""
     params.update(
         dict(
             dynamodb_primarykey_type="HASH_AND_RANGE",
