@@ -7,7 +7,7 @@ def target_backends = ['aws', 'gce', 'oci', 'docker', 'k8s-local-kind-aws', 'k8s
 def sct_runner_backends = ['aws', 'gce', 'oci', 'docker', 'k8s-local-kind-aws', 'k8s-eks', 'azure', 'xcloud-aws', 'xcloud-gce', 'vs-docker', 'vs-aws']
 
 def createRunConfiguration(String backend) {
-	def scylla_version = params.scylla_version ?: getLatestScyllaRelease('scylla')
+	def scylla_version = params.scylla_version ?: getLatestScyllaRelease()
 
     def configuration = [
         backend: backend,
