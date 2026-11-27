@@ -8,6 +8,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def no_atexit(monkeypatch):
+    """Replace atexit registration in the minicloud manager with a no-op so no real teardown runs at exit."""
     # start() registers an atexit teardown; in tests that would run a real
     # `docker rm -f` at interpreter exit, escaping the unit-test sandbox.
     monkeypatch.setattr("sdcm.utils.minicloud.manager.atexit.register", lambda *a, **k: None)
@@ -15,6 +16,7 @@ def no_atexit(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def container_mode(monkeypatch):
+    """Pin minicloud to container mode so every host OS exercises the same code path."""
     # The native-process default follows the host OS. Pin it, so a run on a macOS laptop
     # tests the same container path as the Linux CI. Native-mode tests pass native=True.
     monkeypatch.setattr("sdcm.utils.minicloud.config.MINICLOUD_NATIVE_DEFAULT", False)
@@ -22,6 +24,7 @@ def container_mode(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
+    """Unset the minicloud endpoint, CA bundle and region env vars so the host environment cannot leak in."""
     # MinicloudManager.set_env_overrides() writes straight into os.environ; the restore_environ
     # fixture of the unit conftest undoes it after each test.
     monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)

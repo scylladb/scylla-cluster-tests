@@ -18,6 +18,7 @@ def latest_yaml(monkeypatch):
 
 
 def test_get_latest_scylla_release(latest_yaml):
+    """get_latest_scylla_release() returns the GA version under `latest` in latest.yaml."""
     latest_yaml.append(
         "# Updated by scylla-pkg promote-release on every GA promotion.\n"
         "latest: 2026.4.0\n"
@@ -41,6 +42,7 @@ def test_get_latest_scylla_release(latest_yaml):
     ],
 )
 def test_get_latest_scylla_release_without_ga(latest_yaml, content):
+    """latest.yaml without a GA version under `latest` raises a ValueError."""
     latest_yaml.append(content)
 
     with pytest.raises(ValueError, match="has no GA version in 'latest'"):
@@ -48,6 +50,7 @@ def test_get_latest_scylla_release_without_ga(latest_yaml, content):
 
 
 def test_read_latest_release_file(monkeypatch):
+    """_read_latest_release_file() reads latest.yaml from the downloads bucket key and returns it decoded."""
     calls = []
 
     class FakeBody:

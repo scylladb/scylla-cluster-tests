@@ -22,6 +22,7 @@ Total TrueDiskSpaceUsed: 0 bytes
 
 
 def make_node(listsnapshots_output: str) -> MagicMock:
+    """Returns a node mock with CQL up whose nodetool listsnapshots prints the given output, other commands nothing."""
     node = MagicMock()
     node.db_up.return_value = True
     node.run_nodetool.side_effect = lambda sub_cmd, args="": MagicMock(
@@ -31,6 +32,7 @@ def make_node(listsnapshots_output: str) -> MagicMock:
 
 
 def cleared(node: MagicMock) -> list[str]:
+    """Returns the args of every clearsnapshot call made on the node."""
     return [c.kwargs["args"] for c in node.run_nodetool.call_args_list if c.args[0] == "clearsnapshot"]
 
 
@@ -59,6 +61,7 @@ def cleared(node: MagicMock) -> list[str]:
     ],
 )
 def test_clear_snapshots(tag_prefix, keyspace, table, expected):
+    """Snapshots matching tag prefix, keyspace and table are cleared; listsnapshots is logged again after a clear."""
     node = make_node(LISTSNAPSHOTS_OUTPUT)
     clear_snapshots([node], tag_prefix, keyspace, table)
     assert cleared(node) == expected
@@ -67,12 +70,14 @@ def test_clear_snapshots(tag_prefix, keyspace, table, expected):
 
 
 def test_clear_snapshots_without_snapshots():
+    """A node reporting no snapshots gets no clearsnapshot call."""
     node = make_node("There are no snapshots\n")
     clear_snapshots([node], "pre-drop-", "ks1")
     assert cleared(node) == []
 
 
 def test_clear_snapshots_on_all_nodes():
+    """Matching snapshots are cleared on every node of the list."""
     nodes = [make_node(LISTSNAPSHOTS_OUTPUT), make_node(LISTSNAPSHOTS_OUTPUT)]
     clear_snapshots(nodes, "pre-drop-", "ks1", "tbl_view")
     for node in nodes:
@@ -80,12 +85,14 @@ def test_clear_snapshots_on_all_nodes():
 
 
 def test_clear_snapshots_truncate_keeps_other_snapshots_of_table():
+    """A tag suffix clears only the truncate snapshot of the table, keeping its other snapshots."""
     node = make_node(LISTSNAPSHOTS_OUTPUT)
     clear_snapshots([node], keyspace="ks_truncate", table="standard1", tag_suffix="-standard1")
     assert cleared(node) == ["-t 1793005180517-standard1 ks_truncate"]
 
 
 def test_clear_snapshots_logs_node_failure(caplog):
+    """A failing node is logged and the other nodes still get their snapshots cleared."""
     failing = make_node(LISTSNAPSHOTS_OUTPUT)
     failing.run_nodetool.side_effect = RuntimeError("nodetool failed")
     node = make_node(LISTSNAPSHOTS_OUTPUT)
@@ -96,6 +103,7 @@ def test_clear_snapshots_logs_node_failure(caplog):
 
 
 def test_clear_snapshots_skips_node_with_cql_down(caplog):
+    """A node with CQL down gets no nodetool call and a skip log; the other node is still cleared."""
     starting = make_node(LISTSNAPSHOTS_OUTPUT)
     starting.db_up.return_value = False
     node = make_node(LISTSNAPSHOTS_OUTPUT)

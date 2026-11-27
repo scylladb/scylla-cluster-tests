@@ -299,6 +299,7 @@ def test_ignore_drop_table_during_repair_errors():
 
 @contextlib.contextmanager
 def open_filters(filters_context):
+    """Enter the filters context and yield the filters it published; unpublish them on exit."""
     published = []
     with (
         unittest.mock.patch.object(EventsFilter, "publish", autospec=True, side_effect=published.append),
@@ -311,6 +312,7 @@ def open_filters(filters_context):
 
 @pytest.fixture
 def aborted_snapshot_upload_filters():
+    """Provide the aborted snapshot upload filters, with the SkipPerIssues check forced to True."""
     with (
         unittest.mock.patch("sdcm.sct_events.group_common_events.TestConfig"),
         unittest.mock.patch("sdcm.sct_events.group_common_events.SkipPerIssues", return_value=True),
@@ -367,6 +369,7 @@ def test_ignore_aborted_snapshot_upload_storage_io_errors(aborted_snapshot_uploa
 
 
 def apply_filters(filters_context, event):
+    """Evaluate the event against every filter the context publishes; the context must publish at least one."""
     with open_filters(filters_context) as filters:
         assert filters
         for events_filter in filters:
@@ -384,6 +387,7 @@ def apply_filters(filters_context, event):
     ],
 )
 def test_ignore_raft_topology_cmd_stream_ranges_failing(error, expected):
+    """Stream ranges failures with stream_exception or gate_closed are downgraded to WARNING in both formats."""
     event = DatabaseLogEvent.stream_exception().add_info(
         node="node-13",
         line_number=1,
@@ -405,6 +409,7 @@ def test_ignore_raft_topology_cmd_stream_ranges_failing(error, expected):
     ],
 )
 def test_ignore_take_snapshot_failing(error, expected):
+    """A take_snapshot "snapshot already exists" error is downgraded to WARNING in both exception formats."""
     event = DatabaseLogEvent.DATABASE_ERROR().add_info(
         node="node-1",
         line_number=1,
@@ -438,6 +443,7 @@ def test_ignore_take_snapshot_failing(error, expected):
     ],
 )
 def test_ignore_raft_applier_gate_closed_errors(error, expected):
+    """A raft applier fiber stopped by a closed (or named) gate is downgraded to WARNING in both formats."""
     event = DatabaseLogEvent.DATABASE_ERROR().add_info(
         node="node-13",
         line_number=1,
