@@ -18,7 +18,7 @@ artifactsPipeline(
     // A released version rather than master:latest, for the same reason as the AMI job: minicloud
     // builds the guest disk from the published image, and dev images are not shared as widely as
     // released ones.
-    scylla_version: '2026.3.0-rc0',
+    scylla_version: '2026.4',
 
     provision_type: 'on_demand',
     timeout: [time: 60, unit: 'MINUTES'],

@@ -694,7 +694,7 @@ the preinstalled-image jobs:
 
 ```bash
 python staging_trigger.py -f scylla-staging/<user> trigger -b <branch> \
-    -s scylla_version=2026.3.0-rc0 oss/minicloud/minicloud-artifact-ami-test
+    -s scylla_version=2026.4 oss/minicloud/minicloud-artifact-ami-test
 ```
 
 The deb/rpm jobs are fine with `master:latest` - they install over the network from
