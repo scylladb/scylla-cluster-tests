@@ -73,3 +73,13 @@ def _meminfo_path_patch(available_kib):
         return Path(arg)
 
     return patch("sdcm.utils.minicloud.preflight.Path", side_effect=path_side_effect)
+
+
+@pytest.fixture(autouse=True)
+def no_host_node_exporter():
+    """Keep the host node_exporter container, and its docker calls, out of the start/stop tests."""
+    with (
+        patch("sdcm.utils.minicloud.manager.start_host_node_exporter"),
+        patch("sdcm.utils.minicloud.manager.stop_host_node_exporter"),
+    ):
+        yield

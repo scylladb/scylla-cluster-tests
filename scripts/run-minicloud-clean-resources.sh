@@ -93,7 +93,7 @@ if [[ -d "${STATE_DIR}/instances" ]]; then
         echo ""
         echo "NOTE: ${leftover} VM state dir(s) remain under ${STATE_DIR}/instances"
         echo "      clean-resources does not remove these. To clear them:"
-        echo "        docker rm -f minicloud && rm -rf ${STATE_DIR}/instances/*"
+        echo "        docker rm -f minicloud minicloud-node-exporter && rm -rf ${STATE_DIR}/instances/*"
         echo "      Keep ${STATE_DIR}/amis - re-downloading images is slow."
     fi
 fi

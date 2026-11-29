@@ -4,6 +4,7 @@ gce/azure gap detection and the container death watch.
 
 import os
 import stat
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +14,7 @@ from sdcm.utils.minicloud.azure import write_azure_env_file
 from sdcm.utils.minicloud.config import MinicloudConfig, MinicloudError
 from sdcm.utils.minicloud.endpoint import MINICLOUD_PORT
 from sdcm.utils.minicloud.manager import MinicloudManager, resolve_minicloud_sizing
+from sdcm.utils.minicloud.manager import start_host_node_exporter as real_start_host_node_exporter
 from sdcm.utils.minicloud.tls import build_ca_bundle, system_ca_bundle
 
 # the package conftest pins the lookup to None; this is the real one, taken before any test runs
@@ -869,3 +871,50 @@ def test_version_info_failed_cli_gives_empty_version(tmp_path):
     manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
     with patch("sdcm.utils.minicloud.manager.subprocess.run", side_effect=FileNotFoundError("minicloud")):
         assert manager.version_info() == ("", "", "")
+
+
+def test_host_node_exporter_reuses_a_served_port():
+    """An sct-runner serves port 9100 from its image: no container then."""
+    with (
+        patch("sdcm.utils.minicloud.manager.socket.create_connection"),
+        patch("sdcm.utils.minicloud.manager.subprocess.run") as mock_run,
+    ):
+        real_start_host_node_exporter()
+    mock_run.assert_not_called()
+
+
+def test_host_node_exporter_runs_a_container_on_a_free_port():
+    """A lab agent has no node_exporter: run one on the host network that reads the host root."""
+    with (
+        patch("sdcm.utils.minicloud.manager.socket.create_connection", side_effect=ConnectionRefusedError),
+        patch("sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0)) as mock_run,
+    ):
+        real_start_host_node_exporter()
+    cmd = mock_run.call_args.args[0]
+    assert cmd[:5] == ["docker", "run", "-d", "--name", "minicloud-node-exporter"]
+    assert {"--net=host", "--pid=host", "--path.rootfs=/host"} <= set(cmd)
+
+
+def test_host_node_exporter_start_timeout_is_not_fatal():
+    """A stalled image pull costs the host metrics, not the run."""
+    with (
+        patch("sdcm.utils.minicloud.manager.socket.create_connection", side_effect=ConnectionRefusedError),
+        patch(
+            "sdcm.utils.minicloud.manager.subprocess.run", side_effect=subprocess.TimeoutExpired("docker", 120)
+        ) as mock_run,
+    ):
+        real_start_host_node_exporter()
+    mock_run.assert_called_once()
+
+
+def test_failed_start_removes_the_host_node_exporter(tmp_path):
+    """No atexit and no __exit__ after a failed start: start() itself has to remove the exporter."""
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path)))
+    with (
+        patch.object(MinicloudManager, "_setup_host_networking"),
+        patch.object(MinicloudManager, "_start_container", side_effect=MinicloudError("docker run failed")),
+        patch("sdcm.utils.minicloud.manager.stop_host_node_exporter") as stop_exporter,
+        pytest.raises(MinicloudError),
+    ):
+        manager.start()
+    stop_exporter.assert_called_once()

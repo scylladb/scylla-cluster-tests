@@ -33,7 +33,7 @@ The flow is the same on both platforms. These are the differences:
 | Guests | same architecture as the host | arm64 |
 | Monitor node | yes on x86_64, no on arm64 | no |
 | minicloud log | `docker logs minicloud` | `~/.cache/minicloud/minicloud-native.log` |
-| Stop minicloud | `docker rm -f minicloud` | `kill "$(cat ~/.cache/minicloud/minicloud.pid)"` |
+| Stop minicloud | `docker rm -f minicloud minicloud-node-exporter` | `kill "$(cat ~/.cache/minicloud/minicloud.pid)"` |
 
 `scripts/run-minicloud-test.sh` selects the correct column for you.
 On an arm64 host, Linux or macOS, it layers `configurations/minicloud/arm64.yaml`. KVM and HVF accelerate only guests of the host architecture, so that overlay selects arm64 instance types. It also removes the monitor node, because the `scylladb-monitor` AMI is amd64 only.
@@ -166,7 +166,7 @@ If you upload the logs after you publish the run, replay the run again. Argus th
 The script starts minicloud with `keep_alive`, so minicloud stays up for the next run. When you are done, stop it. This stops every guest:
 
 ```bash
-docker rm -f minicloud                            # Linux
+docker rm -f minicloud minicloud-node-exporter    # Linux
 kill "$(cat ~/.cache/minicloud/minicloud.pid)"    # macOS
 ```
 

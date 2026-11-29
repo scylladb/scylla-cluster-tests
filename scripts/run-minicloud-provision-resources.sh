@@ -22,9 +22,9 @@ cleanup_on_failure() {
     local exit_code=$?
     if [[ $exit_code -ne 0 ]]; then
         echo "Provisioning failed (exit $exit_code) — stopping minicloud container..."
-        docker rm -f minicloud 2>/dev/null || true
+        docker rm -f minicloud minicloud-node-exporter 2>/dev/null || true
     else
-        echo "minicloud left running for the next stage; stop it with: docker rm -f minicloud"
+        echo "minicloud left running for the next stage; stop it with: docker rm -f minicloud minicloud-node-exporter"
     fi
 }
 trap cleanup_on_failure EXIT
@@ -44,7 +44,7 @@ export SCT_APPEND_SCYLLA_ARGS="${SCT_APPEND_SCYLLA_ARGS:---memory 256M}"
 export SCT_TEST_ID="${SCT_TEST_ID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
 echo "Using test_id: ${SCT_TEST_ID}"
 
-docker rm -f minicloud 2>/dev/null || true
+docker rm -f minicloud minicloud-node-exporter 2>/dev/null || true
 
 uv run sct.py start-minicloud \
     -b aws \
