@@ -51,7 +51,7 @@ without 5 there are no pop-ups).
 1. Run `watcher/run.sh MONITOR` by hand from a normal terminal. It starts a tmux session named
    `perf-watcher` on the default tmux server. Do not start it from inside a Claude Code session:
    the inherited `CLAUDE_CODE_*` variables make the new session hang without doing anything.
-2. Watch it: `tmux -S /tmp/tmux-$(id -u)/default attach -t perf-watcher` (detach with Ctrl-b d).
+2. Watch it: `tmux attach -t perf-watcher` (detach with Ctrl-b d).
    Answer nothing: a run that stops at a permission prompt shows a tool missing from `ALLOWED` in
    `inner.sh`.
 3. Check `~/perf-watcher/state.json` and `~/perf-watcher/logs/summary-*-MONITOR.md`.
