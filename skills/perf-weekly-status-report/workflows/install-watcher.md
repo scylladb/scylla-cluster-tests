@@ -12,9 +12,12 @@ as you, to your own DM. Files are in [../watcher/](../watcher/).
 | MONITOR | Sunday 17:07, Monday and Tuesday 09:07 and 17:07 | New triggers and status changes; Slack DM only for new capacity failures |
 | WEDNESDAY | Wednesday 08:07 | Master, release and microbenchmark reports, Perf Weekly Trends dashboard refresh; drafts only for reports whose runs are all complete; Slack summary |
 
-It never sends email, never re-triggers jobs and never deletes anything.
+It never sends email and never re-triggers jobs. The only thing it deletes is the old CSV asset of
+the Perf Weekly Trends dashboard, which each Wednesday refresh replaces.
 
 ## Phase 1: Check Access
+
+Run the commands in this workflow from the root of your SCT checkout.
 
 **Entry:** a Linux machine that stays on and logged in during the week (cron plus your desktop
 session; the watcher uses your logins).
@@ -27,7 +30,7 @@ session; the watcher uses your logins).
 4. For the microbenchmark report: you can edit the dashboard artifact. Its owner shares it with
    edit access, or you create your own with `perf-microbenchmark-trends` and use its URL.
 5. Desktop pop-ups: `notify-send` is installed (`libnotify-bin` on Debian/Ubuntu, `libnotify` on
-   Fedora), and `env -i HOME=$HOME PATH=/usr/bin:/bin watcher/notify.sh "Perf watcher test" "Hello"`
+   Fedora), and `env -i HOME=$HOME PATH=/usr/bin:/bin skills/perf-weekly-status-report/watcher/notify.sh "Perf watcher test" "Hello"`
    shows a pop-up, which proves it also works from cron. Without it the watcher still runs and
    logs each missed pop-up in `cron.log`.
 6. For the trends dashboard: you can edit the artifact named in
@@ -39,8 +42,9 @@ without 5 there are no pop-ups).
 
 ## Phase 2: Configure
 
-1. `mkdir -p ~/perf-watcher && cp watcher/config.example.env ~/perf-watcher/config.env`
-2. Fill in `OWNER_NAME`, `SLACK_USER_ID`, `SCT_DIR`, `SCT_PYTHON`, `SIGNATURE`, and the dashboard
+1. `mkdir -p ~/perf-watcher && cp skills/perf-weekly-status-report/watcher/config.example.env ~/perf-watcher/config.env`
+2. Fill in `OWNER_NAME`, `SLACK_USER_ID`, `EMAIL_TO` (the weekly report list; ask the perf team),
+   `SCT_DIR`, `SCT_PYTHON`, `SIGNATURE`, and the dashboard
    URLs (empty `DASHBOARD_URL` skips the microbenchmark report). Keep the file outside the repo:
    a share link opens the dashboard for anyone who has it.
 
@@ -48,7 +52,7 @@ without 5 there are no pop-ups).
 
 ## Phase 3: Test One Run
 
-1. Run `watcher/run.sh MONITOR` by hand from a normal terminal. It starts a tmux session named
+1. Run `skills/perf-weekly-status-report/watcher/run.sh MONITOR` by hand from a normal terminal. It starts a tmux session named
    `perf-watcher` on the default tmux server. Do not start it from inside a Claude Code session:
    the inherited `CLAUDE_CODE_*` variables make the new session hang without doing anything.
 2. Watch it: `tmux attach -t perf-watcher` (detach with Ctrl-b d).

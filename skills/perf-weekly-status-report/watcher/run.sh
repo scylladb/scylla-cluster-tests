@@ -15,6 +15,13 @@ case "$MODE" in SUNDAY|MONITOR|WEDNESDAY) ;; *) echo "unknown mode: $MODE" >&2; 
 . "$CONFIG"
 mkdir -p "$WATCHER_HOME/logs" "$WATCHER_HOME/work"
 
+# A config still holding the example values would DM nobody and address drafts to placeholders.
+if [ "$SLACK_USER_ID" = "U00000000" ] || [[ "$EMAIL_TO" == *name1@scylladb.com* ]]; then
+    echo "$(date -Is) FAILED to start $MODE: $CONFIG still has example SLACK_USER_ID or EMAIL_TO" >>"$WATCHER_HOME/logs/cron.log"
+    WATCHER_HOME="$WATCHER_HOME" "$HERE/notify.sh" "Perf watcher did not start" "Fill in SLACK_USER_ID and EMAIL_TO in $CONFIG." critical
+    exit 2
+fi
+
 # Plain `tmux` (no -S): it uses the default server and creates its socket directory if missing.
 if tmux has-session -t perf-watcher 2>/dev/null; then
     # The previous run is still inside its time limit; never run two at once.
@@ -22,7 +29,9 @@ if tmux has-session -t perf-watcher 2>/dev/null; then
     exit 0
 fi
 
-if tmux new-session -d -s perf-watcher -x 220 -y 60 "$HERE/inner.sh $MODE $CONFIG" 2>>"$WATCHER_HOME/logs/cron.log"; then
+# tmux runs this string through a shell, so quote each part (paths may contain spaces).
+CMD="$(printf '%q %q %q' "$HERE/inner.sh" "$MODE" "$CONFIG")"
+if tmux new-session -d -s perf-watcher -x 220 -y 60 "$CMD" 2>>"$WATCHER_HOME/logs/cron.log"; then
     echo "$(date -Is) started $MODE" >>"$WATCHER_HOME/logs/cron.log"
 else
     echo "$(date -Is) FAILED to start $MODE (tmux exit $?)" >>"$WATCHER_HOME/logs/cron.log"
