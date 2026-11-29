@@ -8,7 +8,7 @@ dependencies = [
     "awscli==1.45.28",
     "azure-identity==1.16.1",
     "azure-keyvault-keys==4.11.0",
-    "azure-mgmt-compute==38.0.0",
+    "azure-mgmt-compute==39.0.0",
     "azure-mgmt-keyvault==14.0.1",
     "azure-mgmt-msi==7.0.0",
     "azure-mgmt-network==33.1.0",
