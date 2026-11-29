@@ -3,7 +3,7 @@
 #   run.sh SUNDAY|MONITOR|WEDNESDAY [config.env]
 # Starts an interactive Claude Code session in a detached tmux session, because `claude -p`
 # started from cron loads no claude.ai connectors (Slack, Gmail) and no Artifact tool.
-# Watch a run live: tmux -S /tmp/tmux-$(id -u)/default attach -t perf-watcher
+# Watch a run live: tmux attach -t perf-watcher
 set -u
 MODE="${1:?usage: run.sh SUNDAY|MONITOR|WEDNESDAY [config.env]}"
 CONFIG="${2:-$HOME/perf-watcher/config.env}"
@@ -15,12 +15,17 @@ case "$MODE" in SUNDAY|MONITOR|WEDNESDAY) ;; *) echo "unknown mode: $MODE" >&2; 
 . "$CONFIG"
 mkdir -p "$WATCHER_HOME/logs" "$WATCHER_HOME/work"
 
-TMUX_CMD="tmux -S /tmp/tmux-$(id -u)/default"
-if $TMUX_CMD has-session -t perf-watcher 2>/dev/null; then
+# Plain `tmux` (no -S): it uses the default server and creates its socket directory if missing.
+if tmux has-session -t perf-watcher 2>/dev/null; then
     # The previous run is still inside its time limit; never run two at once.
     echo "$(date -Is) previous run still active, skipping $MODE" >>"$WATCHER_HOME/logs/cron.log"
     exit 0
 fi
 
-$TMUX_CMD new-session -d -s perf-watcher -x 220 -y 60 "$HERE/inner.sh $MODE $CONFIG"
-echo "$(date -Is) started $MODE" >>"$WATCHER_HOME/logs/cron.log"
+if tmux new-session -d -s perf-watcher -x 220 -y 60 "$HERE/inner.sh $MODE $CONFIG" 2>>"$WATCHER_HOME/logs/cron.log"; then
+    echo "$(date -Is) started $MODE" >>"$WATCHER_HOME/logs/cron.log"
+else
+    echo "$(date -Is) FAILED to start $MODE (tmux exit $?)" >>"$WATCHER_HOME/logs/cron.log"
+    WATCHER_HOME="$WATCHER_HOME" "$HERE/notify.sh" "Perf watcher did not start" "tmux could not start the $MODE run; see cron.log." critical
+    exit 1
+fi
