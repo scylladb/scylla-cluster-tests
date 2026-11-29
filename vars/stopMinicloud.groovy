@@ -48,6 +48,8 @@ fi
 
 if ! docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx minicloud ; then
     echo "no minicloud container to stop"
+    # a start that failed before the minicloud container ran can still leave the exporter (SCT-1719)
+    docker rm -f minicloud-node-exporter 2>/dev/null || true
     exit 0
 fi
 
@@ -103,6 +105,8 @@ fi
 
 # Kills the emulator and every guest inside it.
 docker rm -f minicloud
+# started next to minicloud on lab agents to serve the host metrics (SCT-1719)
+docker rm -f minicloud-node-exporter 2>/dev/null || true
 
 # Leave ~/.cache/minicloud/amis alone: it is the expensive, reusable part. See minicloudReclaim.
 exit 0

@@ -185,3 +185,18 @@ def test_cloud_prometheus_keeps_only_the_loader_targets(monkeypatch):
     BaseMonitorSet.reconfigure_scylla_monitoring(monitor_set)
 
     assert exporter_targets == [{"labels": {"dc": "eu-west-1"}, "targets": ["10.0.0.8:9101"]}]
+
+
+def test_minicloud_runner_target_names_the_host(monkeypatch):
+    """On minicloud the runner is the host the guests share: its target carries the host name (SCT-1719)."""
+    monkeypatch.setattr("sdcm.cluster.socket.gethostname", lambda: "minipc3")
+    monitor_set, exporter_targets = _monitor_set(
+        monkeypatch, params={"minicloud_endpoint_url": "http://localhost:5000"}
+    )
+
+    BaseMonitorSet.reconfigure_scylla_monitoring(monitor_set)
+
+    assert {
+        "labels": {"dc": "sct-runner", "minicloud_host": "minipc3"},
+        "targets": ["10.0.0.1:9100"],
+    } in exporter_targets
