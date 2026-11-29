@@ -21,6 +21,7 @@ import random
 import re
 import time
 from collections import OrderedDict
+from functools import cached_property
 from uuid import UUID
 
 from cassandra import ConsistencyLevel, InvalidRequest
@@ -33,9 +34,11 @@ from sdcm.utils.database_query_utils import fetch_all_rows
 from sdcm.utils.decorators import retrying
 from sdcm.utils.features import is_tablets_feature_enabled
 from sdcm.utils.issues import SkipPerIssues
+from sdcm.utils.minicloud.endpoint import is_minicloud_active
 from sdcm.utils.version_utils import ComparableScyllaVersion
 
 LOGGER = logging.getLogger(__name__)
+SCYLLADB_6295 = "https://scylladb.atlassian.net/browse/SCYLLADB-6295"
 
 # Applied on both sides of a TRUNCATE: as the server-side USING TIMEOUT and as the driver's
 # per-request timeout. They have to agree - the client timing out first is what made the
@@ -3459,8 +3462,40 @@ class FillDatabaseData(ClusterTester):
             create_query += "with cdc = {'enabled': true, 'ttl': 0}"
         for i in range(rows):
             session.execute(create_query % i)
+            if self.avoid_tablet_merge_hold:
+                self.db_cluster.wait_for_schema_agreement()
+                self.pin_tablet_count(session, f"truncate_table{i}")
             # Added sleep after each created table
             time.sleep(15)
+
+    @cached_property
+    def avoid_tablet_merge_hold(self) -> bool:
+        """Work around SCYLLADB-6295 on minicloud only, while the issue is open.
+
+        After a tablet merge, Scylla keeps the old topology version until the compactions of the
+        merged groups stop. A TRUNCATE waits for that version behind barrier_and_drain. On real
+        hardware the hold is about 13 s, and the test keeps showing it there. On minicloud's slow
+        disks it takes minutes and the TRUNCATE times out (SCYLLADB-3550).
+        """
+        return is_minicloud_active(self.params) and bool(SkipPerIssues(SCYLLADB_6295, params=self.params))
+
+    @staticmethod
+    def pin_tablet_count(session, table):
+        """Stop the load balancer from merging the table's tablets after a TRUNCATE empties it.
+
+        The pin only saves the truncate checks time, so a failure here logs a warning and does not
+        stop the test.
+        """
+        try:
+            schema_query = "SELECT id FROM system_schema.tables WHERE keyspace_name = %s AND table_name = %s"
+            table_id = session.execute(schema_query, (session.keyspace, table)).one().id
+            tablets_query = "SELECT count(*) FROM system.tablets WHERE table_id = %s"
+            tablet_count = session.execute(tablets_query, (table_id,)).one()[0]
+            if not tablet_count:  # vnodes keyspace
+                return
+            session.execute(f"ALTER TABLE {table} WITH tablets = {{'min_tablet_count': {tablet_count}}}")
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning("Failed to pin the tablet count of %s: %s", table, exc)
 
     @staticmethod
     def cql_insert_data_to_simple_tables(session, rows):
