@@ -45,7 +45,7 @@ For a nemesis, test what `disrupt()` does: the commands it runs, the nodes it pi
 
 Bash scripts that Python helpers generate, Groovy in `vars/*.groovy` and `*.jenkinsfile`, and `*.sh` files are checked by running them. Their text is not a test subject. Pick the first option that applies (#16165):
 
-1. **Run the code with its own runtime.** Use the language's test tool (bats for shell, JenkinsPipelineUnit for Groovy) or a runnable test script that executes the real code and checks the result, like `.github/workflows/test_cache_issues.sh` and `scripts/test-renovate-local.sh`. A bash script that Python generates gets at least a syntax check, as in `unit_tests/unit/provisioner/test_docker_user_data.py` (#16124):
+1. **Run the code with its own runtime.** Use the language's test tool (bats for shell, JenkinsPipelineUnit for Groovy) or a runnable test script that executes the real code and checks the result, like `scripts/test-renovate-local.sh`. A bash script that Python generates gets at least a syntax check, as in `unit_tests/unit/provisioner/test_docker_user_data.py` (#16124):
    ```python
    subprocess.run(["bash", "-n"], input=script, text=True, check=True)
    ```

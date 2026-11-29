@@ -13,10 +13,9 @@
 
 """The issue caches must keep reading from S3 whatever `keystore_backend` says.
 
-`issues/*.csv` are bulk data, not credentials: the largest is over 1 MB (the
-Secrets Manager limit is 64 KB) and they are rewritten every 6 hours by
-`.github/workflows/cache-issues.yaml` / `cache-jira-issues.yaml`, which upload
-to S3 only.  Reading them through Secrets Manager can only ever miss, and both
+`issues/*.csv` are bulk data, not credentials, rewritten every 2 hours by the
+`cache-referenced-issues.yaml` workflows of SCT and dtest, which upload to S3
+only.  Reading them through Secrets Manager can only ever miss, and both
 retrievers swallow a cache miss and fall back to the live API -- so the
 regression is silent, and shows up as GitHub rate limiting instead.
 """

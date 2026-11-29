@@ -436,7 +436,8 @@ with the PR workflow and reduced Jenkins dependency.
 | [`build-docker-image`](../.github/workflows/build-docker-image.yaml) | `New Hydra Version` label | Builds and pushes a new Hydra Docker image |
 | [`test-hydra-macos`](../.github/workflows/test-hydra-macos.yaml) | `test-macos` label | Tests Hydra on macOS runners |
 | [`stale`](../.github/workflows/stale.yml) | Daily cron | Marks issues stale after 2 years, PRs after 1 year |
-| [`cache-issues`](../.github/workflows/cache-issues.yaml) | Every 2 hours | Caches issue/PR data to S3 for cross-repo analysis |
+| [`scan-issue-refs`](../.github/workflows/scan-issue-refs.yaml) | Weekly | Publishes the issue refs SCT branches use to S3 |
+| [`cache-referenced-issues`](../.github/workflows/cache-referenced-issues.yaml) | Every 2 hours | Caches the state of every referenced GitHub issue to S3 and labels it `used-by-*` |
 
 ### 4.3 AI Agents in CI
 

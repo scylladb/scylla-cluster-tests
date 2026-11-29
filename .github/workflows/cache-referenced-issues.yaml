@@ -4,11 +4,8 @@ name: Cache referenced issues
 # Reads the union of all issues/refs/*.json (from scan-issue-refs.yaml here, and from dtest),
 # fetches the state of each GitHub ref, writes the reader-compatible CSVs, and marks each item
 # as in use: the `used-by-sct` / `used-by-dtest` label, or one marker comment where the token
-# may not label. Jira refs are refreshed by dtest.
-#
-# SHADOW MODE: CSVs go to `issues-v2/` and labels run as dry-run, while cache-issues.yaml keeps
-# producing `issues/`. Each run compares the two. The cutover (QAINFRA-149) points CACHE_PREFIX
-# at `issues/`, defaults LABELS to `on`, and removes cache-issues.yaml.
+# may not label. Jira refs are refreshed by dtest. A repo nobody references has no CSV;
+# readers fall back to the live GitHub API.
 #
 # Local testing: see the docstring of utils/issues_cache/__init__.py.
 permissions: {}
@@ -20,16 +17,16 @@ on:
       labels:
         description: 'In-use labels/comments: off, dry-run (log the plan only) or on'
         type: choice
-        options: [dry-run, on, off]
-        default: dry-run
+        options: ['on', dry-run, 'off'] # quoted: YAML 1.1 reads bare on/off as booleans
+        default: 'on'
       accept_shrink:
         description: 'Accept a ref union that shrank by more than 50% (expected drop)'
         type: boolean
         default: false
 
 env:
-  CACHE_PREFIX: issues-v2
-  LABELS: ${{ github.event.inputs.labels || 'dry-run' }}
+  CACHE_PREFIX: issues
+  LABELS: ${{ github.event.inputs.labels || 'on' }}
 
 jobs:
   refresh:
@@ -44,7 +41,7 @@ jobs:
     env:
       BUCKET: scylla-qa-keystore
       GRANT_FULL: full=id=${{ secrets.CLOUDIUS_SYSTEMS_CANONICAL_ID }}
-      # same read grant as cache-issues.yaml: readers on the DBaaS account load the CSVs too
+      # SCT cloud longevity runs under the sc-dbaas-data-qa account read the CSVs too
       GRANT_READ: read=id=${{ secrets.DBAAS_DATA_QA_CANONICAL_ID }}
     steps:
       - name: Checkout repository
@@ -68,7 +65,12 @@ jobs:
         run: |
           mkdir -p refs state
           aws s3 cp "s3://$BUCKET/issues/refs/" refs/ --recursive
-          aws s3 cp "s3://$BUCKET/$CACHE_PREFIX/cache-state-github.json" state/ || echo "no previous state (first run)"
+          # only a missing state is a first run: on any other error, running with empty state
+          # would skip the shrink guard before the `sync --delete` below
+          if ! err=$(aws s3 cp "s3://$BUCKET/$CACHE_PREFIX/cache-state-github.json" state/ 2>&1); then
+            grep -q '(404)' <<<"$err" || { echo "$err" >&2; exit 1; }
+            echo "no previous state (first run)"
+          fi
           # shellcheck disable=SC2086 # ACCEPT_SHRINK is empty or one flag
           python -m utils.issues_cache refresh-github \
             --refs-dir refs --out-dir out --state state/cache-state-github.json --labels "$LABELS" $ACCEPT_SHRINK
@@ -76,9 +78,3 @@ jobs:
           aws s3 sync out/ "s3://$BUCKET/$CACHE_PREFIX/" --delete \
             --exclude '*' --include '*.csv' --exclude 'jira_*' --grants "$GRANT_FULL" "$GRANT_READ"
           aws s3 cp state/cache-state-github.json "s3://$BUCKET/$CACHE_PREFIX/cache-state-github.json" --grants "$GRANT_FULL"
-
-      - name: Shadow check against the full cache
-        if: env.CACHE_PREFIX != 'issues'
-        run: |
-          aws s3 sync "s3://$BUCKET/issues/" old/ --exclude '*' --include 'scylladb_*.csv' --include 'pull-requests/scylladb_*.csv'
-          python -m utils.issues_cache compare --new-dir out --old-dir old --refs-dir refs

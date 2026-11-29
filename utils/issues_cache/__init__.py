@@ -9,8 +9,6 @@ code actually references, and mark each one as in use. Run it as
                     manifest, so neither repo needs to read the other's source.
     refresh-github  Read the union of all manifests, fetch every GitHub ref, write the
                     reader-compatible CSVs and mark each item as in use (`github.py`).
-    compare         Shadow check: compare the new CSVs with the old full cache, check that
-                    every ref has a row, and fail on refs built at runtime.
 
 How an item is marked as in use (by `refresh-github`, reconciled every run):
 
@@ -41,7 +39,7 @@ together. One file per consumer repo, in `s3://<bucket>/issues/refs/<repo>.json`
 
 `unresolved` (optional) lists the refs built at runtime, e.g. f"scylladb/scylladb#{n}",
 which the scan can't resolve to a ref. The scan workflow fails after publishing a manifest
-that lists one, and `compare` fails while any manifest does.
+that lists one.
 
 CSV contract (what `sdcm/utils/issues.py` and dtest's `tools/github_issues.py` read):
 
