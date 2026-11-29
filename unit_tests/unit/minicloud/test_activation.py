@@ -9,6 +9,7 @@ import requests
 from sdcm.utils.azure_utils import AzureService
 from sdcm.utils.metaclasses import Singleton
 from sdcm.utils.minicloud.activation import (
+    MINICLOUD_IO_PROPERTIES,
     check_minicloud_reachability,
     set_minicloud_endpoint_env,
     validate_minicloud_params,
@@ -135,25 +136,43 @@ def test_check_minicloud_reachability_other_requests_errors_are_runtime_errors()
             check_minicloud_reachability("http://localhost:5000")
 
 
-def test_validate_minicloud_params_accepts_overlay_values():
+@pytest.mark.parametrize("instance_provision", ["on_demand", "spot", "spot_fleet"])
+def test_validate_minicloud_params_accepts_overlay_values(instance_provision):
     validate_minicloud_params(
         params={
-            "instance_provision": "on_demand",
+            "instance_provision": instance_provision,
             "ip_ssh_connections": "private",
             "enterprise_disable_kms": True,
             "force_run_iotune": False,
+            "scylla_d_overrides_files": ["configurations/minicloud/scylla.d/io.conf", MINICLOUD_IO_PROPERTIES],
         }
     )
 
 
 def test_validate_minicloud_params_rejects_missing_overlay():
-    """Default aws params (spot, KMS on) mean the overlay was not layered — fail fast."""
+    """Default params (public-IP SSH, KMS on) mean the overlay was not layered — fail fast."""
     with pytest.raises(MinicloudError, match="configurations/minicloud.yaml"):
         validate_minicloud_params(
             params={
                 "instance_provision": "spot",
+                "ip_ssh_connections": "public",
+                "enterprise_disable_kms": False,
+            }
+        )
+
+
+@pytest.mark.parametrize("backend", ["aws", "gce", "azure"])
+def test_validate_minicloud_params_rejects_backend_defaults_without_overlay(backend):
+    """On aws, gce and azure the defaults pass every other check: only the IO properties show the overlay is missing."""
+    with pytest.raises(MinicloudError, match="scylla_d_overrides_files"):
+        validate_minicloud_params(
+            params={
+                "cluster_backend": backend,
+                "instance_provision": "spot",
                 "ip_ssh_connections": "private",
                 "enterprise_disable_kms": False,
+                "force_run_iotune": False,
+                "scylla_d_overrides_files": [],
             }
         )
 
@@ -164,6 +183,7 @@ def test_validate_minicloud_params_allows_kms_on_minicloud_backends_only():
         "ip_ssh_connections": "private",
         "enterprise_disable_kms": False,
         "force_run_iotune": False,
+        "scylla_d_overrides_files": [MINICLOUD_IO_PROPERTIES],
     }
     for backend in ("aws", "gce", "azure"):
         validate_minicloud_params(params={**params, "cluster_backend": backend})

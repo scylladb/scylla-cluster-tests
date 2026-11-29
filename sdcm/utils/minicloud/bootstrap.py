@@ -44,7 +44,7 @@ def ensure_minicloud_ready(backend: str = "aws", params=None) -> None:
             set_minicloud_endpoint_env(endpoint, backend, ca_bundle=ca_bundle_for(cfg, backend))
             # Adopting a running container skips manager.preflight_check() below, and with it
             # the overlay validation. A standalone provision-resources against an already-healthy
-            # emulator would then proceed with spot, public-IP SSH or KMS still enabled, and fail
+            # emulator would then proceed with public-IP SSH or KMS still enabled, and fail
             # on the unsupported operation instead of here. Only the parameter check is repeated -
             # the host-level checks (KVM, docker, credentials, memory) were satisfied by whoever
             # started the container.

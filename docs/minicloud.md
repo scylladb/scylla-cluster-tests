@@ -41,8 +41,8 @@ are separate hydra invocations that all need to reach the same live endpoint.
 
 `configurations/minicloud.yaml` is **mandatory** for every minicloud run - layer it after the
 test-case yaml. It is the single delivery mechanism for the params the emulator requires:
-KMS off by default (any backend may opt in, see below), `instance_provision: on_demand` (no spot
-market), `ip_ssh_connections: private` (guests live on the host's userspace switch),
+KMS off by default (any backend may opt in, see below), `instance_provision: on_demand` by
+default (spot may opt in, see below), `ip_ssh_connections: private` (guests live on the host's userspace switch),
 shipped IO properties instead of iotune, AZ/region fallbacks off, and kernel-panic checker off.
 Scylla runs in production mode: the shipped IO properties satisfy its IO check, and each shard
 needs at least 1 GiB: (`minicloud_lightweight_memory` - ~1.7 GiB) / `minicloud_lightweight_vcpus`.
@@ -224,7 +224,10 @@ Jobs that pass `unified_package` or a vector-store count as a job parameter use 
 - **KMS by default** - the overlay keeps KMS off on every backend. minicloud emulates AWS KMS,
   GCP Cloud KMS and Azure Key Vault, so a run may opt in with `SCT_ENTERPRISE_DISABLE_KMS=false`.
   No pipeline knows about KMS.
-- **Spot** - `instance_provision` must stay `on_demand`.
+- **Spot interruptions** - the overlay keeps `instance_provision: on_demand`. A run may opt in
+  with `SCT_INSTANCE_PROVISION=spot`: minicloud serves `RequestSpotInstances` and the calls around
+  it, but a spot instance is an ordinary VM that is never reclaimed. Spot fleets with more than
+  one instance (`RequestSpotFleet`) are not implemented.
 - **Local SSDs / NVMe passthrough** - guests get qcow2-backed disks.
 - Anything not in the emulated API surface fails closed with an explicit error rather than
   being silently ignored - by design, on both sides.
