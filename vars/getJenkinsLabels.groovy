@@ -8,6 +8,9 @@ def call(String backend, String region=null, String datacenter=null, String loca
     if (overrides == null){
         overrides = [:]
     }
+    // Resolve the backend's cloud builder even when the build is pinned with `jenkins_label`.
+    // Removed before the merge below so it never leaks into the global `params`.
+    def ignorePin = overrides.remove('ignore_jenkins_label')
     // NOTE: `params` here has no `def`, so in a shared-library script this writes the build's
     // *global* binding and the merge below leaks out of this function. That makes an override
     // like `minicloud` *appear* to work as `params.minicloud` in a later `when {}` guard - do
@@ -105,7 +108,7 @@ def call(String backend, String region=null, String datacenter=null, String loca
     // parameter in a pipeline is the entire integration - this function already reads the global
     // `params` binding. Empty on build #1, where params is not yet populated, so the normal
     // mapping applies there and nothing changes for the ~1100 jobs that never set it.
-    def pinnedLabel = params.jenkins_label?.trim()
+    def pinnedLabel = ignorePin ? null : params.jenkins_label?.trim()
     if (pinnedLabel) {
         // A single agent label, never a label *expression*: Jenkins would happily evaluate
         // `a||b` here, so a free-form value lets whoever can trigger the job aim it at agents
