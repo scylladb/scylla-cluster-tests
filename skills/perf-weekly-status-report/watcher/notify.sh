@@ -10,5 +10,9 @@ if ! command -v notify-send >/dev/null; then
     echo "$(date -Is) notify-send not installed, no pop-up: $1" >>"$LOG"
     exit 0
 fi
-notify-send --app-name="Perf watcher" --urgency="${3:-normal}" --expire-time=0 "$1" "$2" \
-    && echo "$(date -Is) notified: $1" >>"$LOG"
+if ERR="$(notify-send --app-name="Perf watcher" --urgency="${3:-normal}" --expire-time=0 "$1" "$2" 2>&1)"; then
+    echo "$(date -Is) notified: $1" >>"$LOG"
+else
+    echo "$(date -Is) pop-up failed ($ERR): $1" >>"$LOG"
+    exit 1
+fi

@@ -30,8 +30,11 @@ DENIED+=",Bash(rtk git push:*),Bash(rtk git commit:*),Bash(rtk gh:*)"
 DENIED+=",mcp__claude_ai_Gmail__send_message,mcp__claude_ai_Gmail__delete_draft,mcp__claude_ai_Gmail__update_draft"
 DENIED+=",mcp__claude_ai_Atlassian_MCP__addOrEditJiraIssueComment,mcp__claude_ai_Atlassian_MCP__editJiraIssue"
 DENIED+=",mcp__claude_ai_Atlassian_MCP__transitionJiraIssue"
+# The checkout is read-only for the file tools; state, logs, scratch and reports live outside it.
+# An Edit(path) rule covers every file-editing tool, Write included ("//" = absolute path).
+DENIED+=",Edit(/$SCT_DIR/**)"
 
-PROMPT="$(
+PROMPT_BODY="$(
     OWNER_NAME="$OWNER_NAME" SLACK_USER_ID="$SLACK_USER_ID" REPORTS_DIR="$REPORTS_DIR" \
     WATCHER_HOME="$WATCHER_HOME" SCT_PYTHON="$SCT_PYTHON" DASHBOARD_URL="${DASHBOARD_URL:-}" \
     DASHBOARD_SHARE_URL="${DASHBOARD_SHARE_URL:-}" EMAIL_TO="$EMAIL_TO" SIGNATURE="$SIGNATURE" \
@@ -41,7 +44,14 @@ import os, re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
 print(re.sub(r"\{\{(\w+)\}\}", lambda m: os.environ.get(m.group(1)) or "(not set)", text))
 ' "$HERE/prompt.md"
-)
+)" || PROMPT_BODY=""
+if [ -z "$PROMPT_BODY" ]; then
+    # Never start Claude without the watcher rules.
+    echo "$(date -Is) $MODE: could not build the prompt from $HERE/prompt.md" >>"$WATCHER_HOME/logs/cron.log"
+    "$HERE/notify.sh" "Perf watcher did not start" "Could not read prompt.md; see cron.log." critical
+    exit 1
+fi
+PROMPT="$PROMPT_BODY
 
 MODE: $MODE
 NOW: $(date -Is)

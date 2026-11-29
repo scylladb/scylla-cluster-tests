@@ -69,14 +69,15 @@ Use the interactive question tool. If the user already said "release" or "master
 Apply the version regex filter based on the chosen build type:
 
 - **Master mode:** `^\d{4}\.\d+\.\d+.+dev$` -- matches `2026.3.0~dev`, `2025.2.0~dev`
-- **Release mode:** `^\d{4}\.\d+\.\d+$` -- matches `2026.2.3`, `2026.1.10`
+- **Release mode:** `^\d{4}\.\d+\.\d+(~rc\d+)?$` -- matches `2026.2.3`, `2026.1.10` and release
+  candidates such as `2026.4.0~rc3`
 
 Example filter logic:
 ```python
 import re
 
 MASTER_RE = re.compile(r"^\d{4}\.\d+\.\d+.+dev$")
-RELEASE_RE = re.compile(r"^\d{4}\.\d+\.\d+$")
+RELEASE_RE = re.compile(r"^\d{4}\.\d+\.\d+(~rc\d+)?$")
 
 version_re = MASTER_RE if build_type == "master" else RELEASE_RE
 filtered_runs = [run for run in all_runs if version_re.match(run.get("scylla_version") or "")]

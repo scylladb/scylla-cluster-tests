@@ -45,8 +45,10 @@ Settings:
 
 ## How to check runs
 
-- `argus run list --test-id <id> --url https://argus.scylladb.com` per test, `argus run details`
-  for version, `started_by`, `build_id`, `build_number`; `argus run results` for tables.
+- `argus run list --test-id <id> --limit 50 --url https://argus.scylladb.com` per test (the
+  default limit is 10, which can cut a busy week), and `argus run get --run-id <id> --full` for
+  the version, `started_by` and `build_job_url` (the Jenkins build number is its last path part);
+  `argus run results` for tables.
 - A run is a capacity failure when `argus run events --run-id <id>` contains
   `CapacityReservationError` (usually with no result tables). Record it with `caperr: true`.
 - For runs with no tables, recover the workload from the Jenkins build's `sub_tests` parameter as
@@ -91,7 +93,8 @@ Then one line on what is still running. List only capacity failures that are not
 ### MONITOR (twice a day, Sunday evening to Tuesday)
 
 1. Look for runs started since `last_check` (new triggers) and for status changes of runs that
-   were `running`.
+   were `running`. Also re-read the events of in-week `failed` and `test_error` runs that have no
+   result tables and `caperr: false`: a capacity event can show up after the status changed.
 2. Same Slack rule as SUNDAY: message only for new, unresolved capacity failures.
 
 ### WEDNESDAY (morning)
@@ -102,8 +105,8 @@ Reporting period: `week_start` to now. Refresh the state first, as in MONITOR.
    in master mode. Save to `{{REPORTS_DIR}}/perf-weekly-status-report-master-YYYY-MM-DD.html`.
 2. **Release report** (if there are release runs in the period): release mode, saved to
    `{{REPORTS_DIR}}/perf-weekly-status-report-release-YYYY-MM-DD.html`.
-   Release candidates (`X.Y.Z~rcN`) are release runs: they go in the release report, grouped by
-   their full version like any release.
+   Release candidates (`X.Y.Z~rcN`) are release runs: the skill's release filter accepts them, and
+   they are grouped by their full version like any release.
    For both reports, where the skill asks the user: pick the build type from the step, highlight
    no issues in the warning banner (so it is omitted), and classify issues from Jira dates.
 3. **Microbenchmark dashboard** (only if the skill and `{{DASHBOARD_URL}}` are available): follow
@@ -120,8 +123,10 @@ Reporting period: `week_start` to now. Refresh the state first, as in MONITOR.
 5. **Completeness** per report: complete means no in-period run (latest per test, version and
    workload) is `running` and none is an unresolved capacity failure.
 6. **Drafts**, only for complete reports, To: `{{EMAIL_TO}}`:
-   - `Weekly performance status for master, MM/DD/YYYY`: the master report HTML as `htmlBody`.
-   - `Weekly performance status for releases, MM/DD/YYYY`: the release report HTML as `htmlBody`.
+   - `Weekly performance status for master, MM/DD/YYYY`: the master report HTML as `htmlBody`,
+     and a plain-text `body` with the same Summary, Issues and Overview, as the report workflow
+     requires (some clients show only the text).
+   - `Weekly performance status for releases, MM/DD/YYYY`: the same, for the release report.
    - `Microbenchmark trends, MM/DD/YYYY`: the generated body with the sparkline PNGs as inline
      base64 attachments in `attachments.json` order (`cid:att0..`).
    If a body is too large for one call, shrink only repeated font styles; keep per-cell borders,
@@ -134,7 +139,9 @@ Reporting period: `week_start` to now. Refresh the state first, as in MONITOR.
 
 ## Finish
 
-- Update `last_check` and save the state.
+- Set `last_check` to the time you noted right before this run's first `argus run list`, not the
+  time you save: a run that started during this pass is then picked up by the next one (seeing it
+  twice is harmless, `runs` is keyed by run id). Save the state.
 - Write a short summary of what you checked and did to
   `{{WATCHER_HOME}}/logs/summary-YYYY-MM-DD-HHMM-<mode>.md`.
 - If something blocks the run (Argus login prompt, Jenkins auth failure, artifact write refused;

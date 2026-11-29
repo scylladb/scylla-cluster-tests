@@ -23,7 +23,7 @@ Generate Gmail-compatible HTML reports summarizing ScyllaDB Enterprise performan
 
 Use the interactive question tool to present two options:
 1. **Master (~dev)** -- Filter to dev versions matching `^\d{4}\.\d+\.\d+.+dev$`. These are builds from the master/development branch.
-2. **Release** -- Filter to release versions matching `^\d{4}\.\d+\.\d+$` (no `dev` suffix). These are builds from stable release branches.
+2. **Release** -- Filter to release versions matching `^\d{4}\.\d+\.\d+(~rc\d+)?$` (no `dev` suffix). These are builds from stable release branches.
 
 The chosen build type determines:
 - The version filter regex applied in Phase 2
@@ -40,7 +40,7 @@ If the user has already specified the build type in their prompt (e.g., "generat
 
 Release builds (`2026.1.5`) run on stable branches and represent prior releases. The master report only includes master/dev versions (e.g., `2026.3.0~dev`) because these represent the latest development state being validated.
 
-**Release mode:** Filter to release versions matching `^\d{4}\.\d+\.\d+$` -- exclude dev builds.
+**Release mode:** Filter to release versions matching `^\d{4}\.\d+\.\d+(~rc\d+)?$` -- exclude dev builds.
 
 Dev builds run on the master branch and represent unreleased code. The release report only includes release versions (e.g., `2026.2.3`, `2026.1.10`) because these represent validated stable releases. Note that release reports often span multiple versions (e.g., `2026.2.3` and `2026.1.10` in the same week).
 
