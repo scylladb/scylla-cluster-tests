@@ -101,17 +101,6 @@ def write_csvs(out_dir: Path, states: dict[str, dict]) -> list[Path]:
     return written
 
 
-def read_cache_rows(cache_dir: Path, key: str) -> dict[str, tuple[str, set[str]]]:
-    """Rows of one repo from a cache dir (new or old producer), as {number: (state, labels)}."""
-    rows = {}
-    for src in (cache_dir / f"{key}.csv", cache_dir / "pull-requests" / f"{key}.csv"):
-        if src.exists():
-            for row in csv.reader(src.read_text(encoding="utf-8").splitlines()):
-                if len(row) >= 3:
-                    rows[row[0]] = (row[1].lower(), set(filter(None, row[2].split("|"))))
-    return rows
-
-
 def check_guards(union_size: int, previous_size: int, failed: int, accept_shrink: bool = False) -> None:
     if not accept_shrink and previous_size and union_size < previous_size * (1 - SHRINK_LIMIT):
         raise SystemExit(

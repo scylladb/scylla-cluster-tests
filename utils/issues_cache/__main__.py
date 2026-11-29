@@ -11,7 +11,6 @@ from utils.issues_cache.github import (
     check_guards,
     fetch_states,
     gh_api,
-    read_cache_rows,
     split_ref,
     with_last_good,
     write_csvs,
@@ -46,7 +45,7 @@ def cmd_scan(args) -> None:
     LOGGER.info("%d refs on %d branches -> %s", len(manifest["refs"]), len(branches), args.out)
     if manifest["unresolved"]:
         _summary(
-            "### Issue refs built at runtime (not cached, `compare` fails until they are literals)\n\n"
+            "### Issue refs built at runtime (not cached, the scan fails until they are literals)\n\n"
             + "".join(f"- {site}\n" for site in manifest["unresolved"])
         )
 
@@ -122,41 +121,6 @@ def cmd_refresh_github(args) -> None:
         state_file.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
 
 
-def cmd_compare(args) -> None:
-    """Shadow check, the gate of the cutover; exits non-zero on any of:
-
-    - a row of the new cache that differs from the old full cache;
-    - a ref of the manifests with no row in the new cache;
-    - a ref the scans could not resolve (built at runtime, see `refs.extract_python`):
-      the only way test code can use a ref that the manifests miss.
-    """
-    new_dir, old_dir = Path(args.new_dir), Path(args.old_dir)
-    manifests = load_manifests(Path(args.refs_dir))
-    matched, problems, report = 0, [], []
-    for f in sorted(new_dir.glob("*.csv")):
-        old = read_cache_rows(old_dir, f.stem)
-        for number, row in read_cache_rows(new_dir, f.stem).items():
-            if number not in old:
-                report.append(f"{f.stem}#{number}: not in the old cache (new coverage)")
-            elif old[number] != row:
-                problems.append(f"{f.stem}#{number}: old {old[number]} != new {row}")
-            else:
-                matched += 1
-    for ref in sorted(github_union(manifests)):
-        owner, repo, number = split_ref(ref)
-        if str(number) not in read_cache_rows(new_dir, f"{owner}_{repo}"):
-            problems.append(f"{ref}: referenced, but not in the new cache")
-    problems += [
-        f"{m['repo']}: issue ref built at runtime: {site}" for m in manifests for site in m.get("unresolved", [])
-    ]
-    report = [f"{matched} rows match the old cache, {len(problems)} problems", *problems, *report]
-    for line in report:
-        LOGGER.info("compare: %s", line)
-    _summary("### Shadow compare\n\n" + "".join(f"- {line}\n" for line in report))
-    if problems:
-        raise SystemExit(1)
-
-
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="python -m utils.issues_cache", description="Referenced-only issue cache")
@@ -182,12 +146,6 @@ def main(argv: list[str] | None = None) -> None:
         "--accept-shrink", action="store_true", help="skip the shrink guard once, for an expected drop"
     )
     refresh.set_defaults(func=cmd_refresh_github)
-
-    compare = sub.add_parser("compare", help="shadow check of a new cache dir against the old full cache")
-    compare.add_argument("--new-dir", required=True)
-    compare.add_argument("--old-dir", required=True)
-    compare.add_argument("--refs-dir", required=True, help="the manifests the new cache was built from")
-    compare.set_defaults(func=cmd_compare)
 
     args = parser.parse_args(argv)
     args.func(args)

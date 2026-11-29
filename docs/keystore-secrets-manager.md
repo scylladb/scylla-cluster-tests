@@ -85,15 +85,13 @@ that `sdcm/utils/issues.py` reads. These are **not** credentials and are
 deliberately **not** mirrored:
 
 - they exceed the 64 KB Secrets Manager secret limit (largest is >1 MB);
-- they are rewritten every 6 hours by `.github/workflows/cache-issues.yaml` and
-  `cache-jira-issues.yaml`, which upload to S3 only.
+- they are rewritten every 2 hours by `.github/workflows/cache-referenced-issues.yaml`
+  here (GitHub) and in scylla-dtest (Jira), which upload to S3 only.
 
-`.github/workflows/cache-referenced-issues.yaml` is replacing the full GitHub crawl
-with a cache of only the issues test code references (QAINFRA-104). It keeps the
-same file names and CSV format. While it runs in shadow mode it writes
-`issues-v2/`. Each consumer repo publishes the refs it uses to
-`issues/refs/<repo>.json` (SCT's from `scan-issue-refs.yaml`), and the GitHub
-refresh reads the union of those files. The code is in `utils/issues_cache/`.
+The caches hold only the issues test code references (QAINFRA-104). Each consumer
+repo publishes the refs it uses to `issues/refs/<repo>.json` (SCT's from
+`scan-issue-refs.yaml`), and each refresh reads the union of those files. The
+code is in `utils/issues_cache/`.
 
 `CachedJiraIssues` and `CachedGitHubIssues` therefore construct
 `KeyStore(backend="s3")` explicitly and ignore `keystore_backend`. Without that

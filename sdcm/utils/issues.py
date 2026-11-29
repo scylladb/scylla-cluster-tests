@@ -108,7 +108,8 @@ class CachedJiraIssues:
     """
     This class provides a cache for issue data retrieved from an S3 bucket
 
-    The cache is automatically populated by the `.github/workflows/cache-jira-issues.yaml` workflow every 6 hours.
+    The cache holds only the issues test code references, refreshed every 2 hours by
+    scylla-dtest's `.github/workflows/cache-referenced-issues.yaml`.
 
     The KeyStore is pinned to `s3` regardless of `keystore_backend`: these CSVs are
     bulk data rather than credentials, they exceed the 64 KB Secrets Manager secret
@@ -180,8 +181,8 @@ class JiraIssueRetriever:
 class CachedGitHubIssues:
     """
     This class would cache the issues from the s3 bucket, and return the issue details
-    the cache is populated by `.github/workflows/cache-issues.yaml` workflow
-    every 6 hours.
+    the cache holds only the issues test code references, refreshed every 2 hours by
+    `.github/workflows/cache-referenced-issues.yaml`.
 
     it's main goal is to make sure we don't reach the rate limit of the github api
 
