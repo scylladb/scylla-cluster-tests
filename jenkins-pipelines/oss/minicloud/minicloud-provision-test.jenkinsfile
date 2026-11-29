@@ -17,7 +17,7 @@ longevityPipeline(
     // A released version, not master:latest - minicloud reads the AMI's snapshot over the EBS
     // direct API, and dev-AMI snapshots are not shared with the QA account. See
     // longevity-minicloud-10gb-1h.jenkinsfile for the full reasoning.
-    scylla_version: '2026.3.0-rc0',
+    scylla_version: '2026.3',
 
     provision_type: 'on_demand',
     post_behavior_db_nodes: 'destroy',

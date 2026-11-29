@@ -21,7 +21,7 @@ artifactsPipeline(
     // shared with the QA account - ListSnapshotBlocks returns SnapshotNotFound and the VM never
     // boots. Released AMIs are public and their snapshots readable. Revert to master:latest once
     // dev-AMI snapshots are shared.
-    scylla_version: '2026.3.0-rc0',
+    scylla_version: '2026.3',
 
     provision_type: 'on_demand',
     timeout: [time: 60, unit: 'MINUTES'],
