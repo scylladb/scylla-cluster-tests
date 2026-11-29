@@ -65,7 +65,7 @@ class MinicloudConfigMixin(BaseModel):
     )
     minicloud_endpoint_url: String = SctField(
         description="EC2 API endpoint URL for minicloud. When set, SCT adapts for minicloud "
-        "limitations (no spot, no EIP, graceful TerminateInstances). Example: http://localhost:5000",
+        "limitations (no EIP, graceful TerminateInstances). Example: http://localhost:5000",
         appendable=False,
     )
     minicloud_gcs_bucket: String = SctField(

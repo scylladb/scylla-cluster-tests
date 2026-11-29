@@ -14,6 +14,8 @@ from sdcm.utils.minicloud.endpoint import (
 )
 from sdcm.utils.session import create_retry_session
 
+MINICLOUD_IO_PROPERTIES = "configurations/minicloud/scylla.d/io_properties.yaml"
+
 
 def check_minicloud_reachability(endpoint: str | None = None, timeout: int = 5) -> bool:
     """Check if minicloud is reachable at the given endpoint.
@@ -85,16 +87,19 @@ def validate_minicloud_params(params) -> None:
     """Fail fast when a minicloud run is missing the configurations/minicloud.yaml overlay.
 
     The overlay is the single delivery mechanism for the params a minicloud run requires
-    (spot instances, public-IP SSH, iotune and, outside the aws, gce and azure backends, KMS are all
+    (public-IP SSH, iotune and, outside the aws, gce and azure backends, KMS are all
     unsupported by the emulator). Env exports cannot substitute for it — SCTConfiguration is
     built before the manager starts — so a config list without the overlay would otherwise fail
-    far from the cause: spot-provisioning errors, SSH to unreachable public IPs, or KMS calls
-    against an endpoint that serves no KMS API. On the aws, gce and azure backends minicloud serves KMS,
-    so a run may turn it on.
+    far from the cause: SSH to unreachable public IPs, or KMS calls against an endpoint that
+    serves no KMS API, or Scylla refusing to start without IO properties. On the aws, gce and
+    azure backends minicloud serves KMS, so a run may turn it on. instance_provision is not
+    checked: minicloud fulfils spot requests with ordinary VMs that are never reclaimed, so any
+    value works. ip_ssh_connections defaults to private and KMS is allowed on aws, gce and azure,
+    so on those backends the IO properties file is what shows that the overlay is missing.
     """
     problems = []
-    if params.get("instance_provision") != "on_demand":
-        problems.append(f"instance_provision={params.get('instance_provision')!r} (need 'on_demand'; no spot market)")
+    if MINICLOUD_IO_PROPERTIES not in (params.get("scylla_d_overrides_files") or []):
+        problems.append(f"scylla_d_overrides_files lacks {MINICLOUD_IO_PROPERTIES} (no iotune, so Scylla won't start)")
     if params.get("ip_ssh_connections") != "private":
         problems.append(f"ip_ssh_connections={params.get('ip_ssh_connections')!r} (need 'private')")
     if not params.get("enterprise_disable_kms") and params.get("cluster_backend") not in ("aws", "gce", "azure"):

@@ -15,7 +15,8 @@
 enterprise_disable_kms: true
 enable_kms_key_rotation: false
 
-# There is no spot market to be interrupted by: every "instance" is a local QEMU guest.
+# on_demand by default. minicloud also serves the spot APIs (spot instances are ordinary VMs that
+# are never reclaimed), so a run may opt in with SCT_INSTANCE_PROVISION=spot.
 instance_provision: 'on_demand'
 
 # Guests live on minicloud's userspace switch and are reachable only from the host running
