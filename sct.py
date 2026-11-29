@@ -44,6 +44,7 @@ lazy import yaml
 lazy from rich.table import Table
 lazy from ssh2.exceptions import AuthenticationError as SSH2AuthenticationError
 
+lazy import sct_pipeline
 lazy import sct_scan_issues
 lazy import sct_sizing
 lazy import sct_ssh
@@ -294,6 +295,7 @@ def cli(ctx):
         "lint-pipelines",
         "trigger-matrix",
         "trigger-matrix-audit",
+        "pipeline",
     ):
         try_auth_with_okta()
 
@@ -2637,6 +2639,9 @@ def run_pytest(target, backend, config, logdir):
 
     if logdir:
         os.environ["_SCT_LOGDIR"] = logdir
+    params = SCTConfiguration()
+    if addopts := params.get("pytest_addopts"):  # from the env (SCT_PYTEST_ADDOPTS) or a yaml
+        os.environ["PYTEST_ADDOPTS"] = addopts
     _logdir = Path(get_test_config().logdir())
     logfile = _logdir / "output.log"
     junit_file = _logdir / "junit.xml"
@@ -2647,7 +2652,7 @@ def run_pytest(target, backend, config, logdir):
         sys.exit(1)
     return_code = pytest.main(["-s", "-v", f"--junit-xml={junit_file}", target])
     test_config = get_test_config()
-    test_config.init_argus_client(params=SCTConfiguration())
+    test_config.init_argus_client(params=params)
     test_config.argus_client().sct_submit_junit_report(file_name=junit_file.name, raw_content=junit_file.read_text())
     sys.exit(return_code)
 
@@ -4139,6 +4144,7 @@ cli.add_command(sct_ssh.gcp_allow_public)
 cli.add_command(sct_ssh.update_scylla_packages)
 cli.add_command(sct_scan_issues.scan_issue_skips)
 cli.add_command(sct_sizing.sizing_group)
+cli.add_command(sct_pipeline.pipeline)
 
 
 if __name__ == "__main__":
