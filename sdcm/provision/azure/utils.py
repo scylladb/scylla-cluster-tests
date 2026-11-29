@@ -20,7 +20,7 @@ from azure.core.exceptions import ResourceNotFoundError as AzureResourceNotFound
 from azure.mgmt.compute.models import CommunityGalleryImageVersion, GalleryImageVersion
 
 from sdcm.provision.network_configuration import azure_network_interfaces
-from sdcm.utils.azure_utils import AzureService
+from sdcm.utils.azure_utils import API_VERSIONS, AzureService
 from sdcm.utils.scylla_sha import scylla_version_matches_sha, sha_selector
 from sdcm.utils.version_utils import (
     SCYLLA_VERSION_GROUPED_RE,
@@ -239,6 +239,7 @@ def get_released_scylla_images(
         location=region_name,
         gallery_image_name=gallery_image_name,
         public_gallery_name="scylladb-7e8d8a04-23db-487d-87ec-0e175c0615bb",
+        api_version=API_VERSIONS["Microsoft.Compute/locations/communityGalleries"],
     )
     community_gallery_images: list[CommunityGalleryImageVersion] = list(community_gallery_images)
     community_gallery_images.sort(key=lambda x: x.properties.published_date, reverse=True)

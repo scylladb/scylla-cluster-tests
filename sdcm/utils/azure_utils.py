@@ -59,6 +59,8 @@ API_VERSIONS = {
     "Microsoft.Compute/galleries": "2021-07-01",
     "Microsoft.Compute/galleries/images": "2021-07-01",
     "Microsoft.Compute/galleries/images/versions": "2021-07-01",
+    # azure-mgmt-compute 39 defaults to 2026-03-03, which Azure does not serve for this type
+    "Microsoft.Compute/locations/communityGalleries": "2025-03-03",
     "Microsoft.Compute/virtualMachines": "2021-07-01",
     "Microsoft.Network/networkInterfaces": "2021-02-01",
     "Microsoft.Network/networkSecurityGroups": "2021-02-01",
