@@ -41,6 +41,21 @@ def call(Map pipelineParams) {
     def builder = getJenkinsLabels(params.backend, params.region, params.gce_datacenter,
                                    params.azure_region_name, params.oci_region_name,
                                    (minicloudEnabled && localAgent) ? [minicloud: true] : null)
+    // The stages before the split only look up versions and timeouts (and maybe run BYO), so they
+    // need no KVM. On a lab agent they would hold a minipc that a split is waiting for, so they
+    // run on the backend's cloud builder instead. Only the label is used: the splits keep
+    // builder.region. A region with no cloud builder of its own (minicloud accepts any region)
+    // falls back to builder.label, as before.
+    def prepLabel = builder.label
+    if (minicloudEnabled && localAgent) {
+        try {
+            prepLabel = getJenkinsLabels(params.backend, params.region, params.gce_datacenter,
+                                         params.azure_region_name, params.oci_region_name,
+                                         [ignore_jenkins_label: true]).label
+        } catch (Exception e) {
+            println("No cloud builder for the pre-split stages (${e.message}), using ${builder.label}")
+        }
+    }
 
     // since this is a boolean param, we need to handle its default value upfront, we can't do it in the parameters section
     // we'll keep it as boolean to simplify its usage later on
@@ -238,7 +253,7 @@ def call(Map pipelineParams) {
             stage('Get supported Scylla versions and test duration') {
                 agent {
                     label {
-                        label builder.label
+                        label prepLabel
                     }
                 }
                 steps {
@@ -247,9 +262,9 @@ def call(Map pipelineParams) {
                             script {
                                 wrap([$class: 'BuildUser']) {
                                     loadEnvFromString(params.extra_environment_variables)
-                                    // tag only when not running on a local minicloud agent:
-                                    // local agents have no IMDS, so tagBuilder() would fail there.
-                                    if (!(minicloudEnabled && localAgent)) {
+                                    // skip only when the prep stage fell back to the local minicloud
+                                    // agent: it has no IMDS, so tagBuilder() would fail there.
+                                    if (!(minicloudEnabled && localAgent) || prepLabel != builder.label) {
                                         tagBuilder()
                                     }
                                     dir('scylla-cluster-tests') {
@@ -291,7 +306,7 @@ def call(Map pipelineParams) {
                 }
                 agent {
                     label {
-                        label builder.label
+                        label prepLabel
                     }
                 }
                 steps {
