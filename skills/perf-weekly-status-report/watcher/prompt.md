@@ -55,6 +55,24 @@ Settings:
 - A workload is resolved by its latest run: a capacity failure followed by a later run of the same
   test, version and workload that has results is no longer a capacity problem.
 
+## Desktop notification (with every Slack message)
+
+The Slack DM goes to the owner's own DM, and Slack does not notify them about it. So every time
+you send a Slack message, also run, right after it:
+
+```bash
+{{NOTIFY_SH}} "<title>" "<one or two short lines>" [critical]
+```
+
+- Capacity errors: title `Perf watcher: CapacityReservationError on N runs`, body the tests and
+  workloads (short names), `critical`.
+- Blocker: title `Perf watcher blocked`, body the one-line reason, `critical`.
+- WEDNESDAY summary: title `Perf watcher: Wednesday reports ready`, body which drafts were created
+  and which reports got none.
+
+End the body with `Details in your Slack DM.` If the script fails, say so in the summary file; it
+is not a blocker.
+
 ## Slack message for capacity errors
 
 Title line: `Perf watcher: CapacityReservationError on N runs (week from <week_start date>)`.
