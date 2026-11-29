@@ -2,7 +2,9 @@
 
 The watcher runs this skill unattended from cron: it checks the week's master and release runs,
 messages you on Slack about CapacityReservationError failures, and on Wednesday builds the
-reports and creates draft emails. Files are in [../watcher/](../watcher/).
+reports and creates draft emails. Each Slack message also shows a desktop pop-up
+(`watcher/notify.sh`), because Slack does not notify you about the watcher's DMs: they are sent
+as you, to your own DM. Files are in [../watcher/](../watcher/).
 
 | Mode | When | What it does |
 |---|---|---|
@@ -24,11 +26,16 @@ session; the watcher uses your logins).
    connected under claude.ai connectors (`claude mcp list` shows them Connected).
 4. For the microbenchmark report: you can edit the dashboard artifact. Its owner shares it with
    edit access, or you create your own with `perf-microbenchmark-trends` and use its URL.
-5. For the trends dashboard: you can edit the artifact named in
+5. Desktop pop-ups: `notify-send` is installed (`libnotify-bin` on Debian/Ubuntu, `libnotify` on
+   Fedora), and `env -i HOME=$HOME PATH=/usr/bin:/bin watcher/notify.sh "Perf watcher test" "Hello"`
+   shows a pop-up, which proves it also works from cron. Without it the watcher still runs and
+   logs each missed pop-up in `cron.log`.
+6. For the trends dashboard: you can edit the artifact named in
    [update-trends-dashboard.md](update-trends-dashboard.md). Without edit access the watcher skips
    it and says so in the Wednesday Slack summary.
 
-**Exit:** all checks pass (4 and 5 are optional; the matching dashboard is skipped without them).
+**Exit:** all checks pass (4 to 6 are optional: without 4 or 6 the matching dashboard is skipped,
+without 5 there are no pop-ups).
 
 ## Phase 2: Configure
 

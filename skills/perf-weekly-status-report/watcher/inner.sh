@@ -8,6 +8,8 @@ CONFIG="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "$CONFIG"
+# notify.sh logs its pop-ups next to the other watcher logs.
+export WATCHER_HOME
 LIMIT=90m
 [ "$MODE" = "WEDNESDAY" ] && LIMIT=4h
 
@@ -20,6 +22,7 @@ PROMPT="$(
     OWNER_NAME="$OWNER_NAME" SLACK_USER_ID="$SLACK_USER_ID" REPORTS_DIR="$REPORTS_DIR" \
     WATCHER_HOME="$WATCHER_HOME" SCT_PYTHON="$SCT_PYTHON" DASHBOARD_URL="${DASHBOARD_URL:-}" \
     DASHBOARD_SHARE_URL="${DASHBOARD_SHARE_URL:-}" EMAIL_TO="$EMAIL_TO" SIGNATURE="$SIGNATURE" \
+    NOTIFY_SH="$HERE/notify.sh" \
     python3 -c '
 import os, re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
