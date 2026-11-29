@@ -643,7 +643,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
                 latency_calculator_decorator(
                     legend=f"Gradual test step {current_throttle_step} op/s",
                     cycle_name=current_throttle_step,
-                    hdr_warmup_sec=self.params.get("perf_steps_hdr_warmup_sec") or 0,
+                    hdr_warmup_sec=self.params.get("perf_steps_hdr_warmup_sec"),
                 )
             )(self.run_step)
             results, _ = run_step(

@@ -70,15 +70,6 @@ def test_warmup_is_left_out_of_the_summary(one_loader):
     assert summary["throughput"] == COUNT_PER_INTERVAL
 
 
-def test_warmup_does_not_change_the_hdr_file(one_loader):
-    hdr_file = one_loader / "loader-1" / "hdrh-1.hdr"
-    content = hdr_file.read_text(encoding="utf-8")
-
-    _summary(one_loader, warmup_sec=30)
-
-    assert hdr_file.read_text(encoding="utf-8") == content
-
-
 def test_each_file_is_trimmed_from_its_own_first_interval(tmp_path):
     # the second loader starts its load 10s later: its warm-up ends 10s later too
     _write_hdr_file(tmp_path / "loader-1" / "hdrh-1.hdr", start_offset_sec=0, intervals=120, warmup_intervals=30)

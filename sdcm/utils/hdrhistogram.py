@@ -155,7 +155,7 @@ class _WarmupFilter:
     INTERVAL_JITTER_MS = 100
 
     def __init__(self, warmup_sec: int | float):
-        self.warmup_ms = (warmup_sec or 0) * 1000
+        self.warmup_ms = warmup_sec * 1000
         self.first_ts = None
         self.last_ts = 0
         self.skipped = 0
