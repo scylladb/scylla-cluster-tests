@@ -538,6 +538,11 @@ Two things only a long-lived agent needs, both by design:
   per build, and it runs before Argus registration and the hydra pull so a bad agent costs
   seconds instead of twenty minutes.
 
+In both topologies the run Prometheus scrapes the host's node_exporter as `dc=sct-runner`, with the
+host name in the `minicloud_host` label. The host name also goes to the Argus "Minicloud host sizing"
+table. An sct-runner has node_exporter in its image. On a lab agent SCT starts the
+`minicloud-node-exporter` container when nothing serves port 9100, and *Stop Minicloud* removes it.
+
 `local_agent` is a **job parameter** as well as a jenkinsfile knob, so an existing minicloud job
 can be moved to a lab agent for a single run without a new jenkinsfile: tick it and the KVM label
 is resolved for you. It is read off `params` from build #2 onward - build #1 only loads parameters

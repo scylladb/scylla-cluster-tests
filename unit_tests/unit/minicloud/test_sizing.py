@@ -2,7 +2,7 @@
 
 import dataclasses
 import json
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -13,8 +13,10 @@ from sdcm.utils.minicloud.sizing import (
     derive_db_vcpus,
     derive_loader_memory,
     derive_loader_vcpus,
+    host_record,
     load_sizing_record,
     resolve_auto_sizing,
+    submit_minicloud_sizing_to_argus,
 )
 from unit_tests.unit.minicloud.conftest import _meminfo_path_patch
 
@@ -200,3 +202,21 @@ def test_load_sizing_record_ignores_a_record_of_other_sizes(tmp_path):
     other = dataclasses.replace(same, lightweight_memory="6GiB")
     assert load_sizing_record(same) == RECORD
     assert load_sizing_record(other) is None
+
+
+def test_host_only_record_reaches_argus_as_a_row_named_after_the_host(minicloud_config):
+    """A run with fixed sizes still tells Argus which host ran it (SCT-1719)."""
+    client = MagicMock()
+    client.get_run.return_value = {"test_id": "t"}
+    with (
+        patch("sdcm.utils.minicloud.sizing.socket.gethostname", return_value="minipc3"),
+        patch("sdcm.utils.minicloud.sizing.submit_results_to_argus") as submit,
+    ):
+        submit_minicloud_sizing_to_argus(client, host_record(minicloud_config))
+    table = submit.call_args.args[1]
+    assert {(cell.row, cell.column) for cell in table.results} >= {
+        ("minipc3", "cpu_threads"),
+        ("minipc3", "db_memory_gib"),
+        ("minipc3", "db_vcpus"),
+    }
+    assert {cell.row for cell in table.results} == {"minipc3"}

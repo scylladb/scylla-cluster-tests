@@ -233,7 +233,7 @@ from sdcm.utils.log_time_consistency import DbLogTimeConsistencyAnalyzer
 from sdcm.utils.minicloud.config import MinicloudConfig
 from sdcm.utils.minicloud.endpoint import is_minicloud_active
 from sdcm.utils.minicloud.manager import MinicloudManager, resolve_minicloud_sizing
-from sdcm.utils.minicloud.sizing import load_sizing_record, submit_minicloud_sizing_to_argus
+from sdcm.utils.minicloud.sizing import host_record, load_sizing_record, submit_minicloud_sizing_to_argus
 from sdcm.utils.net import get_my_ip, get_sct_runner_ip
 from sdcm.utils.object_storage import object_storage_endpoints
 from sdcm.utils.operations_thread import ThreadParams
@@ -3083,20 +3083,17 @@ class ClusterTester(unittest.TestCase):
             self.monitors.promproxy_config = self.db_cluster.get_promproxy_config()
 
     def _report_minicloud_sizing(self, config: MinicloudConfig) -> None:
-        """Publish the host figures and the guest sizes derived from them, when a size knob was `auto`."""
-        if not self.minicloud_auto_sizing:
-            return
-        if record := load_sizing_record(config):
+        """Publish which host ran minicloud, and the guest sizes derived from it when a size knob was `auto`."""
+        record = load_sizing_record(config) if self.minicloud_auto_sizing else None
+        if record:
             InfoEvent(message=f"minicloud sizing derived from the host: {json.dumps(record)}").publish()
-            try:
-                submit_minicloud_sizing_to_argus(self.test_config.argus_client(), record)
-            except Exception as exc:  # noqa: BLE001
-                self.log.warning("cannot submit the minicloud sizing to Argus: %s", exc)
-            return
-        memory, vcpus = config.lightweight_flag_values()
-        InfoEvent(
-            message=f"minicloud sizes adopted from a running minicloud, probe not recorded: memory={memory} vcpus={vcpus}"
-        ).publish()
+        else:
+            record = host_record(config)
+            InfoEvent(message=f"minicloud host: {json.dumps(record)}").publish()
+        try:
+            submit_minicloud_sizing_to_argus(self.test_config.argus_client(), record)
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("cannot submit the minicloud host to Argus: %s", exc)
 
     def init_resources(self, loader_info=None, db_info=None, monitor_info=None):
         if loader_info is None:
