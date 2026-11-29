@@ -130,3 +130,41 @@ def test_truncate_table_keeps_an_explicit_using_timeout():
     FillDatabaseData.truncate_table(harness, session, "TRUNCATE t_a USING TIMEOUT 30s")
 
     assert session.execute.call_args[0][0] == "TRUNCATE t_a USING TIMEOUT 30s"
+
+
+def _schema_session(tablet_count):
+    """A session whose table id lookup returns an id and whose system.tablets count is tablet_count."""
+    session = MagicMock()
+    session.keyspace = "truncate_ks"
+    table_row, count_row = MagicMock(id="table-uuid"), (tablet_count,)
+    session.execute.side_effect = [MagicMock(one=lambda: table_row), MagicMock(one=lambda: count_row), None]
+    return session
+
+
+def test_pin_tablet_count_sets_min_to_the_current_count():
+    """A merge after TRUNCATE blocks the next TRUNCATE for minutes on slow disks (SCYLLADB-3550)."""
+    session = _schema_session(32)
+
+    FillDatabaseData.pin_tablet_count(session, "truncate_table0")
+
+    assert session.execute.call_args_list[0][0][1] == ("truncate_ks", "truncate_table0")
+    assert session.execute.call_args_list[1][0][1] == ("table-uuid",)
+    assert session.execute.call_args[0][0] == "ALTER TABLE truncate_table0 WITH tablets = {'min_tablet_count': 32}"
+
+
+def test_pin_tablet_count_skips_vnodes_tables():
+    session = _schema_session(0)
+
+    FillDatabaseData.pin_tablet_count(session, "truncate_table0")
+
+    assert session.execute.call_count == 2
+
+
+def test_pin_tablet_count_failure_does_not_stop_the_test(caplog):
+    """The table can be missing on the node that serves the SELECT: .one() returns None."""
+    session = MagicMock()
+    session.execute.return_value.one.return_value = None
+
+    FillDatabaseData.pin_tablet_count(session, "truncate_table0")
+
+    assert "Failed to pin the tablet count of truncate_table0" in caplog.text

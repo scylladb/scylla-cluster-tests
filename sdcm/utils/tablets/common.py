@@ -55,6 +55,33 @@ def wait_tablets_balanced(node, timeout: int = 3600):
         ).publish()
 
 
+@contextmanager
+def tablet_balancing_disabled(node, timeout: int = 3600):
+    """Turn tablet balancing off, so no split or merge starts inside the block, and back on at exit.
+
+    Turning it off also waits for a merge in flight to release the old topology version, which
+    wait_tablets_balanced does not do on 2026.1 and 2026.2 (SCYLLADB-6295).
+    If turning it back on fails, the rest of the test runs without balancing: that is an ERROR event.
+    """
+    if not is_tablets_feature_enabled(node):
+        yield
+        return
+    client = RemoteCurlClient(host="127.0.0.1:10000", endpoint="", node=node)
+    try:
+        LOGGER.info("Disabling tablet balancing")
+        client.run_remoter_curl(
+            method="POST", path="storage_service/tablets/balancing", params={"enabled": "false"}, timeout=timeout
+        )
+        wait_tablets_balanced(node, timeout=timeout)
+        yield
+    finally:
+        try:
+            client.run_remoter_curl(method="POST", path="storage_service/tablets/balancing", params={"enabled": "true"})
+            LOGGER.info("Re-enabled tablet balancing")
+        except Exception as exc:  # noqa: BLE001
+            InfoEvent(f"Failed to re-enable tablet balancing: {exc!r}", severity=Severity.ERROR).publish()
+
+
 def wait_no_active_repair_tasks(nodes: list, timeout: int = AUTO_REPAIR_DRAIN_TIMEOUT, step: int = 30) -> bool:
     """Wait until no node reports active repair-module tasks. Returns False on timeout instead of raising."""
 

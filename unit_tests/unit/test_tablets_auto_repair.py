@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, call
 
 import pytest
 
-from sdcm.utils.tablets.common import AUTO_REPAIR_PARAM, temporarily_disable_auto_repair
+from sdcm.utils.tablets.common import AUTO_REPAIR_PARAM, tablet_balancing_disabled, temporarily_disable_auto_repair
 
 MODULE = "sdcm.utils.tablets.common"
 
@@ -112,3 +112,17 @@ def test_temporarily_disable_auto_repair_skips_unreachable_node(db_cluster):
             call(AUTO_REPAIR_PARAM, "false"),
             call(AUTO_REPAIR_PARAM, "true"),
         ]
+
+
+def test_tablet_balancing_disabled_re_enables_after_a_failure(monkeypatch):
+    """The rest of the upgrade must not run without balancing because a truncate pass failed."""
+    client = MagicMock()
+    monkeypatch.setattr(f"{MODULE}.is_tablets_feature_enabled", lambda node: True)
+    monkeypatch.setattr(f"{MODULE}.RemoteCurlClient", lambda **kwargs: client)
+    monkeypatch.setattr(f"{MODULE}.wait_tablets_balanced", lambda *args, **kwargs: None)
+
+    with pytest.raises(RuntimeError), tablet_balancing_disabled(MagicMock()):
+        raise RuntimeError("truncate pass failed")
+
+    enabled = [c.kwargs["params"]["enabled"] for c in client.run_remoter_curl.call_args_list]
+    assert enabled == ["false", "true"]
