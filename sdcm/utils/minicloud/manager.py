@@ -19,6 +19,7 @@ from sdcm.sct_events import Severity
 from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.utils.aws_region import AwsRegion
 from sdcm.utils.minicloud.activation import (
+    apply_minicloud_exhausted_capacity,
     check_minicloud_reachability,
     set_minicloud_endpoint_env,
     validate_minicloud_params,
@@ -1080,6 +1081,7 @@ class MinicloudManager:
                 else:
                     raise
             LOGGER.info("Region '%s' prepared.", region_name)
+        apply_minicloud_exhausted_capacity(self.config.exhausted_capacity, f"http://localhost:{self.config.port}")
 
     def set_env_overrides(self) -> None:
         """Point the cloud SDKs at this manager's endpoint.

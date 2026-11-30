@@ -6,7 +6,7 @@ Minicloud is an AWS-API-compatible environment rather than a cloud of its own: i
 the `aws`, `gce` or `azure` cluster backend and an endpoint override, and these options control
 the local minicloud service.
 
-**25 options.**
+**26 options.**
 
 
 <a id="minicloud_azure_scratch_resource_group"></a>
@@ -73,6 +73,17 @@ EC2 API endpoint URL for minicloud. When set, SCT adapts for minicloud limitatio
 **default:** N/A
 
 **type:** str
+
+
+<a id="minicloud_exhausted_capacity"></a>
+
+## **minicloud_exhausted_capacity** / SCT_MINICLOUD_EXHAUSTED_CAPACITY
+
+AWS scopes minicloud reports as having no capacity, to exercise the AZ and spot-to-on-demand fallback. Each is `[spot:|on-demand:]<region or zone>`, e.g. 'spot:eu-west-1a' or 'on-demand:eu-west-1a'. RunInstances there fails with InsufficientInstanceCapacity and spot requests stay open with capacity-not-available. Needs a minicloud image with /minicloud/capacity (scylladb/minicloud#456)
+
+**default:** N/A
+
+**type:** str | list[str] → list[str] (appendable)
 
 
 <a id="minicloud_gcs_bucket"></a>

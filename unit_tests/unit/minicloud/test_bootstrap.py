@@ -83,6 +83,22 @@ def test_ensure_minicloud_ready_validates_params_when_adopting_a_healthy_contain
     mock_validate.assert_called_once_with(params)
 
 
+def test_ensure_minicloud_ready_sets_exhausted_capacity_when_adopting(monkeypatch):
+    """provision-resources adopts the container without prepare_regions(), which would set it."""
+    monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
+    params = {"minicloud_exhausted_capacity": "spot:eu-west-1a"}
+
+    with (
+        patch("sdcm.utils.minicloud.bootstrap.check_minicloud_reachability", return_value=True),
+        patch("sdcm.utils.minicloud.bootstrap.resolve_minicloud_sizing"),
+        patch("sdcm.utils.minicloud.bootstrap.validate_minicloud_params"),
+        patch("sdcm.utils.minicloud.bootstrap.apply_minicloud_exhausted_capacity") as mock_apply,
+    ):
+        ensure_minicloud_ready(params=params)
+
+    mock_apply.assert_called_once_with(["spot:eu-west-1a"], "http://localhost:5000")
+
+
 def test_ensure_minicloud_ready_healthy_path_tolerates_no_params(monkeypatch):
     """Callers without an SCTConfiguration to hand must still be able to adopt a container."""
     monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")

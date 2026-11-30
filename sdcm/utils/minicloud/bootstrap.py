@@ -4,6 +4,7 @@ import logging
 import time
 
 from sdcm.utils.minicloud.activation import (
+    apply_minicloud_exhausted_capacity,
     check_minicloud_reachability,
     set_minicloud_endpoint_env,
     validate_minicloud_params,
@@ -50,6 +51,9 @@ def ensure_minicloud_ready(backend: str = "aws", params=None) -> None:
             # started the container.
             if params is not None:
                 validate_minicloud_params(params)
+                # the container may hold another run's scopes; prepare_regions() is not run here
+                if backend in ("aws", "aws-siren"):
+                    apply_minicloud_exhausted_capacity(cfg.exhausted_capacity, endpoint)
             return
         except RuntimeError:
             if attempt < max_retries - 1:

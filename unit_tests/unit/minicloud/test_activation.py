@@ -10,8 +10,10 @@ from sdcm.utils.azure_utils import AzureService
 from sdcm.utils.metaclasses import Singleton
 from sdcm.utils.minicloud.activation import (
     MINICLOUD_IO_PROPERTIES,
+    apply_minicloud_exhausted_capacity,
     check_minicloud_reachability,
     set_minicloud_endpoint_env,
+    set_minicloud_exhausted_capacity,
     validate_minicloud_params,
 )
 from sdcm.utils.minicloud.config import MinicloudError
@@ -146,6 +148,68 @@ def test_check_minicloud_reachability_other_requests_errors_are_runtime_errors()
     with patcher:
         with pytest.raises(RuntimeError, match="probe against"):
             check_minicloud_reachability("http://localhost:5000")
+
+
+def _capacity_reply(status_code, body):
+    response = MagicMock(status_code=status_code, text=str(body))
+    if isinstance(body, list):
+        response.json.return_value = body
+    else:
+        response.json.side_effect = ValueError("not json")
+    return response
+
+
+def test_set_exhausted_capacity_puts_the_scopes():
+    """The scopes go to /minicloud/capacity, with the endpoint's trailing slash dropped."""
+    scopes = ["spot:us-east-1a", "eu-west-1"]
+    patcher, session = _patch_probe_session()
+    session.put.return_value = _capacity_reply(200, scopes)
+    with patcher:
+        set_minicloud_exhausted_capacity(scopes, "http://localhost:5000/")
+    session.put.assert_called_once_with("http://localhost:5000/minicloud/capacity", json=scopes, timeout=10)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _capacity_reply(200, ""),  # an older image: the PUT reached S3 instead
+        _capacity_reply(200, ["eu-west-1"]),
+        _capacity_reply(400, "unknown market"),
+    ],
+)
+def test_set_exhausted_capacity_fails_unless_echoed(reply):
+    """Only a 200 that echoes the list back counts: anything else means the image lacks the endpoint."""
+    patcher, session = _patch_probe_session()
+    session.put.return_value = reply
+    with patcher:
+        with pytest.raises(MinicloudError, match="minicloud#456"):
+            set_minicloud_exhausted_capacity(["spot:us-east-1a"], "http://localhost:5000")
+
+
+def test_apply_exhausted_capacity_clears_what_a_reused_emulator_kept():
+    """With no scopes set, scopes an earlier run left on the emulator are cleared."""
+    patcher, session = _patch_probe_session()
+    session.get.return_value = _capacity_reply(200, ["spot:eu-west-1a"])
+    session.put.return_value = _capacity_reply(200, [])
+    with patcher:
+        apply_minicloud_exhausted_capacity([], "http://localhost:5000")
+    session.put.assert_called_once_with("http://localhost:5000/minicloud/capacity", json=[], timeout=10)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _capacity_reply(200, []),  # nothing left over
+        _capacity_reply(403, "<Error><Code>AccessDenied</Code></Error>"),  # an older image: S3 answered
+    ],
+)
+def test_apply_exhausted_capacity_leaves_a_clean_or_older_emulator_alone(reply):
+    """No PUT when nothing is left over, or when an older image answers the GET from S3."""
+    patcher, session = _patch_probe_session()
+    session.get.return_value = reply
+    with patcher:
+        apply_minicloud_exhausted_capacity([], "http://localhost:5000")
+    session.put.assert_not_called()
 
 
 @pytest.mark.parametrize("instance_provision", ["on_demand", "spot", "spot_fleet"])
