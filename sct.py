@@ -44,6 +44,7 @@ lazy import yaml
 lazy from rich.table import Table
 lazy from ssh2.exceptions import AuthenticationError as SSH2AuthenticationError
 
+lazy import sct_minicloud
 lazy import sct_scan_issues
 lazy import sct_sizing
 lazy import sct_ssh
@@ -153,13 +154,12 @@ lazy from sdcm.utils.log import disable_loggers_during_startup, setup_stdout_log
 lazy from sdcm.utils.minicloud.activation import check_minicloud_reachability, set_minicloud_endpoint_env
 lazy from sdcm.utils.minicloud.bootstrap import ensure_minicloud_ready
 lazy from sdcm.utils.minicloud.config import MinicloudConfig
-lazy from sdcm.utils.minicloud.endpoint import AZURE_BACKENDS, get_minicloud_endpoint, is_minicloud_active
+lazy from sdcm.utils.minicloud.endpoint import get_minicloud_endpoint, is_minicloud_active
 lazy from sdcm.utils.minicloud.log_collection import (
     collect_minicloud_guest_serial_logs,
     collect_minicloud_logs,
     collect_native_minicloud_log,
 )
-lazy from sdcm.utils.minicloud.manager import MinicloudManager, resolve_minicloud_sizing
 lazy from sdcm.utils.minicloud.tls import ca_bundle_for
 lazy from sdcm.utils.net import get_sct_runner_ip
 lazy from sdcm.utils.oci_builder import OciBuilder
@@ -329,39 +329,8 @@ def _minicloud_backend(backend: str | None) -> str:
     help="Test config .yaml to use, can have multiple of those",
 )
 def start_minicloud(backend, config):
-    if config:
-        os.environ["SCT_CONFIG_FILES"] = str(list(config))
-    if backend:
-        os.environ["SCT_CLUSTER_BACKEND"] = backend
-
-    add_file_logger()
-
-    # Build a real SCTConfiguration rather than reading env alone: the minicloud_* params
-    # (lightweight mode, per-guest memory, S3 passthrough buckets) only exist after the
-    # yaml+env merge, and from_env() without params silently ran the container with defaults
-    # while the test's config dump claimed otherwise. Deliberately no verify_configuration():
-    # this command only needs the params values, and a config the full validation would
-    # reject still deserves a container that matches it.
-    params = SCTConfiguration()
-    resolve_minicloud_sizing(params)
-    cfg = MinicloudConfig.from_env(params=params)
-    manager = MinicloudManager(cfg)
-    manager.keep_alive = True
-    # The overlay check is meaningful only when the caller supplied a config list — a bare
-    # `hydra start-minicloud -b aws` builds default params (spot etc.) but runs no test.
-    manager.preflight_check(params=params, enforce_overlay=bool(config))
-    manager.start()
-
-    if backend in ("aws", "aws-siren"):
-        manager.prepare_regions()
-    elif backend in ("gce", "gce-siren"):
-        # Guests must get IPs inside the routed guest range - see prepare_gce_network.
-        manager.prepare_gce_network()
-
-    click.echo(f"Minicloud started (endpoint: http://localhost:{cfg.port}, region: {cfg.region})")
-    if backend in AZURE_BACKENDS:
-        click.echo(f"Azure TLS endpoint: {cfg.tls_endpoint}")
-    click.echo(f"Logs: {cfg.log_file}")
+    # Kept for older callers; `sct.py minicloud up` is the same code.
+    sct_minicloud.start_minicloud(backend, config)
 
 
 @cli.command("provision-resources", help="Provision resources for the test")
@@ -4139,6 +4108,7 @@ cli.add_command(sct_ssh.gcp_allow_public)
 cli.add_command(sct_ssh.update_scylla_packages)
 cli.add_command(sct_scan_issues.scan_issue_skips)
 cli.add_command(sct_sizing.sizing_group)
+cli.add_command(sct_minicloud.minicloud_group)
 
 
 if __name__ == "__main__":
