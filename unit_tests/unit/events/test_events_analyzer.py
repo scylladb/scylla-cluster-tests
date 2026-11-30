@@ -64,6 +64,20 @@ def test_events_analyzer_kills_test_on_critical_event(main_events_context, event
     mock.assert_called_once()
 
 
+def test_events_analyzer_logs_the_event_it_kills_the_test_on(main_events_context, events_analyzer, caplog):
+    """The analyzer logs which CRITICAL event it kills the test on, and how long ago it was published (SCT-1734)."""
+    event = SpotTerminationEvent(node="n1", message="m")
+
+    with unittest.mock.patch("sdcm.sct_events.events_analyzer.EventsAnalyzer.kill_test"):
+        with main_events_context.wait_for_n_events(events_analyzer, count=1, timeout=1):
+            main_events_context.events_main_device.publish_event(event)
+
+    assert any(
+        message.startswith(f"Killing the test on SpotTerminationEvent (id={event.event_id}), published ")
+        for message in caplog.messages
+    )
+
+
 def test_events_analyzer_keeps_test_running_on_loader_live_migration(main_events_context, events_analyzer):
     """A CRITICAL loader live migration does not kill the test, proving the analyzer consults the benign-event check."""
     event = make_gce_instance_event("loader-node-1", LIVE_MIGRATION_METHOD)
