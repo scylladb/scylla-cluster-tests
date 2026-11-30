@@ -47,6 +47,10 @@ sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
   memory: '>=16'
   arch: x86_64
 instance_provision_fallback_on_demand: false
+# The loaders and the monitor run on-demand: a reclaimed loader stops the stress and a reclaimed monitor
+# ends the run, which on a multi-hour scale test costs far more than the on-demand price of these three nodes.
+instance_provision_loader: on_demand
+instance_provision_monitor: on_demand
 # Scale tests provision very large clusters (100+ nodes) and want the region fixed and
 # controlled rather than silently relocated. AZ-level fallback within the configured region
 # is unaffected. Region relocation on this scale is also what exceeded the fixed Jenkins

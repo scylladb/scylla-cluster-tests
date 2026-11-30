@@ -1785,7 +1785,9 @@ def estimate_cost(config_files, backend, duration, output_file, report_to_argus)
     # The duration drives the whole figure, and it comes from config rather than from anything
     # the reader chose here — so state it. A cost with no timespan attached invites being read
     # as a rate, or as the cost of something shorter than the run actually is.
-    lifecycle = "spot" if estimate.is_spot else "on-demand"
+    # The loaders and the monitor can have their own instance_provision, so a run can mix the two.
+    role_lifecycles = {role.rate.is_spot for role in estimate.roles} or {estimate.is_spot}
+    lifecycle = "spot and on-demand" if len(role_lifecycles) > 1 else "spot" if estimate.is_spot else "on-demand"
     basis = f"{estimate.duration_hours:,.2f} hours at {lifecycle} rates"
     # Only mention the ceiling when the run can actually reach it. With fallback disabled the
     # spot figure is the whole story, and naming a higher number would be noise.

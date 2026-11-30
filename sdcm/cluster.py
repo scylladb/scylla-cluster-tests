@@ -4979,7 +4979,7 @@ class BaseCluster:
         self.log = SDCMAdapter(LOGGER, extra={"prefix": str(self)})
         self.log.info("Init nodes")
         self.nodes: List[BaseNode] = []
-        self.instance_provision = params.get("instance_provision")
+        self.instance_provision = self._initial_instance_provision(params)
         self.params = params
         self.datacenter = region_names or []
         self.dead_nodes_list = []
@@ -5042,6 +5042,10 @@ class BaseCluster:
             self.run_node_benchmarks()
         self.coredumps = {}
         super().__init__()
+
+    def _initial_instance_provision(self, params) -> str:
+        """Return how this cluster's nodes are provisioned: spot, on_demand or spot_fleet."""
+        return params.get("instance_provision")
 
     @lru_cache(maxsize=None)
     def get_keyspace_info(self, keyspace_name: str, db_node: BaseNode):

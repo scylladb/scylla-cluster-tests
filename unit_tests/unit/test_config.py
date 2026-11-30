@@ -825,6 +825,22 @@ def test_36a_scale_tests_disable_region_fallback(monkeypatch):
     assert conf.get("fallback_to_next_region") is False
 
 
+def test_36b_scale_tests_keep_the_loaders_and_monitor_on_demand(monkeypatch):
+    # A reclaimed spot loader stops the stress and a reclaimed spot monitor ends the run, so the scale jobs
+    # keep both on-demand - also when the Jenkins `provision_type` parameter sets instance_provision.
+    monkeypatch.setenv("SCT_CLUSTER_BACKEND", "aws")
+    monkeypatch.setenv("SCT_AMI_ID_DB_SCYLLA", "ami-dummy")
+    monkeypatch.setenv("SCT_CONFIG_FILES", "test-cases/scale/scale-cluster.yaml")
+    monkeypatch.setenv("SCT_USE_MGMT", "false")
+    monkeypatch.setenv("SCT_INSTANCE_PROVISION", "spot_fleet")
+    conf = sct_config.SCTConfiguration()
+    assert (
+        conf.get("instance_provision"),
+        conf.get("instance_provision_loader"),
+        conf.get("instance_provision_monitor"),
+    ) == ("spot_fleet", "on_demand", "on_demand")
+
+
 def test_37_validates_single_thread_count_for_all_throttle_steps(monkeypatch):
     monkeypatch.setenv("SCT_PERF_GRADUAL_THREADS", '{"read": 620, "write": [630], "mixed": [500]}')
     monkeypatch.setenv(
