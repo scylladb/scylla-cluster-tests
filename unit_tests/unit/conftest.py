@@ -139,9 +139,13 @@ def clear_docker_host_checks():
 
 
 @pytest.fixture(autouse=True)
-def fake_remoter():
-    """Ensure all unit tests use FakeRemoter instead of real SSH remoters."""
+def fake_remoter(monkeypatch):
+    """Make every unit test use FakeRemoter in place of real SSH remoters, with an empty result_map of its own.
+
+    ``result_map`` is a class attribute that tests assign, so the map of one test reached the next one.
+    """
     RemoteCmdRunnerBase.set_default_remoter_class(FakeRemoter)
+    monkeypatch.setattr(FakeRemoter, "result_map", {})
     return FakeRemoter
 
 
