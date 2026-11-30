@@ -102,7 +102,7 @@ Nemesis behavior is controlled by the `nemesis` section of the test YAML config:
 | `nemesis.runners` | `list` | `[{NoOpMonkey: {}}]` | Runners to start, one thread per entry. See [`nemesis.runners`](#nemesisrunners) |
 | `nemesis.selector` | `str` | `None` (all nemesis) | Default runner `selector`: boolean flag expression filtering nemesis (e.g. `"not disruptive"`) |
 | `nemesis.interval` | `int` | `5` | Default runner `interval`: sleep between operations, in **minutes** |
-| `nemesis.seed` | `int` | random per runner | Default runner `seed`: seed of the per-runner generator (`self.random`) behind every random nemesis decision; set it to replay a run |
+| `nemesis.seed` | `int` | random, drawn at config load | Default runner `seed`: seed of the per-runner generator (`self.random`) behind every random nemesis decision; set it to replay a run. A run that leaves it unset gets a random one, which the run configuration shown in Argus records even when every runner has its own `seed` |
 | `nemesis.filter_seeds` | `bool` | `false` | Default runner `filter_seeds`: target only non-seed nodes |
 | `nemesis.multiply_factor` | `int` | `2` | Default runner `multiply_factor`: repeat the disruption list before shuffling |
 | `nemesis.during_prepare` | `bool` | `true` | Run nemesis during test prepare stage |
@@ -142,7 +142,7 @@ runners:
   - NoOpMonkey: {}
 ```
 
-Every runner takes `interval`, `seed` and `filter_seeds`. Runners that select by flags (e.g. `SisyphusMonkey`, `CategoricalMonkey`) also take `selector` and `multiply_factor`. Options a runner does not declare are rejected at config load. A runner with no `seed` of its own or in the section gets a random one.
+Every runner takes `interval`, `seed` and `filter_seeds`. Runners that select by flags (e.g. `SisyphusMonkey`, `CategoricalMonkey`) also take `selector` and `multiply_factor`. Options a runner does not declare are rejected at config load. A runner with no `seed` of its own takes the section `seed`.
 
 ### Per-runner Overrides
 

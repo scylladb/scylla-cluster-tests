@@ -12,7 +12,7 @@ Which disruptions run, how often, and how targets are selected. Every option liv
 
 ## **nemesis** / SCT_NEMESIS
 
-Nemesis section: settings shared by all runners, defaults for options a runner leaves<br>unset, and `runners`, the runners to start, one thread each. A runner entry is a<br>single-key mapping of a runner class to its options, e.g.<br>`{SisyphusMonkey: {selector: disruptive, interval: 15}}`; the options accepted depend<br>on the runner class. A runner without `seed`, own or default, gets a random one.
+Nemesis section: settings shared by all runners, defaults for options a runner leaves<br>unset, and `runners`, the runners to start, one thread each. A runner entry is a<br>single-key mapping of a runner class to its options, e.g.<br>`{SisyphusMonkey: {selector: disruptive, interval: 15}}`; the options accepted depend<br>on the runner class. A runner without its own `seed` takes `nemesis.seed`; a run<br>draws `nemesis.seed` at config load when it is unset.
 
 **default:** the defaults of its options
 
@@ -149,7 +149,7 @@ nemesis:
 
 ## **nemesis.seed** / SCT_NEMESIS__SEED
 
-Default for runner `seed`; a random one per runner when unset
+Default for runner `seed`; a random one is drawn at config load when unset
 
 **default:** N/A
 

@@ -86,6 +86,7 @@ def test_resolve_runners_fills_unset_options_from_defaults():
         {
             "interval": 7,
             "multiply_factor": 2,
+            "seed": 10,
             "runners": [
                 {"PlainTestRunner": {"interval": 15, "seed": 3}},
                 {"WeightedTestRunner": {"weights": {"CustomNemesisA": 1}}},
@@ -101,17 +102,25 @@ def test_resolve_runners_fills_unset_options_from_defaults():
         7,
         2,
     )
-    assert defaults.config.seed is not None
+    assert defaults.config.seed == 10
     assert config.runners[1].interval is None, "resolving must not change the stored runners"
 
 
-def test_random_seed_is_drawn_once_per_runner():
-    config = TestNemesisConfig.model_validate({"runners": [{"PlainTestRunner": {}}, {"PlainTestRunner": {}}]})
+def test_runners_without_own_seed_take_the_default_seed():
+    config = TestNemesisConfig.model_validate(
+        {"seed": 10, "runners": [{"PlainTestRunner": {}}, {"PlainTestRunner": {"seed": 3}}, {"PlainTestRunner": {}}]}
+    )
 
-    first, second = config.resolve_runners(), config.resolve_runners()
+    assert [thread.config.seed for thread in config.resolve_runners()] == [10, 3, 10]
 
-    assert [thread.config.seed for thread in first] == [thread.config.seed for thread in second]
-    assert all(thread.config.seed is not None for thread in first)
+
+def test_default_seed_is_drawn_when_unset_and_zero_is_valid():
+    config = TestNemesisConfig.model_validate({"seed": 0, "runners": [{"PlainTestRunner": {}}]})
+    unset = TestNemesisConfig.model_validate({"runners": [{"PlainTestRunner": {}}]})
+
+    assert config.resolve_runners()[0].config.seed == 0
+    assert unset.seed is not None
+    assert unset.resolve_runners()[0].config.seed == unset.seed
 
 
 def test_section_rejects_unknown_option_and_invalid_assignment():

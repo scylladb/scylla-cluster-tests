@@ -40,6 +40,7 @@ class NemesisConfigMixin(BaseModel):
                 unset, and `runners`, the runners to start, one thread each. A runner entry is a
                 single-key mapping of a runner class to its options, e.g.
                 `{SisyphusMonkey: {selector: disruptive, interval: 15}}`; the options accepted depend
-                on the runner class. A runner without `seed`, own or default, gets a random one.
+                on the runner class. A runner without its own `seed` takes `nemesis.seed`; a run
+                draws `nemesis.seed` at config load when it is unset.
         """,
     )

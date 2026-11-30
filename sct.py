@@ -3484,6 +3484,9 @@ def get_nemesis_list(backend, config):
     tester = FakeTester()
 
     tester.params = SCTConfiguration()
+    # An unset nemesis.seed is drawn at config load; the listing uses the configured seed or 0.
+    if "seed" not in tester.params.nemesis.model_fields_set:
+        tester.params.nemesis.seed = 0
     sisyphus_nemesis = SisyphusMonkey(tester, None, tester.params.nemesis.resolve(SisyphusMonkey.config_model()))
 
     collected_disrupt_methods_names = [disrupt.__class__.__name__ for disrupt in sisyphus_nemesis.disruptions_list]

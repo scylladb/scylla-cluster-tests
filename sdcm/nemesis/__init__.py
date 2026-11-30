@@ -291,11 +291,6 @@ class RunnerConfig(BaseModel):
         class_name = data.pop("class_name", None)
         return {class_name: data} if class_name else data
 
-    @cached_property
-    def random_seed(self) -> int:
-        """Seed used when neither the entry nor the `nemesis` defaults set one; drawn once per entry."""
-        return random.randint(0, 1000)
-
     def check_disruptions(self, disruption_names: frozenset[str]) -> None:
         """Raise ``ValueError`` when the config names a nemesis class outside ``disruption_names``."""
 

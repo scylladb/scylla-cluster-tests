@@ -33,6 +33,7 @@ runners use ``NemesisRunnerConfig``; a runner with options of its own defines a 
 runner.
 """
 
+import random
 from typing import Annotated, ClassVar, NamedTuple, Union
 
 from pydantic import BeforeValidator, Discriminator, Field, PositiveInt, Tag, create_model, model_validator
@@ -115,7 +116,10 @@ class NemesisConfigBase(ConfigSection):
 
     # Defaults for every runner
     interval: PositiveInt | None = SctField(description="Default for runner `interval`: minutes between disruptions")
-    seed: int | None = SctField(description="Default for runner `seed`; a random one per runner when unset")
+    seed: int = SctField(
+        default_factory=lambda: random.randint(0, 1000),
+        description="Default for runner `seed`; a random one is drawn at config load when unset",
+    )
     filter_seeds: Boolean | None = SctField(description="Default for runner `filter_seeds`: target non-seed nodes only")
     selector: String = SctField(
         description="Default for runner `selector`: a logical expression over nemesis flags filtering the disruptions"
@@ -137,7 +141,7 @@ class NemesisConfigBase(ConfigSection):
         return self
 
     def resolve(self, runner: RunnerConfig) -> RunnerConfig:
-        """Return a copy of ``runner`` with unset options taken from these defaults, and its random seed if still unset.
+        """Return a copy of ``runner`` with unset options taken from these defaults.
 
         Only options ``runner``'s model declares are filled. The stored runners are left untouched,
         so a later config source changing a default still applies to every runner.
@@ -146,8 +150,6 @@ class NemesisConfigBase(ConfigSection):
         for name in type(runner).model_fields:
             if getattr(runner, name) is None and (default := getattr(self, name, None)) is not None:
                 update[name] = default
-        if runner.seed is None and "seed" not in update:
-            update["seed"] = runner.random_seed
         return runner.model_copy(update=update)
 
     def resolve_runners(self) -> list[NemesisThread]:
