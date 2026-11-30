@@ -2,10 +2,12 @@
 
 ![Progress Roadmap](assets/progress-roadmap.svg)
 
-This is the central index for all implementation plans in the SCT project.
+This is the index of the 7-section implementation plans in the SCT project.
 Plans are grouped by domain and tracked with status metadata.
 
-For plan writing guidelines, see [INSTRUCTIONS.md](INSTRUCTIONS.md).
+**No new plans are added here.** A new change gets an intent and a spec in
+`docs/plans/<feature>/<change>/`, see [development-flow.md](../development-flow.md).
+[INSTRUCTIONS.md](INSTRUCTIONS.md) describes the format of the plans below.
 
 ## Status Legend
 

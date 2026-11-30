@@ -97,7 +97,7 @@ confirm it. In CI, never run code from the pull request: trace it in the code in
 2. **Missing docs**: Are docstrings updated? Is `docs/configuration_options.md` regenerated (happens via pre-commit)?
 3. **Missing changes**: Are there files that SHOULD have been modified but weren't? (Other backends, test stubs, config defaults)
 4. **Commit message**: Follows Conventional Commits format with valid type, scope (3+ chars), subject (10-120 chars), and body (30+ chars)
-5. **Spec compliance**: When the PR carries a flow directory, the change matches its documents (SKILL.md Check 11)
+5. **Spec compliance**: When the PR carries a flow directory, the change matches its documents. A new plan in an older format (7-section, `MASTER.md`/`progress.json` entry, mini-plan) is a finding (SKILL.md Check 11)
 6. **Scope**: The main change is in its own commit. Unrelated reformatting and pieces outside the plan are findings
 7. **Size**: Ask what could be deleted and still work: a reinvented helper, an abstraction with one user, test scaffolding larger than the code it tests
 8. **Ownership and merge order**: The change belongs to the team that owns the code (git history of the files). When it depends on another PR, the description says "merge only after #N". A real bug outside the scope is a 📌 follow-up that asks for a Jira link, not a request to fix it in this PR

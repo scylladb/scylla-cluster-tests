@@ -82,11 +82,11 @@ of the affected area. Discussion happens on the PR itself. For adding new
 configuration options, see [`docs/sct-configuration.md`](sct-configuration.md).
 
 **High impact** (architectural changes, new backends, framework-wide refactors,
-dependency upgrades, deprecations) — requires an implementation plan posted as a
-PR for review. The plan must be approved by at least two maintainers before
-implementation begins. See [`docs/plans/INSTRUCTIONS.md`](plans/INSTRUCTIONS.md)
-for the plan format and the [`writing-plans`](../skills/writing-plans/SKILL.md)
-skill for guidance. If consensus cannot be reached, the project lead makes the
+dependency upgrades, deprecations) — requires an intent and a spec posted as a
+PR for review. The spec must be approved by at least two maintainers before
+implementation begins. See [`development-flow.md`](development-flow.md) for the
+format, and the [`writing-intents`](../skills/writing-intents/SKILL.md) and
+[`writing-specs`](../skills/writing-specs/SKILL.md) skills for guidance. If consensus cannot be reached, the project lead makes the
 final call.
 
 **Principles:**
@@ -231,10 +231,8 @@ large:
 - If splitting is not practical (e.g., a large migration), review commit-by-commit —
   each commit should represent a coherent step
 
-For high-impact changes, an implementation plan should define the PR breakdown
-upfront. See [`docs/plans/INSTRUCTIONS.md`](plans/INSTRUCTIONS.md). A change that
-touches the SCT architecture can also carry an intent and a spec for the reviewers.
-See [`development-flow.md`](development-flow.md).
+For high-impact changes, the spec should define the PR breakdown upfront. See
+[`development-flow.md`](development-flow.md).
 
 ### 2.5 Backport Process
 

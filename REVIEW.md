@@ -58,6 +58,11 @@ in order, so that a reader sees which pass found what.
   in the older spec?
 - When the flow directory holds a `plan.md`, is each box checked? The
   description tells why a box stays open.
+- Does the change add a new plan in an older format: a 7-section plan, a new
+  entry in `docs/plans/MASTER.md` or `docs/plans/progress.json`, or a file in
+  `docs/plans/mini-plans/`? New plans are an `intent.md` and a `spec.md` in
+  `docs/plans/<feature>/<change>/` (`docs/development-flow.md`). A status
+  update of an existing plan is fine.
 - Does a bug fix state its root cause in the commit message and the pull
   request description?
 - When the description names a Jira issue that the pull request finishes,

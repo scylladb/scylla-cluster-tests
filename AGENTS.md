@@ -293,7 +293,7 @@ Modular, task-specific guidance for AI agents lives in the `skills/` directory. 
 | test-run-comparison-reports | Generate Confluence-compatible HTML comparison pages from multiple SCT test runs. Use when comparing performance or elasticity test results across runs with different parameters (instance types, configurations, versions). | `skills/test-run-comparison-reports/SKILL.md` |
 | writing-intents | Writes the intent of a change: the problem, who it affects, the evidence, and the definition of done, in `docs/plans/<feature>/<change>/intent.md`. Use when stating the problem before a design. | `skills/writing-intents/SKILL.md` |
 | writing-specs | Writes the design spec of a change in `docs/plans/<feature>/<change>/spec.md`. Use when a change needs a design review document. | `skills/writing-specs/SKILL.md` |
-| writing-plans | Use when asked to generate an implementation plan, draft a plan, design a phased feature rollout for SCT, or plan the build of a spec. | `skills/writing-plans/SKILL.md` |
+| writing-plans | Writes the build plan of a spec (`plan.md`), or maintains an existing older-format plan. A request for a new plan with no spec starts with `writing-intents`. | `skills/writing-plans/SKILL.md` |
 | writing-unit-tests | Guides writing and debugging unit tests for SCT using pytest. Use when creating test files in unit_tests/, adding test cases, or mocking external services. | `skills/writing-unit-tests/SKILL.md` |
 | writing-integration-tests | Guides writing integration tests that interact with real external services. Use when creating tests requiring Docker, AWS, GCE, Azure, OCI, or Kubernetes backends. | `skills/writing-integration-tests/SKILL.md` |
 | commit-summary | Generate weekly commit summary reports for the SCT repository | `skills/commit-summary/SKILL.md` |
@@ -311,15 +311,10 @@ When creating a new skill, follow the process in `skills/designing-skills/workfl
 
 ## Implementation Plans
 
-I have strict standards for feature planning. You can find the full guidelines in `docs/plans/INSTRUCTIONS.md`.
+New plans follow the development flow in [docs/development-flow.md](docs/development-flow.md): `intent.md` (the problem), `spec.md` (the design), and an optional `plan.md`, all in `docs/plans/<feature>/<change>/`.
 
-**Rule:** When I ask you to "generate an implementation plan" or "draft a plan", you MUST read `docs/plans/INSTRUCTIONS.md` and follow the structure defined there. Do not apply this format to regular coding questions.
+**Rule:** When I ask you to "generate an implementation plan" or "draft a plan", start with the intent (`writing-intents`), then the spec (`writing-specs`), then the plan of the spec (`writing-plans`). Do not write a new 7-section plan or mini-plan, and do not add plans to `docs/plans/MASTER.md` or `docs/plans/progress.json`. Do not apply the flow to regular coding questions or small changes.
 
-**Plan types:** The `writing-plans` skill supports three formats:
-- **Full plans** (7-section, `docs/plans/`): For multi-phase work, 1K+ LOC. Requires YAML frontmatter, MASTER.md registration, and progress.json tracking. PRs with a `plans` label use this format.
-- **Mini-plans** (4-section, `docs/plans/mini-plans/`): For single-PR changes under ~1K LOC. No frontmatter, no registration. Disposable after merge.
-- **Spec plans** (`docs/plans/<feature>/<change>/plan.md`): The build plan of a spec in the same directory. No frontmatter, no registration. Local by default.
+**Existing plans:** The 7-section plans and mini-plans already in `docs/plans/` keep their format. `docs/plans/INSTRUCTIONS.md` describes them, and `writing-plans` updates their status.
 
-The skill routes automatically based on a flow spec, the PR `plans` label, user input, or task size estimate.
-
-**Development flow:** A big change, or a change to the SCT architecture, can have an intent, a spec, and a plan in `docs/plans/<feature>/<change>/`. The flow is optional. See [docs/development-flow.md](docs/development-flow.md). The coding standards are indexed in [docs/INDEX.md](docs/INDEX.md), and the review guide is [REVIEW.md](REVIEW.md). A review of a change follows `REVIEW.md`.
+The coding standards are indexed in [docs/INDEX.md](docs/INDEX.md), and the review guide is [REVIEW.md](REVIEW.md). A review of a change follows `REVIEW.md`.

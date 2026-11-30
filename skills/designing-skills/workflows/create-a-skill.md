@@ -44,7 +44,7 @@ A 6-phase process for creating a skill from scratch in the SCT repository.
 
 3. **Identify reference topics.** Each reference file covers one focused topic (e.g., "import-conventions.md", "error-handling.md"). Keep each under 400 lines.
 
-4. **Identify workflow processes.** Each workflow file is a numbered-phase process (e.g., "create-a-plan.md", "write-unit-test.md"). Keep each under 300 lines.
+4. **Identify workflow processes.** Each workflow file is a numbered-phase process (e.g., "create-a-spec-plan.md", "write-unit-test.md"). Keep each under 300 lines.
 
 5. **Plan the directory structure:**
    ```

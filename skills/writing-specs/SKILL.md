@@ -7,8 +7,9 @@ description: >-
   asks for a spec, a design, or a design review document for one change, or
   when an intent.md exists and the design comes next. Also use to write a
   spec from code that already exists. Not for the problem statement (use
-  writing-intents), the build plan, a multi-phase roadmap, or a mini-plan
-  (use writing-plans).
+  writing-intents) or the build plan (use writing-plans). A change that
+  spans several pull requests is one spec; its plan groups the tasks by pull
+  request.
 argument-hint: "[feature/change] [--from-code]"
 ---
 
@@ -102,8 +103,8 @@ design.
 - A small change that one commit message explains.
 - A bug fix that changes no contract and no module boundary. Its root cause
   goes in the commit message and the pull request description.
-- A multi-phase roadmap with tracking in `docs/plans/MASTER.md`. Use the full
-  plan format of `writing-plans`.
+- An update to an existing 7-section plan. Use `writing-plans`. A new phase
+  that needs its own design gets a spec that links that plan.
 
 ## Next Step
 

@@ -5,9 +5,11 @@ description: >-
   evidence, and the definition of done, in docs/plans/FEATURE/CHANGE/intent.md.
   Use when the user asks to state the problem, write an intent, start a
   change, or describe a change before its design. Also use to write an intent
-  from code that already exists. The intent is the first, optional document
-  of the development flow, before the spec and the plan. Not for the design
-  (use writing-specs) or the build plan (use writing-plans).
+  from code that already exists, and as the first step of any request to
+  plan or draft a plan for a new change (SCT writes no new 7-section plans or
+  mini-plans). The intent is the first, optional document of the development
+  flow, before the spec and the plan. Not for the design (use writing-specs)
+  or the build plan (use writing-plans).
 argument-hint: "[feature/change] [--from-code]"
 ---
 
@@ -89,7 +91,7 @@ it.
   carries the reason.
 - A bug fix that changes no contract and no module boundary. Its root cause
   goes in the commit message and the pull request description.
-- A full 7-section plan or a mini-plan. Use `writing-plans`.
+- An update to an existing 7-section plan or mini-plan. Use `writing-plans`.
 
 ## Next Step
 
