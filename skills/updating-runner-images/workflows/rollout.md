@@ -118,7 +118,6 @@ uv run sct.py create-runner-image -c oci -r us-ashburn-1 -z a
 
    If one is listed, stop and tell the user. Wait for it to merge, rebase on it, and continue from
    its versions: the next free version is one above the highest of master and that PR.
-   Add the label to your PR when you open it (`gh pr edit <N> --add-label "New Builders Version"`).
 2. Bump `VERSION` in `AwsBuilder` and `AwsFipsCiBuilder` (`vN-fibs`), `GceBuilder` and `OciBuilder`.
    `AwsCiBuilder` takes its version from `AwsBuilder`.
 3. Change every builder label in `vars/getJenkinsLabels.groovy` to the new versions. Labels the
@@ -138,20 +137,29 @@ uv run sct.py create-runner-image -c oci -r us-ashburn-1 -z a
    Move every hit to the new version. Jenkins doesn't reload a job XML from the repository: after
    Phase 6, change that job's live config in Jenkins too.
 
-5. Commit the builder versions and all the labels together.
+5. Commit the builder versions and all the labels together, push, and open the PR as a draft with
+   the label right away, so anyone else about to bump sees it:
+
+   ```bash
+   gh pr create -R scylladb/scylla-cluster-tests --draft --label "New Builders Version" ...
+   ```
+
 6. Phase 6 must finish on every cloud before this commit merges. Master jobs ask for the new labels
    as soon as it merges, and a label without a cloud or template makes them wait forever.
 
-**Exit:** one commit with the builder versions, the groovy labels and the pinned labels.
+**Exit:** one commit with the builder versions, the groovy labels and the pinned labels, pushed,
+and a draft PR with the `New Builders Version` label.
 
 ## Phase 6: Configure the Jenkins builders
 
-**Entry:** Phase 5 is pushed and the user approved changing Jenkins.
+**Entry:** the Phase 5 draft PR is open with the label, and the user approved changing Jenkins.
+
+Run the `gh pr list` of Phase 5 step 1 again first. If another labelled PR is open besides yours,
+the one with the higher PR number stops: tell the user, and don't configure.
 
 The PR job asks for the new `-CI` label of Phase 5 step 4, so it stays queued until this phase
 creates the AWS CI builder. That wait is expected: the job starts by itself once the builder
-exists, and doubles as the check for the CI label. Push anyway, so the `New Builders Version` PR is
-visible to anyone else about to bump.
+exists, and doubles as the check for the CI label.
 
 ```bash
 uv run sct.py configure-jenkins-builders -c aws

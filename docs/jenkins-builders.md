@@ -44,6 +44,20 @@ image, instance type, tags, use limits, labels, network setup and plugin setting
 configure on an existing version changes the builders of every branch at once, including release
 branches that never got the change.
 
+Only one builder bump can be open at a time. Two PRs that bump at once pick the same next
+versions, and the second configure run replaces the first one's builders with ones built without
+its change. Every PR that bumps a builder `VERSION` carries the `New Builders Version` label:
+
+- Before you pick versions, list the open PRs with the label. If one exists, wait for it to merge,
+  rebase on it, and take the versions after its versions.
+- Open your PR as a draft with the label as soon as the bump is committed, not after testing.
+- Right before configure, list them again. If another labelled PR is open, the one with the higher
+  PR number stops, rebases after the other merges, and picks new versions.
+
+```shell
+gh pr list -R scylladb/scylla-cluster-tests --state open --label "New Builders Version"
+```
+
 1. **Bump `VERSION`** of each builder class you change (`AwsBuilder`, `AwsFipsCiBuilder`,
    `GceBuilder`, `OciBuilder`). Names, launch templates, ASGs, instance templates and Jenkins
    clouds all include the version, so the new ones are created next to the old ones.
@@ -51,7 +65,8 @@ branches that never got the change.
    bump also moves the CI label, used by `Jenkinsfile`, `vars/triggerMatrixPipeline.groovy` and
    `jenkins-pipelines/qa/*`, and any `<assignedNode>` in a job XML:
    `git grep -n 'sct-builders-' -- Jenkinsfile jenkins-pipelines vars ':!vars/getJenkinsLabels.groovy'`.
-3. **Before merging, run configure from the PR branch** for each cloud you changed:
+3. **Before merging, run configure from the PR branch** for each cloud you changed. First run the
+   `gh pr list` above again: if another labelled PR is open, the higher PR number stops.
    ```shell
    hydra configure-jenkins-builders -c aws   # also creates the CI and FIPS ASGs
    hydra configure-jenkins-builders -c gce
