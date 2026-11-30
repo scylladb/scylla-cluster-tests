@@ -32,14 +32,14 @@ class TestManagerVersions:
         "version, distro, expected_url",
         [
             (
-                "3.12",
+                "3.14",
                 Distro.UBUNTU24,
-                "https://downloads.scylladb.com/deb/debian/scylladb-manager-3.12.list",
+                "https://downloads.scylladb.com/deb/debian/scylladb-manager-3.14.list",
             ),
             (
-                "3.12",
+                "3.14",
                 Distro.CENTOS9,
-                "https://downloads.scylladb.com/rpm/centos/scylladb-manager-3.12.repo",
+                "https://downloads.scylladb.com/rpm/centos/scylladb-manager-3.14.repo",
             ),
             (
                 "3.8.1",

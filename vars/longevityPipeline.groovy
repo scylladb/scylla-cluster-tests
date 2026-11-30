@@ -185,7 +185,7 @@ def call(Map pipelineParams) {
             // Manager Configuration
             separator(name: 'MANAGER_CONFIG', sectionHeader: 'Manager Configuration')
             string(defaultValue: "${pipelineParams.get('manager_version', '')}",
-                   description: 'master_latest|3.12|3.11',
+                   description: 'master_latest|3.14|3.13',
                    name: 'manager_version')
 
             string(defaultValue: '',
