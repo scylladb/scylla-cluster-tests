@@ -1,0 +1,13 @@
+xcloud_scaling_config:
+  instanceFamilies: []
+  # Instance type names are resolved by SCT into Cloud instanceTypeIDs at cluster creation,
+  # avoiding hardcoded IDs in the configuration file (type IDs may change over time).
+  instanceTypes:
+    - i8g.large
+  mode: xcloud
+  policies:
+    storage:
+      min: 0
+      targetUtilization: 0.8
+    vcpu:
+      min: 12
