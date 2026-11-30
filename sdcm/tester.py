@@ -433,6 +433,8 @@ class CriticalTestFailure(BaseException):
 
 
 def critical_failure_handler(signum, frame):
+    # SCT-1734: logged to time when the main thread acts on kill_test()'s SIGUSR2.
+    TEST_LOG.warning("SIGUSR2 handler running in thread %s", threading.current_thread().name)
     try:
         if TestConfig().tester_obj().teardown_started:
             TEST_LOG.info("A critical event happened during tearDown")
@@ -1091,8 +1093,15 @@ class ClusterTester(unittest.TestCase):
 
     def kill_test(self, backtrace_with_reason):
         test_pid = os.getpid()
+        # SCT-1734: logged to time each step from the CRITICAL event to the main thread stopping the test.
+        TEST_LOG.warning(
+            "Killing the test from thread %s: recording the failure, then sending SIGUSR2 to pid %s",
+            threading.current_thread().name,
+            test_pid,
+        )
         self.result.addFailure(self.test_config.tester_obj(), backtrace_with_reason)
         os.kill(test_pid, signal.SIGUSR2)
+        TEST_LOG.warning("Sent SIGUSR2 to pid %s", test_pid)
 
     def download_db_packages(self):
         # download rpms for update_db_packages
@@ -1500,8 +1509,12 @@ class ClusterTester(unittest.TestCase):
                 executor.submit(_create_gemini_cluster),
             ]
 
+            # SCT-1734: a CRITICAL event during this wait took 43 minutes to stop the test. These two lines
+            # show when the main thread enters and leaves it, next to the kill_test() and SIGUSR2 handler logs.
+            self.log.info("Waiting for the cluster setup threads to finish")
             for future in as_completed(futures):
                 future.result()
+            self.log.info("The cluster setup threads finished")
 
             if self.loaders and self.monitors:
                 # The monitors' setup may have written the loader targets before the loaders picked their port
