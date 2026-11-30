@@ -5,7 +5,7 @@
 Cluster topology, region/AZ placement, instance provisioning, credentials and test-level
 plumbing. Options here apply to every backend and every test type.
 
-**83 options.**
+**85 options.**
 
 
 <a id="adaptive_timeout_multipliers"></a>
@@ -401,6 +401,28 @@ Create the instance on_demand when the requested [`instance_provision`](#instanc
 **default:** False
 
 **type:** bool
+
+
+<a id="instance_provision_loader"></a>
+
+## **instance_provision_loader** / SCT_INSTANCE_PROVISION_LOADER
+
+[`instance_provision`](#instance_provision) for the loader nodes: spot|on_demand|spot_fleet. Unset - the default - follows [`instance_provision`](#instance_provision). A loader reclaimed mid-test stops the stress, so long runs on spot DB nodes can keep the loaders on_demand. Supported backends: AWS.
+
+**default:** N/A
+
+**type:** Literal['spot', 'on_demand', 'spot_fleet']
+
+
+<a id="instance_provision_monitor"></a>
+
+## **instance_provision_monitor** / SCT_INSTANCE_PROVISION_MONITOR
+
+[`instance_provision`](#instance_provision) for the monitor nodes: spot|on_demand|spot_fleet. Unset - the default - follows [`instance_provision`](#instance_provision). A monitor reclaimed mid-test ends the run and loses its metrics, so long runs on spot DB nodes can keep the monitor on_demand. Supported backends: AWS.
+
+**default:** N/A
+
+**type:** Literal['spot', 'on_demand', 'spot_fleet']
 
 
 <a id="instance_type_db"></a>

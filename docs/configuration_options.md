@@ -38,11 +38,11 @@ concerns first, then one page per backend, then one per test type.
 
 ## Groups
 
-553 options across 29 groups.
+555 options across 29 groups.
 
 | Group | Options | What it covers |
 |---|---:|---|
-| [General and provisioning](configuration_options/general-and-provisioning.md) | 83 | Cluster topology, region/AZ placement, instance provisioning, credentials and test-level plumbing. Options here apply to every... |
+| [General and provisioning](configuration_options/general-and-provisioning.md) | 85 | Cluster topology, region/AZ placement, instance provisioning, credentials and test-level plumbing. Options here apply to every... |
 | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) | 45 | Which Scylla to install and how it is configured: repos, versions, distro, `scylla.yaml`/command-line options, experimental... |
 | [Nemesis (chaos testing)](configuration_options/nemesis-chaos-testing.md) | 12 | Which disruptions run, how often, and how targets are selected. |
 | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) | 75 | The load applied to the cluster: stress tool command lines, loader-side settings and stress duration. **Which option belongs... |
@@ -272,6 +272,8 @@ concerns first, then one page per backend, then one per test type.
 | [`install_mode`](configuration_options/scylla-installation-and-configuration.md#install_mode) | `SCT_INSTALL_MODE` | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) |
 | [`instance_provision`](configuration_options/general-and-provisioning.md#instance_provision) | `SCT_INSTANCE_PROVISION` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`instance_provision_fallback_on_demand`](configuration_options/general-and-provisioning.md#instance_provision_fallback_on_demand) | `SCT_INSTANCE_PROVISION_FALLBACK_ON_DEMAND` | [General and provisioning](configuration_options/general-and-provisioning.md) |
+| [`instance_provision_loader`](configuration_options/general-and-provisioning.md#instance_provision_loader) | `SCT_INSTANCE_PROVISION_LOADER` | [General and provisioning](configuration_options/general-and-provisioning.md) |
+| [`instance_provision_monitor`](configuration_options/general-and-provisioning.md#instance_provision_monitor) | `SCT_INSTANCE_PROVISION_MONITOR` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`instance_type_db`](configuration_options/general-and-provisioning.md#instance_type_db) | `SCT_INSTANCE_TYPE_DB` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`instance_type_db_oracle`](configuration_options/general-and-provisioning.md#instance_type_db_oracle) | `SCT_INSTANCE_TYPE_DB_ORACLE` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`instance_type_db_target`](configuration_options/general-and-provisioning.md#instance_type_db_target) | `SCT_INSTANCE_TYPE_DB_TARGET` | [General and provisioning](configuration_options/general-and-provisioning.md) |
