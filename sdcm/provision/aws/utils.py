@@ -28,7 +28,6 @@ from typing import (
     Optional,
     Sequence,
     Tuple,
-    Union,
 )
 
 import boto3
@@ -109,21 +108,6 @@ class Ec2ServiceResourcesDict(GlobalDictOfInstances):
 ec2_services = Ec2ServicesDict()
 ec2_clients = Ec2ClientsDict()
 ec2_resources = Ec2ServiceResourcesDict()
-
-
-def split_instance_types(instance_type: Union[str, List[str], None]) -> List[str]:
-    """Parse an `instance_type_*` config value into an ordered list of interchangeable types.
-
-    Accepts either an actual list (e.g. `aws_fleet_db_alternative_types`, the resolved alternatives
-    param) or a single/comma-separated string. The first entry is the preferred type; the rest
-    exist so EC2 Fleet can fall back to another instance pool when spot capacity for the preferred
-    type runs out. Order is preserved and duplicates removed.
-    """
-    if not instance_type:
-        return []
-    raw = instance_type if isinstance(instance_type, (list, tuple)) else [instance_type]
-    types = [part.strip() for item in raw for part in str(item).split(",") if part.strip()]
-    return list(dict.fromkeys(types))
 
 
 def get_subnet_info(region_name: str, subnet_id: str):

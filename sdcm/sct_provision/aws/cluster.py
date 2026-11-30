@@ -27,7 +27,6 @@ from sdcm.provision.aws.instance_parameters import AWSInstanceParams
 from sdcm.provision.aws.provisioner import AWSInstanceProvisioner
 from sdcm.provision.aws.utils import (
     create_cluster_placement_groups_aws,
-    split_instance_types,
     terminate_instances_by_id,
 )
 from sdcm.provision.common.provision_plan import ProvisionPlan
@@ -76,8 +75,8 @@ class ClusterBase(BaseModel):
     _NODE_TYPE = None
     _NODE_PREFIX = None
     _INSTANCE_TYPE_PARAM_NAME = None
-    # Optional fleet-only param holding a comma-separated list of interchangeable instance types
-    # offered to EC2 Fleet in addition to _INSTANCE_TYPE_PARAM_NAME. None means "no alternatives".
+    # Optional fleet-only param holding a list of interchangeable instance types offered to EC2 Fleet
+    # in addition to _INSTANCE_TYPE_PARAM_NAME. None means "no alternatives".
     _INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME = None
     _NODE_NUM_PARAM_NAME = None
     _INSTANCE_PARAMS_BUILDER = None
@@ -219,7 +218,7 @@ class ClusterBase(BaseModel):
         """
         types = [self._instance_type]
         if self._INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME:
-            for alt in split_instance_types(self.params.get(self._INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME)):
+            for alt in self.params.get(self._INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME) or []:
                 if alt not in types:
                     types.append(alt)
         return types
