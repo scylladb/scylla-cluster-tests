@@ -79,7 +79,7 @@ Version of ScyllaDB to install as Manager backend
 
 Version of Scylla Manager server and agent to install
 
-**default:** 3.12
+**default:** 3.14
 
 **type:** str
 
@@ -112,7 +112,7 @@ Keyspaces and tables to back up by the Scylla Manager backup nemeses, as pattern
 
 Scylla manager docker image, i.e. 'scylladb/scylla-manager:2.2.1'
 
-**default:** scylladb/scylla-manager:3.12.0
+**default:** scylladb/scylla-manager:3.14.0
 
 **type:** str (appendable)
 
@@ -211,7 +211,7 @@ Url to the repo of scylla manager agent version to install for management tests
 
 Version of Scylla Manager agent to install for management tests
 
-**default:** 3.12.0
+**default:** 3.14.0
 
 **type:** str
 
