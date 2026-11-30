@@ -1,10 +1,12 @@
 import contextlib
 import dataclasses
+import hashlib
 import os
 import re
 import shutil
 import tempfile
 from functools import cached_property
+from pathlib import Path
 from typing import Dict, Iterable, List, Sequence, Tuple, Union
 
 import pytest
@@ -485,3 +487,21 @@ class TestHydraSh:
             )
 
         assert not errors, f"Case: {cmd}\nReturned:\n{result}\nFound following errors:\n" + ("\n".join(errors))
+
+
+@pytest.mark.parametrize("tag_mode", ["hash", "version"])
+def test_print_image(monkeypatch, tag_mode):
+    monkeypatch.setenv("HYDRA_IMAGE_TAG", tag_mode)
+    if tag_mode == "version":
+        expected_tag = "v" + Path(sct_abs_path("docker/env/version")).read_text(encoding="utf-8").strip()
+    else:
+        # sha256 of the `sha256sum Dockerfile uv.lock pyproject.toml` listing, as hydra.sh computes it
+        listing = "".join(
+            f"{hashlib.sha256(Path(sct_abs_path(name)).read_bytes()).hexdigest()}  {name}\n"
+            for name in ("Dockerfile", "uv.lock", "pyproject.toml")
+        )
+        expected_tag = "h-" + hashlib.sha256(listing.encode()).hexdigest()[:12]
+
+    result = LocalCmdRunner().run(sct_abs_path("docker/env/hydra.sh") + " --print-image")
+
+    assert result.stdout.strip() == f"docker.io/scylladb/hydra:{expected_tag}"

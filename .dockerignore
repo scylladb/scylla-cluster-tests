@@ -1,0 +1,5 @@
+# The hydra image tag is a hash of Dockerfile, uv.lock and pyproject.toml (docker/env/hydra.sh),
+# so the build context holds only those files. A file added here must be added to the hash too.
+*
+!uv.lock
+!pyproject.toml

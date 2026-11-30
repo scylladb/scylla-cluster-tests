@@ -434,6 +434,7 @@ with the PR workflow and reduced Jenkins dependency.
 | [`skill-review`](../.github/workflows/skill-review.yml) | PR touching `skills/**` | Reviews skill definitions for quality |
 | [`call_jira_sync`](../.github/workflows/call_jira_sync.yml) | PR events | Syncs PR status to Jira tickets |
 | [`build-docker-image`](../.github/workflows/build-docker-image.yaml) | `New Hydra Version` label | Builds and pushes a new Hydra Docker image |
+| [`hydra-image`](../.github/workflows/hydra-image.yaml) | PR or push changing `Dockerfile`, `uv.lock`, `pyproject.toml` | Builds `scylladb/hydra:h-<hash>` with buildx; publishes only on push (experiment SCT-1496) |
 | [`test-hydra-macos`](../.github/workflows/test-hydra-macos.yaml) | `test-macos` label | Tests Hydra on macOS runners |
 | [`stale`](../.github/workflows/stale.yml) | Daily cron | Marks issues stale after 2 years, PRs after 1 year |
 | [`scan-issue-refs`](../.github/workflows/scan-issue-refs.yaml) | Weekly | Publishes the issue refs SCT branches use to S3 |
