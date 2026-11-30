@@ -38,7 +38,7 @@ concerns first, then one page per backend, then one per test type.
 
 ## Groups
 
-550 options across 29 groups.
+551 options across 29 groups.
 
 | Group | Options | What it covers |
 |---|---:|---|
@@ -60,7 +60,7 @@ concerns first, then one page per backend, then one per test type.
 | [OCI backend](configuration_options/oci-backend.md) | 10 | Oracle Cloud Infrastructure provisioning. |
 | [Kubernetes backends (EKS/GKE/kind)](configuration_options/kubernetes-backends-eks-gke-kind.md) | 43 | Scylla Operator deployments: EKS, GKE and local kind clusters. |
 | [Docker backend](configuration_options/docker-backend.md) | 2 | Running the cluster as local Docker containers. |
-| [Baremetal backend](configuration_options/baremetal-backend.md) | 7 | Running against pre-existing hosts that SCT does not provision. |
+| [Baremetal backend](configuration_options/baremetal-backend.md) | 8 | Running against pre-existing hosts that SCT does not provision. |
 | [Scylla Cloud (xcloud) backend](configuration_options/scylla-cloud-xcloud-backend.md) | 12 | Clusters provisioned through the Scylla Cloud API, including the legacy siren `cloud_*` options. |
 | [Minicloud](configuration_options/minicloud.md) | 25 | Minicloud is an AWS-API-compatible environment rather than a cloud of its own: it runs with the `aws`, `gce` or `azure`... |
 | [Longevity tests](configuration_options/longevity-tests.md) | 13 | Options specific to long-running longevity test scenarios. |
@@ -328,6 +328,7 @@ concerns first, then one page per backend, then one per test type.
 | [`keystore_sm_prefix`](configuration_options/general-and-provisioning.md#keystore_sm_prefix) | `SCT_KEYSTORE_SM_PREFIX` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`keystore_sm_region`](configuration_options/general-and-provisioning.md#keystore_sm_region) | `SCT_KEYSTORE_SM_REGION` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`kms_key_rotation_interval`](configuration_options/scylla-installation-and-configuration.md#kms_key_rotation_interval) | `SCT_KMS_KEY_ROTATION_INTERVAL` | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) |
+| [`lab_hosts`](configuration_options/baremetal-backend.md#lab_hosts) | `SCT_LAB_HOSTS` | [Baremetal backend](configuration_options/baremetal-backend.md) |
 | [`large_partition_stress_during_upgrade`](configuration_options/upgrade-tests.md#large_partition_stress_during_upgrade) | `SCT_LARGE_PARTITION_STRESS_DURING_UPGRADE` | [Upgrade tests](configuration_options/upgrade-tests.md) |
 | [`latency_decorator_error_thresholds`](configuration_options/general-and-provisioning.md#latency_decorator_error_thresholds) | `SCT_LATENCY_DECORATOR_ERROR_THRESHOLDS` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`latte_schema_parameters`](configuration_options/stress-commands-and-load-generation.md#latte_schema_parameters) | `SCT_LATTE_SCHEMA_PARAMETERS` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |

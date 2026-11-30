@@ -4,7 +4,7 @@
 
 Running against pre-existing hosts that SCT does not provision.
 
-**7 options.**
+**8 options.**
 
 
 <a id="db_nodes_private_ip"></a>
@@ -82,3 +82,14 @@ Configuration for S3 in baremetal setups. This includes details such as endpoint
 **default:** N/A
 
 **type:** str (appendable)
+
+
+<a id="lab_hosts"></a>
+
+## **lab_hosts** / SCT_LAB_HOSTS
+
+The Jenkins agents that a lab run holds for each role. An entry is a node name, `runner` (the agent the run is on), or a label with a count. The hosts of each role must match [`n_db_nodes`](general-and-provisioning.md#n_db_nodes), [`n_loaders`](general-and-provisioning.md#n_loaders) and [`n_monitor_nodes`](general-and-provisioning.md#n_monitor_nodes).<br>YAML example:<br>[`lab_hosts`](#lab_hosts):<br>&nbsp;&nbsp;db: [{label: lab-baremetal, count: 3}]<br>&nbsp;&nbsp;loader: [runner, {label: lab-baremetal}]<br>&nbsp;&nbsp;monitor: [runner]
+
+**default:** N/A
+
+**type:** sdcm.sct_config.LabHosts
