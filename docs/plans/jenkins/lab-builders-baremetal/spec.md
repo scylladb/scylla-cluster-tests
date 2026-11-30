@@ -7,7 +7,9 @@
 ## Overview
 
 Jenkins is only the resource manager. A perf sub-test in lab mode runs on a
-lab runner agent. It asks SCT how many hosts each role needs, and holds those
+lab runner agent. The SCT option `lab_hosts` names the Jenkins agents of each
+role, and SCT checks them against the node counts. The runner reads them
+with `sct.py get-lab-hosts` and holds those
 lab agents: one parallel branch per host sits in `node(<label>)`, so the
 single executor of the agent stays busy. A host can take several roles, and
 the runner's own agent can take roles too. Each host is held once, however
@@ -38,7 +40,7 @@ sequenceDiagram
     participant R as Runner agent (lab)
     participant H as Held lab hosts
     J->>R: start the sub-test on the runner label
-    R->>R: sct.py get-node-counts gives the count per role
+    R->>R: sct.py get-lab-hosts gives the agents per role
     R->>J: one holder branch per distinct host (not the runner)
     J-->>R: executors taken, node names known
     H-->>R: each holder reports its host's address
@@ -51,9 +53,9 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    cfg["test config<br/>n_db_nodes / n_loaders / n_monitor_nodes"] --> counts["count per role"]
-    map["role to Jenkins label map"] --> hold
-    counts --> hold["hold each distinct host once"]
+    cfg["test config<br/>lab_hosts"] --> check["SCT checks lab_hosts<br/>against n_db_nodes / n_loaders / n_monitor_nodes"]
+    check --> agents["sct.py get-lab-hosts<br/>agents per role"]
+    agents --> hold["hold each distinct host once"]
     hold --> db["db: lab-baremetal hosts"]
     hold --> ld["loader: lab-baremetal hosts, or the runner"]
     hold --> mon["monitor: the runner, or a minipc host"]
@@ -63,16 +65,16 @@ flowchart LR
 
 | Component | Role |
 |---|---|
-| `sct.py get-node-counts` | Prints the count per role from the merged test configuration |
-| Role map (library) | Maps each role to Jenkins labels or node names, or to the runner's own agent, and an SSH username |
-| Hold step (library) | Holds each distinct host of the role map once, collects the addresses the holders report, runs a body with the held hosts, ends the holders on every exit |
+| `lab_hosts` (SCT option) | Names the Jenkins agents of each role: node names, labels with a count, or the runner's own agent. SCT checks it against the node counts |
+| `sct.py get-lab-hosts` | Prints the agents of each role from the merged test configuration, one entry per host |
+| Hold step (library) | Holds each distinct host of `lab_hosts` once, collects the addresses the holders report, runs a body with the held hosts, ends the holders on every exit |
 | Preflight step (library) | Probes every held host over SSH, fails once with a table of all problems |
 | Hosts file step (library) | Writes and archives the hosts file, exports its name |
 | `perfRegressionParallelPipeline` lab mode | Runs the sub-test on the runner label, skips the SCT runner and cloud provisioning, as `local_agent` does in `longevityPipeline` |
-| Lab overlay | Switches the test-case to the `baremetal` backend and sets `simulated_racks` to match the RF |
+| Lab overlay | Switches the test-case to the `baremetal` backend, sets `simulated_racks` to match the RF, and sets `lab_hosts` |
 | Lab host runbook | The one-time setup of a host, and of the runner when it takes a role: test user, key, passwordless sudo, the data NIC as the default route, Docker Engine 20.10 or newer that the test user can run on loader and monitor hosts, the monitoring stack's ports free on the monitor host, SELinux on loader hosts, the `lab-baremetal` label on the eligible hosts |
 
-The sub-test runs these stages in order: sizing, hold, preflight, hosts
+The sub-test runs these stages in order: lab hosts, hold, preflight, hosts
 file, test, log collection, host cleanup, release. Lab mode runs the
 sub-tests one after another.
 
@@ -85,8 +87,9 @@ would go stale. The same command works on AWS builder agents, so no EC2 API
 lookup is needed. The runner's own address is its source address on the
 route to the held hosts. Preflight reports a host that reported no address.
 
-A host takes one or more roles. The runner's agent takes the roles that the
-role map gives it, and it is not held a second time: a single-executor agent
+A host takes one or more roles. The pipeline picks the runner agent, and
+`lab_hosts` names it with the keyword `runner`. The runner's agent takes the
+roles that `lab_hosts` gives it, and it is not held a second time: a single-executor agent
 would wait for itself until the acquire time limit. A host that two roles
 name is held once and listed under both roles in the hosts file. The
 proof-of-concept `lab-10g` layout runs the runner as a loader and the
@@ -109,6 +112,7 @@ The failure behavior:
 
 | Condition | Behavior |
 |---|---|
+| `lab_hosts` doesn't match the node counts, or the backend isn't `baremetal` | SCT's configuration check fails the run before any host is held |
 | Not every host is held before the acquire time limit | Fail the build. Free the hosts that are held |
 | A host fails preflight | Fail before the test. One report lists every host and every problem |
 | The runner branch fails | `failFast` cancels the holders still in the queue |
@@ -120,36 +124,58 @@ The failure behavior:
 
 ### Configuration
 
-The pipeline reads the existing node counts. Per-DC values add up.
+A new option of the baremetal backend, in `BaremetalConfigMixin`. It has no
+default: a run without it, or with `lab_hosts: null`, holds no host.
 
-```yaml
-n_db_nodes: "3 3"      # 6 DB hosts
-n_loaders: 4
-n_monitor_nodes: 1
+```python
+# sdcm/sct_config/types.py
+class LabHostsFromLabel(BaseModel):
+    label: str              # a Jenkins label
+    count: PositiveInt = 1  # that many different agents with the label
+
+LabHost = str | LabHostsFromLabel   # str: a Jenkins node name, or "runner"
+
+class LabHosts(BaseModel):
+    db: list[LabHost]
+    loader: list[LabHost]
+    monitor: list[LabHost] = []
+
+# sdcm/sct_config/mixins/baremetal.py
+lab_hosts: LabHosts | None = SctField(
+    description="The Jenkins agents that a lab run holds for each role. An entry is a node name, "
+                "`runner` (the agent the run is on), or a label with a count.",
+)
 ```
 
-The lab overlay sets the backend and the racks. The hosts file name comes
-from the environment, not from the overlay.
+The lab overlay sets the backend, the racks, and the hosts. The hosts file
+name comes from the environment, not from the overlay.
 
 ```yaml
 cluster_backend: baremetal
 simulated_racks: 3
+n_db_nodes: 3
+n_loaders: 2
+n_monitor_nodes: 1
+lab_hosts:
+  db:      [{label: lab-baremetal, count: 3}]
+  loader:  [runner, {label: lab-baremetal}]
+  monitor: [runner]
 ```
 
-The role map is static in the library first:
+SCT's configuration check rejects `lab_hosts` when:
 
-| Role | Jenkins label | SSH username |
-|---|---|---|
-| `runner` | a minipc label | the lab test user, when it takes a role |
-| `db` | `lab-baremetal` | the lab test user |
-| `loader` | `lab-baremetal`, or the runner | the lab test user |
-| `monitor` | the runner, or a minipc label | the lab test user |
+- the backend isn't `baremetal`,
+- the hosts of a role, a label entry counting `count`, are not the node count
+  of that role (`n_db_nodes` adds up its per-DC values),
+- an entry holds `#`, which `get-lab-hosts` keeps for its own suffixes.
 
-A role can name the runner, and two roles can name the same host. The hold
-step counts each host once.
+A role can name the runner, and two roles can name the same node name. The
+hold step counts each host once. Label entries never share a host: each one
+holds `count` agents of its own. The SSH username is the lab test user, one
+value in the library for every lab host.
 
 `lab-baremetal` is a dedicated label. It is set only on the hosts allocated
-to this work and prepared per the runbook. The role map doesn't use
+to this work and prepared per the runbook. `lab_hosts` doesn't use
 `builders_x86`, because that label is Scylla CI's whole x86 builder pool: 16
 agents, spider1-8, spider12-18 and `mini-spider1`. A sub-test would hold
 close to half of it for hours, and could land on hosts such as spider2,
@@ -161,11 +187,17 @@ creates it once. Lab mode ignores the `job_throttle_category` parameter.
 ### Inputs
 
 ```
-sct.py get-node-counts    # prints {"db": 3, "loader": 4, "monitor": 1}
+sct.py get-lab-hosts      # for the overlay above, prints:
+{"db": ["lab-baremetal#db1", "lab-baremetal#db2", "lab-baremetal#db3"],
+ "loader": ["runner", "lab-baremetal#loader1"],
+ "monitor": ["runner"]}
 ```
 
 The command takes the same test-case and overlay arguments as
-`sct.py get-db-arch`. A missing monitor count prints `0`.
+`sct.py get-db-arch`, and runs the same configuration check. It prints one
+entry per host. The text before `#` is what the holder passes to
+`node(...)`. The same entry in two roles is the same host. A run without
+`lab_hosts` fails the command.
 
 ### Outputs
 
@@ -202,20 +234,20 @@ The build description lists the runner and the held hosts.
 | A host is set up wrong | Preflight fails the run in minutes with one report |
 | A test changes the host for its other users: the disk setup, `SELINUX=disabled`, and a prune of unused Docker images when the image store is short of space (#16538) | Tell the host owners before the first run, and record it in the runbook |
 | The baremetal backend cannot reboot a node | The throughput-steps test does not reboot nodes |
-| A host's data NIC isn't its default route, so the host reports its management address and the test traffic takes the slower link | The runbook sets the data NIC as the default route. A role map entry that names the interface is deferred work |
+| A host's data NIC isn't its default route, so the host reports its management address and the test traffic takes the slower link | The runbook sets the data NIC as the default route. A `lab_hosts` entry that names the interface is deferred work |
+| A typo in a node name or a label makes its holder wait until the acquire time limit | `get-lab-hosts` prints the entries in the build log before the hold. A check of each name against the live agents is deferred work |
 
 ## Deferred work
 
-- The role map moves from the library into baremetal configuration options,
-  so each test-case or overlay picks its hosts. `get-node-counts` then
-  prints the label with each count. The design keeps the map as one lookup
-  that the hold step reads.
 - A clean boot by reboot, when the hosts get a separate boot disk. A
   rebooted agent drops its Jenkins connection, so the hold then marks the
   host temporarily offline and waits for the agent to reconnect. That needs
   script approval for the node APIs.
-- A role map entry that names the interface whose address a host reports,
-  for hosts whose data NIC isn't the default route.
+- A `lab_hosts` entry that names the interface whose address a host
+  reports, for hosts whose data NIC isn't the default route. The entry
+  models leave room for more fields.
+- A check of each node name and label against the live agents before the
+  hold, if a step that lists them needs no script approval.
 - lockable-resources, for an atomic "N agents with label X" and a view of
   who holds what, if a limit of one lab run at a time is too coarse.
 
@@ -232,8 +264,12 @@ The build description lists the runner and the held hosts.
   (build)
 - A host can take several roles and is held once. The runner's own agent
   takes roles without being held again. (build)
-- The pipeline gets the node counts from SCT, so overlays and per-DC values
-  count. (spec)
+- The agents of each role are an SCT option, `lab_hosts`, not a map in the
+  library or a pipeline parameter. Each test-case or overlay picks its hosts,
+  and SCT's configuration check keeps them in line with the node counts,
+  overlays and per-DC values included. (review)
+- The pipeline picks the runner agent, and `lab_hosts` names it `runner`.
+  The runner needs an agent before it can read the configuration. (review)
 - DB and loader hosts come from a dedicated `lab-baremetal` label, not from
   `builders_x86`, so a run never takes Scylla CI builders or a host without
   spare disks. (review)
