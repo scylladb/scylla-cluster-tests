@@ -181,6 +181,16 @@ class CommonConfigMixin(BaseModel):
         "case (artifact tests set it), since it turns a spot shortage into an on-demand purchase at several "
         "times the cost.",
     )
+    instance_provision_loader: Literal["spot", "on_demand", "spot_fleet"] | None = SctField(
+        description="instance_provision for the loader nodes: spot|on_demand|spot_fleet. Unset - the default - "
+        "follows `instance_provision`. A loader reclaimed mid-test stops the stress, so long runs on spot DB "
+        "nodes can keep the loaders on_demand. Supported backends: AWS.",
+    )
+    instance_provision_monitor: Literal["spot", "on_demand", "spot_fleet"] | None = SctField(
+        description="instance_provision for the monitor nodes: spot|on_demand|spot_fleet. Unset - the default - "
+        "follows `instance_provision`. A monitor reclaimed mid-test ends the run and loses its metrics, so long "
+        "runs on spot DB nodes can keep the monitor on_demand. Supported backends: AWS.",
+    )
     instance_type_db: String = SctField(
         description="AWS image type of the db node",
     )
