@@ -614,7 +614,7 @@ def test_rackaware_verification_non_xcloud_unchanged():
         (
             {
                 "xcloud_availability_zones": "use1-az1,use1-az2",
-                "xcloud_scaling_config": {"Mode": "xcloud"},
+                "xcloud_scaling_config": {"mode": "xcloud"},
                 "n_db_nodes": [3],
             },
             "xcloud_scaling_config",
@@ -803,19 +803,19 @@ def test_resolve_scaling_config_replaces_instance_types_with_ids(instance_types,
     cluster = _mock_cluster_for_prepare_config()
     ids = {"i8g.large": 1, "i8g.xlarge": 2}
     cluster._api_client.get_instance_id_by_name = MagicMock(side_effect=lambda **kw: ids[kw["instance_type_name"]])
-    cluster.xcloud_scaling_config = {"Mode": "xcloud", "InstanceTypes": instance_types}
+    cluster.xcloud_scaling_config = {"mode": "xcloud", "instanceTypes": instance_types}
 
     scaling_config = ScyllaCloudCluster._resolve_scaling_config(cluster)
 
-    assert scaling_config == {"Mode": "xcloud", "InstanceTypeIDs": expected_ids}
-    assert cluster.xcloud_scaling_config == {"Mode": "xcloud", "InstanceTypes": instance_types}, (
+    assert scaling_config == {"mode": "xcloud", "instanceTypeIDs": expected_ids}
+    assert cluster.xcloud_scaling_config == {"mode": "xcloud", "instanceTypes": instance_types}, (
         "original config must not be mutated"
     )
 
 
 def test_resolve_scaling_config_without_instance_types():
     cluster = _mock_cluster_for_prepare_config()
-    cluster.xcloud_scaling_config = {"Mode": "xcloud", "InstanceFamilies": ["i8g"]}
+    cluster.xcloud_scaling_config = {"mode": "xcloud", "instanceFamilies": ["i8g"]}
 
     assert ScyllaCloudCluster._resolve_scaling_config(cluster) == cluster.xcloud_scaling_config
     cluster._api_client.get_instance_id_by_name.assert_not_called()
@@ -825,12 +825,12 @@ def test_resolve_scaling_config_without_instance_types():
 @patch("sdcm.cluster_cloud.get_test_name", return_value="test")
 def test_prepare_cluster_config_sends_resolved_scaling_config(mock_test_name, mock_username):
     cluster = _mock_cluster_for_prepare_config()
-    cluster.xcloud_scaling_config = {"Mode": "xcloud", "InstanceTypes": ["i8g.large"]}
-    cluster._resolve_scaling_config = MagicMock(return_value={"Mode": "xcloud", "InstanceTypeIDs": [1]})
+    cluster.xcloud_scaling_config = {"mode": "xcloud", "instanceTypes": ["i8g.large"]}
+    cluster._resolve_scaling_config = MagicMock(return_value={"mode": "xcloud", "instanceTypeIDs": [1]})
 
     config = ScyllaCloudCluster._prepare_cluster_config(cluster, node_count=3, instance_type=None)
 
-    assert config["scaling"] == {"Mode": "xcloud", "InstanceTypeIDs": [1]}
+    assert config["scaling"] == {"mode": "xcloud", "instanceTypeIDs": [1]}
     assert config["number_of_nodes"] == 0
 
 
@@ -851,7 +851,7 @@ def test_cloud_node_accepts_every_wait_db_up_argument_of_its_base():
 def _cluster_for_scaling_update(current_config):
     cluster = _build_real_cloud_cluster()
     cluster._cluster_id = 2
-    cluster.xcloud_scaling_config = {"Mode": "xcloud", "InstanceTypes": ["i8g.xlarge"]}
+    cluster.xcloud_scaling_config = {"mode": "xcloud", "instanceTypes": ["i8g.xlarge"]}
     cluster.api_client.get_cluster_details.return_value = {"dc": {"id": 3}}
     cluster.api_client.get_cluster_dc.return_value = {
         "ID": 3,
