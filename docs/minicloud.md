@@ -464,8 +464,9 @@ Unsupported APIs:
 | Resource Graph | sct-runner listing | served by real Azure: the runner code uses `AzureService.real_cloud()`, not the redirected singleton |
 | `locations`, `vmSizes`, `resource_skus` | synthetic answer or multi-NIC validation only | not on the tested paths |
 
-The two standalone Azure jobs run on the lab KVM agent (`local_agent: true`). The PR label
-`test-provision-minicloud-azure` runs the same artifacts test on an Azure sct-runner,
+The two standalone Azure jobs and on master the Azure rolling upgrade (a `weekly-minicloud` twin
+in `configurations/triggers/rolling-upgrade.yaml`), run on the lab KVM agent (`local_agent: true`).
+The PR label `test-provision-minicloud-azure` runs the same artifacts test on an Azure sct-runner,
 `Standard_D4s_v5` as sized in `configurations/minicloud/azure.yaml`: nested virtualization on
 Azure comes with the size family, and the runner code reaches real Azure through
 `AzureService.real_cloud()` while every other ARM call stays redirected. minicloud uses the Azure
