@@ -209,7 +209,7 @@ def remote_commands(fake_remoter):
     }
 ```
 
-`fake_remoter` is the `FakeRemoter` class, and `result_map` is a class attribute, so every test that runs remote commands requests a fixture that sets it.
+`fake_remoter` is the `FakeRemoter` class, and `result_map` is a class attribute, so every test that runs remote commands requests a fixture that sets it. The autouse `fake_remoter` fixture gives each test an empty `result_map` and restores the class attribute after it. Set the map through `fake_remoter` in a function-scoped fixture or in the test.
 
 ## UT-16: Environment, Files, and Paths
 
@@ -238,7 +238,8 @@ def no_minicloud_env(monkeypatch):
         monkeypatch.delenv(var, raising=False)
 ```
 
-- **Code under test that writes `os.environ`**: call `monkeypatch.setenv(var, "")` and then `monkeypatch.delenv(var)` before the act, so monkeypatch restores the variable afterwards (#15427). `delenv` alone records nothing for an absent variable, so a value the code sets would stay for later tests.
+- **Code under test that writes `os.environ`**: under `unit_tests/unit/` the autouse `restore_environ` fixture restores `os.environ` after every test. It takes its snapshot when the test starts, so a write at module level or in a `module` or `session` fixture stays: move it into a function-scoped fixture. Under `unit_tests/integration/`, call `monkeypatch.setenv(var, "")` and then `monkeypatch.delenv(var)` before the act, so monkeypatch restores the variable afterwards (#15427). `delenv` alone records nothing for an absent variable, so a value the code sets would stay for later tests.
+- **Everything else a test changes** (a class attribute, a module global, a thread it starts) the test restores itself. The reviewer checks it with `skills/code-review/references/test-isolation.md`, which lists what the unit conftest restores and what it leaves to the test.
 - **Subprocesses** get `stdin=subprocess.DEVNULL`, so the result is the same under `pytest -s` in a terminal and in CI (#16576).
 - **Paths** are built from `tmp_path`, `test_data_dir`, or `Path(__file__)`, never relative to the working directory (#14170).
 - **Local binaries**: a subprocess that runs a local binary or one of our scripts still makes a unit test (#14752). A binary that the hydra image lacks gets a `pytest.skip` when `shutil.which` doesn't find it.
@@ -256,21 +257,22 @@ def config_file(tmp_path):
 
 ## UT-17: Clear Singleton State
 
-Classes with `metaclass=Singleton` (`NodeLoadInfoServices`, `AdaptiveTimeoutStore` subclasses, `AzureService`) keep state for the whole worker process. Clear it in an `autouse` fixture before and after `yield`.
+Classes with `metaclass=Singleton` (`NodeLoadInfoServices`, `AdaptiveTimeoutStore` subclasses, `AzureService`) keep state for the whole worker process. Under `unit_tests/unit/` the autouse `restore_singletons` fixture restores the `Singleton` registry after every test, so an instance that a test creates is dropped. An instance that existed before the test (built at import time or by a wider-scoped fixture) stays, with the state the test put in it. Save that state and restore it after `yield`, or replace the instance for the test.
 
 **Symptom:** tests pass with `-n0` and fail with `-n2`, with stale node names or cached values.
 
 ```python
 @pytest.fixture(autouse=True)
-def clear_node_load_info_services_singleton():
-    """Start and end each test with an empty NodeLoadInfoServices cache."""
-    NodeLoadInfoServices()._services.clear()
+def isolate_node_load_info_services_singleton():
+    """Give each test its own NodeLoadInfoServices cache and put the original back."""
+    services = NodeLoadInfoServices()._services
+    NodeLoadInfoServices()._services = {}
     yield
-    NodeLoadInfoServices()._services.clear()
+    NodeLoadInfoServices()._services = services
 ```
 
-- Clear before the test as well as after it. Another fixture or module (such as `FakeTester`, which builds a `NemesisNodeAllocator`) may create the Singleton and never clear it, and under `-n2` the next test on that worker inherits it (#15996).
-- When the test needs a fresh instance, drop the instance itself before and after, as `test_config.py` does: `Singleton._instances.pop(AzureService, None)`.
+- Swap before the test, not only after it. Another fixture or module (such as `FakeTester`, which builds a `NemesisNodeAllocator`) may create the Singleton and never clear it, and under `-n2` the next test on that worker inherits it (#15996).
+- When the test needs a fresh instance, drop the existing one first: `Singleton._instances.pop(AzureService, None)`. `restore_singletons` puts the registry back after the test. Remove only the class the test owns, and keep `Cls._instances` itself unassigned: `Cls._instances = {}` puts a second registry on the class, which stays for the session.
 - Fix a race between tests by isolating the state in a fixture. Don't reset shared state inside a helper (#14872, #15219). `@pytest.mark.xdist_group("<name>")` groups tests only under `--dist loadgroup`, which `sct.py integration-tests` passes and `sct.py unit-tests` does not, so it is a last resort for integration tests, with the reason in the docstring.
 - A Singleton with no public reset is the one place a fixture touches a private attribute such as `_services`. Don't add a reset to `sdcm/` just for tests (UT-20).
 - Put the fixture in `conftest.py` when several modules share the Singleton.
