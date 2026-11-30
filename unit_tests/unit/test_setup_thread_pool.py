@@ -13,12 +13,14 @@
 
 """setUp's cluster setup thread pool stops cluster setup when setUp fails (SCT-1734)."""
 
+import logging
 import threading
 import time
 import unittest.mock
 
 import pytest
 
+from sdcm import tester
 from sdcm.test_config import TestConfig
 from sdcm.tester import ClusterTester, CriticalTestFailure, cluster_setup_thread_pool
 
@@ -52,12 +54,28 @@ def _fail_while_a_task_runs(exc: BaseException, task, futures: dict) -> None:
         raise exc
 
 
-def test_a_critical_failure_does_not_wait_for_running_tasks(release):
-    """A CRITICAL event's CriticalTestFailure leaves setUp at once, as the SIGUSR2 handler raises it there."""
+def test_a_critical_failure_waits_for_running_tasks_to_stop():
+    """After a CRITICAL event, setUp waits for the running task, which stops once cluster setup is stopped."""
+    futures = {}
+
+    with pytest.raises(CriticalTestFailure):
+        _fail_while_a_task_runs(
+            CriticalTestFailure("Critical Error has failed the test"),
+            lambda: TestConfig.STOP_CLUSTER_SETUP.wait(TASK_BLOCK_SEC),
+            futures,
+        )
+
+    assert futures["running"].done()
+    assert futures["queued"].cancelled()
+
+
+def test_a_critical_failure_stops_waiting_for_a_stuck_task(release, monkeypatch, caplog):
+    """A task that doesn't stop holds setUp only CLUSTER_SETUP_STOP_TIMEOUT seconds, so tearDown still runs."""
+    monkeypatch.setattr(tester, "CLUSTER_SETUP_STOP_TIMEOUT", 0.5)
     futures = {}
 
     start = time.perf_counter()
-    with pytest.raises(CriticalTestFailure):
+    with caplog.at_level(logging.WARNING, logger=tester.TEST_LOG.name), pytest.raises(CriticalTestFailure):
         _fail_while_a_task_runs(
             CriticalTestFailure("Critical Error has failed the test"), lambda: release.wait(TASK_BLOCK_SEC), futures
         )
@@ -66,6 +84,9 @@ def test_a_critical_failure_does_not_wait_for_running_tasks(release):
     assert futures["queued"].cancelled()
     assert not futures["running"].done()
     assert TestConfig.STOP_CLUSTER_SETUP.is_set()
+    assert "1 cluster setup thread(s) still running 0.5 s after the test was killed; tearDown starts anyway" in (
+        caplog.messages
+    )
 
 
 def test_an_ordinary_failure_waits_for_running_tasks_after_stopping_cluster_setup():

@@ -27,7 +27,8 @@ import traceback
 import unittest
 from collections import defaultdict
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from concurrent.futures import wait as wait_for_futures
 from contextlib import contextmanager
 from copy import deepcopy
 from functools import cache, partial, wraps
@@ -301,25 +302,29 @@ def teardown_on_exception(method):
     def wrapper(*args, **kwargs):
         try:
             return method(*args, **kwargs)
-        except Exception as exc:
-            # Provisioning errors are always forced to CRITICAL to trigger
-            # EventsAnalyzer interrupts (exc.severity is NOT preserved for them).
-            # Non-provisioning exceptions forward exc.severity when present;
-            # otherwise leave as None so TestFrameworkEvent defaults to ERROR.
-            if isinstance(exc, (ProvisionError, ProvisionUnrecoverableError)):
-                severity = Severity.CRITICAL
-            else:
-                severity = getattr(exc, "severity", None)
-            TestFrameworkEvent(
-                source=args[0].__class__.__name__,
-                source_method="SetUp",
-                exception=exc,
-                severity=severity,
-            ).publish_or_dump()
-            # A spot preemption that reached setUp is final - the on-demand fallback already had its chance - so
-            # report it as one: `spot-retry-decision` only reads SpotTerminationEvent (SCT-707).
-            if preemption := _chained_preemption(exc):
-                SpotTerminationEvent(node="provisioning", message=str(preemption)).publish_or_dump()
+        except (Exception, CriticalTestFailure) as exc:
+            # The SIGUSR2 handler raises CriticalTestFailure once a CRITICAL event killed the test, and that event is
+            # already published and the failure recorded. unittest skips tearDown after a failed setUp, so this is
+            # where it runs for a test killed during setUp (SCT-1734).
+            if not isinstance(exc, CriticalTestFailure):
+                # Provisioning errors are always forced to CRITICAL to trigger
+                # EventsAnalyzer interrupts (exc.severity is NOT preserved for them).
+                # Non-provisioning exceptions forward exc.severity when present;
+                # otherwise leave as None so TestFrameworkEvent defaults to ERROR.
+                if isinstance(exc, (ProvisionError, ProvisionUnrecoverableError)):
+                    severity = Severity.CRITICAL
+                else:
+                    severity = getattr(exc, "severity", None)
+                TestFrameworkEvent(
+                    source=args[0].__class__.__name__,
+                    source_method="SetUp",
+                    exception=exc,
+                    severity=severity,
+                ).publish_or_dump()
+                # A spot preemption that reached setUp is final - the on-demand fallback already had its chance - so
+                # report it as one: `spot-retry-decision` only reads SpotTerminationEvent (SCT-707).
+                if preemption := _chained_preemption(exc):
+                    SpotTerminationEvent(node="provisioning", message=str(preemption)).publish_or_dump()
             TEST_LOG.exception("Exception in %s. Will call tearDown", method.__name__)
             # Try to initialize Argus if it hasn't been done yet, so the failure
             # is reported with proper TEST_ERROR status.
@@ -447,22 +452,53 @@ def critical_failure_handler(signum, frame):
 signal.signal(signal.SIGUSR2, critical_failure_handler)
 
 
+#: How long setUp waits, after a CRITICAL event, for its cluster setup threads to stop before tearDown starts anyway.
+#: A thread waiting in wait_for_init stops within about 5 s; one blocked elsewhere may not stop at all.
+CLUSTER_SETUP_STOP_TIMEOUT = 60
+
+
+class _FutureTrackingThreadPool(ThreadPoolExecutor):
+    """A ThreadPoolExecutor that keeps the futures of the tasks submitted to it."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.submitted: list[Future] = []
+
+    def submit(self, fn, /, *args, **kwargs) -> Future:
+        future = super().submit(fn, *args, **kwargs)
+        self.submitted.append(future)
+        return future
+
+
 @contextmanager
 def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
-    """SetUp's thread pool for creating the clusters, which stops cluster setup when the block fails.
+    """Thread pool in which setUp creates the clusters, and which stops cluster setup when the block fails.
 
     On a failure it sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, and
-    cancels the tasks that haven't started. On CriticalTestFailure it doesn't wait for the running threads at all:
-    a plain `with ThreadPoolExecutor()` block waits for them, which kept a test killed during setUp running until
-    its cluster finished starting, up to an hour (SCT-1734). On any other failure it waits, so tearDown never runs
-    while a setup thread still works on the nodes.
+    cancels the tasks that haven't started. A plain `with ThreadPoolExecutor()` block waits for the running threads
+    without stopping them, which kept a test killed during setUp running until its cluster finished starting, up to
+    an hour (SCT-1734). On CriticalTestFailure it waits for them at most CLUSTER_SETUP_STOP_TIMEOUT seconds, so
+    tearDown, which runs next, doesn't race them unless one is stuck. On any other failure it waits for them.
     """
-    executor = ThreadPoolExecutor(max_workers=max_workers)
+    executor = _FutureTrackingThreadPool(max_workers=max_workers)
     try:
         yield executor
-    except BaseException as exc:
+    except CriticalTestFailure:
         TestConfig.STOP_CLUSTER_SETUP.set()
-        executor.shutdown(wait=not isinstance(exc, CriticalTestFailure), cancel_futures=True)
+        executor.shutdown(wait=False, cancel_futures=True)
+        # wait() only counts a cancelled future as done once the executor has processed the cancel
+        running = [future for future in executor.submitted if not future.cancelled()]
+        _, still_running = wait_for_futures(running, timeout=CLUSTER_SETUP_STOP_TIMEOUT)
+        if still_running:
+            TEST_LOG.warning(
+                "%d cluster setup thread(s) still running %s s after the test was killed; tearDown starts anyway",
+                len(still_running),
+                CLUSTER_SETUP_STOP_TIMEOUT,
+            )
+        raise
+    except BaseException:
+        TestConfig.STOP_CLUSTER_SETUP.set()
+        executor.shutdown(wait=True, cancel_futures=True)
         raise
     executor.shutdown(wait=True)
 
