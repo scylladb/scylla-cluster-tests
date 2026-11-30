@@ -30,9 +30,11 @@ scylla_d_overrides_files:
   - configurations/minicloud/scylla.d/io.conf
   - configurations/minicloud/scylla.d/io_properties.yaml
 
-# The emulator has no capacity limits, so a capacity fallback can only mask a real bug —
-# and minicloud rejects DescribeVpcPeeringConnections (region ranking) outright. Keeps the
-# aws_config.yaml defaults (both true for aws) from re-enabling fallback under minicloud.
+# The emulator runs out of capacity only where minicloud_exhausted_capacity says so, so by
+# default a capacity fallback can only mask a real bug — and minicloud rejects
+# DescribeVpcPeeringConnections (region ranking) outright. Keeps the aws_config.yaml defaults
+# (both true for aws) from re-enabling fallback under minicloud; a run that tests the AZ
+# fallback sets SCT_FALLBACK_TO_NEXT_AVAILABILITY_ZONE=true with an exhausted zone.
 fallback_to_next_availability_zone: false
 fallback_to_next_region: false
 

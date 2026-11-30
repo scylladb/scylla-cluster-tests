@@ -666,6 +666,21 @@ def test_prepare_regions_configures_every_region(tmp_path):
     assert mock_region_cls.return_value.configure.call_count == 3
 
 
+@pytest.mark.parametrize("scopes", [[], ["spot:us-east-1a"]])
+def test_prepare_regions_applies_exhausted_capacity(tmp_path, scopes):
+    """Empty scopes are applied too: they clear what a reused emulator kept from an earlier run."""
+    config = MinicloudConfig(regions=["us-east-1"], exhausted_capacity=scopes, state_dir=str(tmp_path), port=5123)
+    manager = MinicloudManager(config=config)
+
+    with (
+        patch("sdcm.utils.minicloud.manager.AwsRegion"),
+        patch("sdcm.utils.minicloud.manager.apply_minicloud_exhausted_capacity") as mock_apply,
+    ):
+        manager.prepare_regions()
+
+    mock_apply.assert_called_once_with(scopes, "http://localhost:5123")
+
+
 def test_prepare_regions_calls_configure(tmp_path):
     """prepare_regions configures the single configured region once."""
     config = MinicloudConfig(regions=["eu-west-1"], state_dir=str(tmp_path))

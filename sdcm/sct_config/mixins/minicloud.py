@@ -68,6 +68,13 @@ class MinicloudConfigMixin(BaseModel):
         "limitations (no EIP, graceful TerminateInstances). Example: http://localhost:5000",
         appendable=False,
     )
+    minicloud_exhausted_capacity: StringOrList = SctField(
+        description="AWS scopes minicloud reports as having no capacity, to exercise the AZ and "
+        "spot-to-on-demand fallback. Each is `[spot:|on-demand:]<region or zone>`, e.g. "
+        "'spot:eu-west-1a' or 'on-demand:eu-west-1a'. RunInstances there fails with InsufficientInstanceCapacity and "
+        "spot requests stay open with capacity-not-available. Needs a minicloud image with "
+        "/minicloud/capacity (scylladb/minicloud#456)",
+    )
     minicloud_gcs_bucket: String = SctField(
         description="GCS bucket for minicloud GCE image staging. Empty means derive "
         "<project>-minicloud-staging and create it on demand",

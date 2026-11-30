@@ -481,6 +481,8 @@ minicloud_lock_guest_memory: true
 minicloud_s3_passthrough_buckets: 'scylla-qa-keystore,cloudius-jenkins-test,downloads.scylladb.com,scylla-qa-team'
 # Empty = prepare every SCT-supported AWS region (~2s each)
 minicloud_regions: ''
+# Empty = every AWS scope has capacity; e.g. 'spot:eu-west-1a' to test the spot fallback
+minicloud_exhausted_capacity: ''
 # Empty = derive <project>-minicloud-staging and create on demand
 minicloud_gcs_bucket: ''
 # Resource group for minicloud temporary image-export disk; SCT ensures it exists at start, never deletes it
