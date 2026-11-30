@@ -59,8 +59,8 @@ Located in `docs/standards/testing/`.
 #### Unit tests (`standards/testing/unit-tests.md`)
 Top-level pytest functions with plain asserts, fixtures and parametrize, the
 `unit_tests/unit/` and `unit_tests/integration/` locations with the
-`integration` marker, running the touched tests, and a test for new logic and
-for each bug fix.
+`integration` marker, running the touched tests, restoring the state a test
+changes, and a test for new logic and for each bug fix.
 
 ### Configuration standards
 
