@@ -17,7 +17,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel
 
-from sdcm.sct_config.types import SctField, String, StringOrList
+from sdcm.sct_config.types import LabHosts, SctField, String, StringOrList
 
 
 class BaremetalConfigMixin(BaseModel):
@@ -52,3 +52,28 @@ class BaremetalConfigMixin(BaseModel):
     s3_baremetal_config: String = SctField(
         description="Configuration for S3 in baremetal setups. This includes details such as endpoint URL, access key, secret key, and bucket name.",
     )
+    lab_hosts: LabHosts | None = SctField(
+        description="The Jenkins agents that a lab run holds for each role. An entry is a node name, "
+        "`runner` (the agent the run is on), or a label with a count. "
+        "The hosts of each role must match `n_db_nodes`, `n_loaders` and `n_monitor_nodes`.<br>"
+        "YAML example:<br>"
+        "lab_hosts:<br>"
+        "&nbsp;&nbsp;db: [{label: lab-baremetal, count: 3}]<br>"
+        "&nbsp;&nbsp;loader: [runner, {label: lab-baremetal}]<br>"
+        "&nbsp;&nbsp;monitor: [runner]",
+    )
+
+    def validate_lab_hosts(self) -> None:
+        """Reject `lab_hosts` on another backend, with more than one DC, or when a role's hosts differ from its node count."""
+        if not (lab_hosts := self.lab_hosts):
+            return
+        if (backend := self.cluster_backend) != "baremetal":
+            raise ValueError(f"lab_hosts needs cluster_backend: baremetal, got {backend!r}")
+        entries = lab_hosts.entries()
+        for role, count_param in (("db", "n_db_nodes"), ("loader", "n_loaders"), ("monitor", "n_monitor_nodes")):
+            counts = getattr(self, count_param) or []
+            if len(counts) > 1:
+                raise ValueError(f"lab_hosts runs one DC, but {count_param} is {counts}")
+            expected = sum(counts)
+            if (hosts := len(entries[role])) != expected:
+                raise ValueError(f"lab_hosts names {hosts} {role} host(s), but {count_param} is {expected}")

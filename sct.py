@@ -1814,6 +1814,37 @@ def estimate_cost(config_files, backend, duration, output_file, report_to_argus)
     sys.exit(0)
 
 
+@cli.command("get-lab-hosts", help="Print the Jenkins agents a lab run holds for each role, as JSON")
+@click.argument("config_files", type=str, default="")
+@click.option("-b", "--backend", type=click.Choice(available_backends))
+@click.option(
+    "-o", "--output-file", type=click.Path(dir_okay=False), help="Write the JSON here; stdout also holds SCT's log"
+)
+def get_lab_hosts(config_files, backend, output_file):
+    """Print `lab_hosts` with one entry per host, after checking it against the backend and the node counts.
+
+    A label entry prints as `<label>#<role><n>`; the text before `#` is what the hold step passes to `node(...)`.
+    """
+    add_file_logger()
+
+    if backend:
+        os.environ["SCT_CLUSTER_BACKEND"] = backend
+    if config_files:
+        os.environ["SCT_CONFIG_FILES"] = config_files
+    config = SCTConfiguration()
+
+    if not config.lab_hosts:
+        raise click.ClickException("the test configuration has no lab_hosts")
+    try:
+        config.validate_lab_hosts()
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    entries = json.dumps(config.lab_hosts.entries())
+    if output_file:
+        Path(output_file).write_text(entries)
+    click.echo(entries)
+
+
 @cli.command("get-db-arch", help="Detect CPU architecture (x86_64 or arm64) for the DB instance type from config")
 @click.argument("config_files", type=str, default="")
 @click.option("-b", "--backend", type=click.Choice(available_backends))

@@ -1831,6 +1831,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
         if backend == "baremetal" and self.get("use_mgmt"):
             # Manager brings a running Scylla, its ports and timers onto the monitor host other jobs share
             raise ValueError("use_mgmt isn't supported on the baremetal backend, set use_mgmt: false")
+        self.validate_lab_hosts()
 
         if self.get("n_db_nodes"):
             self._validate_seeds_number()
