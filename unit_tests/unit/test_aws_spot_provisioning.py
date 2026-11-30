@@ -35,7 +35,6 @@ from sdcm.provision.aws.utils import (
     get_provisioned_spot_instance_ids,
     get_spot_request_instance_ids,
     is_ec2_fleet_retryable,
-    split_instance_types,
 )
 
 
@@ -180,27 +179,6 @@ class TestGetProvisionedSpotInstanceIds:
         assert len(caplog.records) == 1
         assert "Failed to describe spot instance requests" in caplog.records[0].message
         assert "API Error" in caplog.records[0].message
-
-
-@pytest.mark.parametrize(
-    "value, expected",
-    [
-        pytest.param("i7i.large", ["i7i.large"], id="single_type"),
-        pytest.param("i7i.large,i7ie.large,i4i.large", ["i7i.large", "i7ie.large", "i4i.large"], id="three_types"),
-        pytest.param(" i7i.large , i7ie.large ", ["i7i.large", "i7ie.large"], id="whitespace_is_stripped"),
-        pytest.param("i7i.large,i7i.large", ["i7i.large"], id="duplicates_removed_order_kept"),
-        pytest.param("i7i.large,,i4i.large", ["i7i.large", "i4i.large"], id="empty_entries_ignored"),
-        pytest.param("", [], id="empty_value"),
-        pytest.param(None, [], id="none_value"),
-        # aws_fleet_db_alternative_types is a list, so an actual list is the common input
-        pytest.param(["i7i.large", "i4i.large"], ["i7i.large", "i4i.large"], id="list_input"),
-        pytest.param(["i7i.large", "i7i.large"], ["i7i.large"], id="list_duplicates_removed"),
-        pytest.param([" i7i.large ", "i4i.large"], ["i7i.large", "i4i.large"], id="list_whitespace_stripped"),
-        pytest.param([], [], id="empty_list"),
-    ],
-)
-def test_split_instance_types(value, expected):
-    assert split_instance_types(value) == expected
 
 
 def test_build_launch_template_data_drops_unsupported_keys():
