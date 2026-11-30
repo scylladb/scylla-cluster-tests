@@ -39,8 +39,9 @@
 #   SCT_N_DB_NODES / SCT_CLUSTER_TARGET_SIZE - scale flavor: grow further on a bigger host.
 #                             Every added db node costs another minicloud_lightweight_memory.
 #
-# The container is started via `sct.py start-minicloud` (keep_alive), which owns
-# preflight, host networking, region preparation and health checks.
+# `sct.py minicloud preflight` fails fast on the host traps (kvm group, memlock, firewalld zone,
+# port 5000, disk), then `sct.py minicloud up` (keep_alive) starts the container and owns host
+# networking, region preparation and health checks.
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -167,7 +168,7 @@ else
 fi
 
 # minicloud.yaml goes after the test-case so its values win, then the backend overlay.
-# start-minicloud gets the same list, so the memory preflight sizes the test that actually runs.
+# preflight and up get the same list, so the memory preflight sizes the test that actually runs.
 # The ${a[@]+...} form keeps an empty array legal under set -u in bash 3.2, the macOS /bin/bash.
 CONFIGS=("$TEST_CASE" ${EXTRA_CONFIGS[@]+"${EXTRA_CONFIGS[@]}"} configurations/minicloud.yaml ${BACKEND_CONFIGS[@]+"${BACKEND_CONFIGS[@]}"})
 # An arm64 host runs arm64 guests - see configurations/minicloud/arm64.yaml.
@@ -186,7 +187,15 @@ done
 echo "=== minicloud $FLAVOR test | backend=$BACKEND mode=$MODE ==="
 echo "=== configs: ${CONFIGS[*]} ==="
 
-"${RUNNER[@]}" start-minicloud -b "$BACKEND" "${CONFIG_ARGS[@]}"
+# The host traps are checked on the host, never in hydra: the container cannot see this user's
+# groups or limits. Direct mode adds the test's memory budget.
+if [[ "$MODE" == "hydra" ]]; then
+    python3 -m sdcm.utils.minicloud.host preflight
+else
+    uv run sct.py minicloud preflight -b "$BACKEND" "${CONFIG_ARGS[@]}"
+fi
+
+"${RUNNER[@]}" minicloud up -b "$BACKEND" "${CONFIG_ARGS[@]}"
 
 # minicloud0 exists now.
 # In hydra mode, apply the firewalld zone from the host; direct mode already handled it.

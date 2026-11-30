@@ -21,10 +21,10 @@ set -euo pipefail
 cleanup_on_failure() {
     local exit_code=$?
     if [[ $exit_code -ne 0 ]]; then
-        echo "Provisioning failed (exit $exit_code) — stopping minicloud container..."
-        docker rm -f minicloud 2>/dev/null || true
+        echo "Provisioning failed (exit $exit_code) — saving the minicloud logs and stopping it..."
+        uv run sct.py minicloud down --logs-dir minicloud-logs || true
     else
-        echo "minicloud left running for the next stage; stop it with: docker rm -f minicloud"
+        echo "minicloud left running for the next stage; stop it with: uv run sct.py minicloud down"
     fi
 }
 trap cleanup_on_failure EXIT
@@ -44,15 +44,10 @@ export SCT_APPEND_SCYLLA_ARGS="${SCT_APPEND_SCYLLA_ARGS:---memory 256M}"
 export SCT_TEST_ID="${SCT_TEST_ID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
 echo "Using test_id: ${SCT_TEST_ID}"
 
-docker rm -f minicloud 2>/dev/null || true
+CONFIG_ARGS=(--config test-cases/minicloud-provision-test.yaml --config configurations/minicloud.yaml)
 
-uv run sct.py start-minicloud \
-    -b aws \
-    --config test-cases/minicloud-provision-test.yaml \
-    --config configurations/minicloud.yaml
+uv run sct.py minicloud down
+uv run sct.py minicloud preflight -b aws "${CONFIG_ARGS[@]}"
+uv run sct.py minicloud up -b aws "${CONFIG_ARGS[@]}"
 
-uv run sct.py provision-resources \
-    -b aws \
-    -t longevity_test.LongevityTest.test_custom_time \
-    --config test-cases/minicloud-provision-test.yaml \
-    --config configurations/minicloud.yaml
+uv run sct.py provision-resources -b aws -t longevity_test.LongevityTest.test_custom_time "${CONFIG_ARGS[@]}"

@@ -34,7 +34,7 @@ everywhere: an exported-but-empty variable never blanks out a resolved default.
 
 Once active, `tester.py` builds a `MinicloudManager` that preflights, starts the container and
 prepares regions by itself. In CI the container is instead started up front by
-`hydra start-minicloud` with `keep_alive`, because the pipeline's provision/collect/clean stages
+`hydra minicloud up` with `keep_alive`, because the pipeline's provision/collect/clean stages
 are separate hydra invocations that all need to reach the same live endpoint.
 
 ## Configuration
@@ -255,10 +255,29 @@ because `firewall-cmd --reload` clears the setting. It runs on the host rather t
 hydra container: the TUN device can be created from the container (it is privileged and shares
 the host's network namespace), but firewalld is a host daemon accessed over D-Bus and
 `firewall-cmd` is not in the hydra image. `scripts/run-minicloud-test.sh` and the *Start
-Minicloud* pipeline stage both call it; a direct (non-containerised) `sct.py start-minicloud`
+Minicloud* pipeline stage both call it; a direct (non-containerised) `sct.py minicloud up`
 does the same work in `sdcm/utils/minicloud/networking.py`.
 If you configure networking with a boot-time unit, that unit must include:
 `firewall-cmd --zone=trusted --change-interface=minicloud0`.
+
+### The `sct.py minicloud` commands
+
+One command group runs the lifecycle for the Jenkins pipelines, `scripts/run-minicloud-*.sh` and
+the `downscaling-for-minicloud` skill. Each one takes `-b BACKEND -c CONFIG...`, prints JSON with
+`--json`, and changes nothing with `--dry-run`.
+
+| Command | Does |
+|---|---|
+| `sct.py minicloud preflight` | Fails fast on the host traps: `/dev/kvm` writable by this process (the `kvm` group of a session started before `usermod` is not enough), the docker daemon, the memlock limit for rootless docker, `minicloud0` and its routes, the firewalld zone (a `firewall-cmd --reload` drops it), port 5000, `USER`/`HOME`, disk. With `-c` it also checks the test's memory budget and the overlay |
+| `sct.py minicloud up` | Starts the container with `keep_alive` and prepares the backend. `start-minicloud` is the same command under its old name |
+| `sct.py minicloud down` | Saves the container log and this run's guest serial logs to `--logs-dir`, then removes the container. `--keep` leaves it running |
+| `sct.py minicloud reclaim` | Frees the state dir on a long-lived host: the container, old guest disks, and the image cache by last use and size. `--at-end` removes this run's guest disks |
+
+The host checks and `down`/`reclaim` live in `sdcm/utils/minicloud/host.py`, which is stdlib only
+and runs on Python 3.9 or later. A Jenkins agent runs them with its own `python3`
+(`python3 -m sdcm.utils.minicloud.host preflight|down|reclaim`), outside hydra: they check the agent
+process itself, which a hydra container cannot see. `up` needs the resolved SCT configuration and
+runs in hydra.
 
 ### Running on macOS
 
@@ -321,15 +340,15 @@ connect-timeouts. Constants: `MINICLOUD_REGION_INDEX_OFFSET`, `MINICLOUD_GCE_*`,
 
 ```bash
 # start the container and prepare regions (keep_alive - survives across hydra invocations)
-./docker/env/hydra.sh start-minicloud -b aws -c test-cases/minicloud-provision-test.yaml -c configurations/minicloud.yaml
+./docker/env/hydra.sh minicloud up -b aws -c test-cases/minicloud-provision-test.yaml -c configurations/minicloud.yaml
 
 # then run any SCT command against it
 export SCT_MINICLOUD_ENDPOINT_URL=http://localhost:5000
 ./docker/env/hydra.sh run-test artifacts_test --backend aws
 ```
 
-`scripts/run-minicloud-test.sh` is the single local entry point - it starts the container via
-`sct.py start-minicloud` and runs the chosen flavor (`-f ami|repo|provision|upgrade`) on the chosen
+`scripts/run-minicloud-test.sh` is the single local entry point - it checks the host with
+`sct.py minicloud preflight`, starts the container with `sct.py minicloud up` and runs the chosen flavor (`-f ami|repo|provision|upgrade`) on the chosen
 backend (`-b aws|gce|azure`), directly or through hydra (`-m direct|hydra`), layering
 `configurations/minicloud.yaml` for you.
 
@@ -406,7 +425,7 @@ SCT_AZURE_IMAGE_DB=scylladb1631195365807:scylladb-enterprise-vm:scylla-enterpris
   scripts/run-minicloud-test.sh -f ami -b azure
 ```
 
-`./docker/env/hydra.sh start-minicloud -b azure` only starts the container. The script and the
+`./docker/env/hydra.sh minicloud up -b azure` only starts the container. The script and the
 Azure jobs layer `configurations/minicloud.yaml` and then `configurations/minicloud/azure.yaml`
 after the test-case.
 
@@ -548,15 +567,17 @@ pre-created by a boot-time unit (preferred - no sudo needed at run time) or pass
 on firewalld hosts, `minicloud0` in the `trusted` zone (done on the agent by
 `scripts/minicloud-firewalld-zone.sh` given passwordless sudo, or by the boot-time unit - see
 [Running locally](#running-locally));
-`USER`/`HOME` set and `$HOME` writable with >=80 GiB free; `numExecutors=1` + exclusive mode,
+`USER`/`HOME` set and `$HOME` writable with >=80 GiB free; `python3` 3.9 or later on `PATH`
+(the preflight, teardown and reclaim run `sdcm/utils/minicloud/host.py` with it); `numExecutors=1` + exclusive mode,
 which is what serialises the host singletons (port 5000, the Azure TLS port 5443, the container
 name, `minicloud0`);
 egress to docker.io, ghcr.io, github.com, amazonaws.com, argus.scylladb.com,
 downloads.scylladb.com, and for the Azure jobs also login.microsoftonline.com (Entra ID),
 management.azure.com (ARM) and the blob host of the image export's SAS URL
-(`*.blob.storage.azure.net`). The *Minicloud Preflight* stage verifies what a shell on the agent can
-see - /dev/kvm writability, the docker daemon, `minicloud0` and its routes, the firewalld zone,
-port 5000 ownership, `USER`/`HOME`, disk headroom - and reports every problem in one pass. It does
+(`*.blob.storage.azure.net`). The *Minicloud Preflight* stage runs the `sct.py minicloud preflight`
+host checks on the agent - /dev/kvm writability, the docker daemon, the memlock limit, `minicloud0`
+and its routes, the firewalld zone, port 5000 ownership, `USER`/`HOME`, disk headroom - and reports
+every problem in one pass. It does
 not check port 5443. `numExecutors=1`, exclusive
 mode and the egress list stay manual agent configuration: nothing in the build can check them.
 

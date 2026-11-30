@@ -41,7 +41,7 @@ if ! curl -sf "${MINICLOUD_ENDPOINT}" -d "Action=DescribeVpcs&Version=2016-11-15
     echo "Refusing to run clean-resources: without a reachable minicloud, boto3 would" >&2
     echo "target real AWS and these filters would match real instances." >&2
     echo "" >&2
-    echo "Start it first:  uv run sct.py start-minicloud" >&2
+    echo "Start it first:  uv run sct.py minicloud up" >&2
     exit 1
 fi
 
@@ -82,18 +82,12 @@ echo "+ sct.py clean-resources ${CLEAN_ARGS[*]} $*"
 uv run sct.py clean-resources "${CLEAN_ARGS[@]}" "$@"
 
 # clean-resources only removes what the cloud API knows about. minicloud additionally
-# keeps per-VM state on the host, which it will not touch - report it rather than
-# deleting, since the AMI cache next to it is expensive to rebuild.
-# SCT_MINICLOUD_STATE_DIR is the env form of the minicloud_state_dir config option; the bare
-# name stays accepted so an older shell/CI export keeps working.
-STATE_DIR="${SCT_MINICLOUD_STATE_DIR:-${MINICLOUD_STATE_DIR:-${HOME}/.cache/minicloud}}"
-if [[ -d "${STATE_DIR}/instances" ]]; then
-    leftover=$(find "${STATE_DIR}/instances" -mindepth 1 -maxdepth 1 | wc -l)
-    if [[ "${leftover}" -gt 0 ]]; then
-        echo ""
-        echo "NOTE: ${leftover} VM state dir(s) remain under ${STATE_DIR}/instances"
-        echo "      clean-resources does not remove these. To clear them:"
-        echo "        docker rm -f minicloud && rm -rf ${STATE_DIR}/instances/*"
-        echo "      Keep ${STATE_DIR}/amis - re-downloading images is slow."
-    fi
+# keeps per-VM state on the host, which it will not touch - list it rather than delete it.
+# The reclaim below keeps the image cache (amis/), which is slow to rebuild.
+# The bare MINICLOUD_STATE_DIR stays accepted so an older shell/CI export keeps working.
+if [[ -z "${SCT_MINICLOUD_STATE_DIR:-}" && -n "${MINICLOUD_STATE_DIR:-}" ]]; then
+    export SCT_MINICLOUD_STATE_DIR="${MINICLOUD_STATE_DIR}"
 fi
+echo ""
+echo "Host-side minicloud state left behind (clear it with: uv run sct.py minicloud down && uv run sct.py minicloud reclaim --at-end):"
+uv run sct.py minicloud reclaim --at-end --dry-run

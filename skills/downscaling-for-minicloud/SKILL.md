@@ -125,17 +125,19 @@ Layer order matters, and `configurations/minicloud.yaml` goes **last**:
 SCT_SCYLLA_VERSION=2026.2 scripts/run-minicloud-test.sh -f provision -b aws
 
 # anything else: same config list for every phase
-uv run sct.py start-minicloud -b aws -c <test-case> -c <overlay> -c configurations/minicloud.yaml
+uv run sct.py minicloud preflight -b aws -c <test-case> -c <overlay> -c configurations/minicloud.yaml
+uv run sct.py minicloud up -b aws -c <test-case> -c <overlay> -c configurations/minicloud.yaml
 uv run sct.py run-test <module.Class.method> --backend aws -c <test-case> -c <overlay> -c configurations/minicloud.yaml
 ```
 
 **Export `SCT_MINICLOUD_ENDPOINT_URL` for every invocation.** Each `sct.py` call is a separate
-process; `start-minicloud` sets the endpoint inside its own environment and that does not reach
+process; `minicloud up` sets the endpoint inside its own environment and that does not reach
 `run-test`. Without it, `is_minicloud_active()` is false and boto3 provisions against **real
 AWS** — real instances, real money — with a log that looks almost identical. A DB node whose
 private IP is `10.4.x.x` rather than `10.164.x.x` in `eu-west-1` is a run on the real cloud.
 
-Teardown runs **after** log collection — removing the container kills every guest with it.
+Teardown (`sct.py minicloud down`) runs **after** log collection — removing the container kills
+every guest with it.
 
 For anything you will run twice, generate a phase runner:
 [run-script-template.md](references/run-script-template.md).
@@ -150,7 +152,8 @@ SCT_SCYLLA_VERSION=2026.2 uv run sct.py conf -b aws \
 Resolves the whole merge, runs `verify_configuration()` and `check_required_files()`, and
 prints every resolved value. Check the node counts against your budget here. A version must be
 supplied or `conf` stops at `_check_version_supplied`. `conf` validates the *configuration*;
-the overlay and the memory budget are checked later, by `start-minicloud`.
+the host traps, the overlay and the memory budget are checked by `sct.py minicloud preflight`
+with the same `-c` list, still without booting anything.
 
 ## Reference Index
 
