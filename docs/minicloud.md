@@ -209,6 +209,20 @@ Jobs that pass `unified_package` or a vector-store count as a job parameter use 
 - EC2 resources are scoped per region, as on real AWS: a VPC created in one region is invisible
   from another, so `prepare_regions()` sets up every SCT-supported region up front (~2s each).
   `minicloud_regions` (comma-separated) narrows that when start-up time matters.
+- To test the AZ or spot-to-on-demand fallback, `minicloud_exhausted_capacity` lists AWS
+  scopes with no capacity, as `[spot:|on-demand:]<region or zone>`. `prepare_regions()` sends
+  them to minicloud's `/minicloud/capacity`; RunInstances there fails with
+  `InsufficientInstanceCapacity` and spot requests stay open with `capacity-not-available`.
+  A test can change the list mid-run with `set_minicloud_exhausted_capacity()`. Needs an image
+  with scylladb/minicloud#456. Name `eu-west-1` zones: `run-minicloud-test.sh` sends AWS runs
+  there. For example:
+  - spot to on-demand: `SCT_INSTANCE_PROVISION=spot SCT_MINICLOUD_EXHAUSTED_CAPACITY=spot:eu-west-1a`
+    (with `instance_provision_fallback_on_demand: true`, as the ami test case has)
+  - next AZ: `SCT_MINICLOUD_EXHAUSTED_CAPACITY=on-demand:eu-west-1a
+    SCT_FALLBACK_TO_NEXT_AVAILABILITY_ZONE=true` (the overlay turns it off)
+
+  Region fallback cannot be tested yet: its ranking calls `DescribeVpcPeeringConnections`,
+  which minicloud rejects.
 - Region-less API calls land in the container's own `--aws-region`. That is not cosmetic:
   RunInstances validates a not-yet-cached AMI against real AWS in *that* region, so a mismatch
   fails with `InvalidAMIID.NotFound`. Scylla AMIs live in `eu-west-1`, the default.

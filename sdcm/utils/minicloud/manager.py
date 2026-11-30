@@ -18,6 +18,7 @@ from sdcm.utils.aws_region import AwsRegion
 from sdcm.utils.minicloud.activation import (
     check_minicloud_reachability,
     set_minicloud_endpoint_env,
+    set_minicloud_exhausted_capacity,
     validate_minicloud_params,
 )
 from sdcm.utils.minicloud.azure import setup_azure_credentials, wait_for_tls
@@ -974,6 +975,10 @@ class MinicloudManager:
                 else:
                     raise
             LOGGER.info("Region '%s' prepared.", region_name)
+        # only when asked for, so an image without the endpoint still runs everything else
+        if self.config.exhausted_capacity:
+            LOGGER.info("Marking minicloud capacity as exhausted in: %s", self.config.exhausted_capacity)
+            set_minicloud_exhausted_capacity(self.config.exhausted_capacity, f"http://localhost:{self.config.port}")
 
     def set_env_overrides(self) -> None:
         """Point the cloud SDKs at this manager's endpoint.
