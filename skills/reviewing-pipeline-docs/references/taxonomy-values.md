@@ -23,7 +23,7 @@ sanity, tier1, tier2, release, ondemand
 write, read, mixed, scan, counter, delete, user-profile
 
 ## stress_tools
-cassandra-stress, cql-stress-cassandra-stress, scylla-bench, ycsb, latte, gemini, ndbench, nosqlbench, cdcreader
+cassandra-stress, cql-stress-cassandra-stress, scylla-bench, ycsb, latte, gemini, nosqlbench, cdcreader
 
 ## nemesis_labels
 Any class from NemesisRegistry + NemesisRunner (124 values). See `docs/pipeline-labels/taxonomy.yaml` nemesis_labels section for the full list.

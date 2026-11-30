@@ -9,7 +9,7 @@ all the functionality needed
 Rest of the stress/load tools are installed during setup of the loader nodes (scylla-bench, cassandra-harry, gemini),
 which take time to install/compile
 
-ycsb, ndbench, nosqlbench, cdcreader and kcl are using `DockerBasedStressThread`, and served as a POC for the idea
+ycsb, nosqlbench, cdcreader and kcl are using `DockerBasedStressThread`, and served as a POC for the idea
 of using docker, working for quite a long time without any specific to docker issues.
 
 ### Why

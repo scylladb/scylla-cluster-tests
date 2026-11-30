@@ -67,7 +67,6 @@ stress_tools:
     - ycsb
     - latte
     - gemini
-    - ndbench
     - nosqlbench
     - cdcreader
 

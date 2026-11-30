@@ -314,7 +314,7 @@ class CommonConfigMixin(BaseModel):
         description=(
             "Cloud-agnostic instance sizing constraints for loader nodes. "
             "Loaders default to Arm. A stress tool whose loader image is published for linux/amd64 "
-            "only (cassandra-harry, hydra-kcl, ndbench, nosqlbench, and the alternator DNS sidecar "
+            "only (cassandra-harry, hydra-kcl, nosqlbench, and the alternator DNS sidecar "
             "used by YCSB when alternator_use_dns_routing is set) sets arch to x86_64 for you. "
             "Set arch here to pick the architecture yourself"
         ),

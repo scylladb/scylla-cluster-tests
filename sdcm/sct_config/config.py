@@ -182,7 +182,6 @@ _BACKEND_TO_CLOUD: dict[str, str] = {
 _AMD64_ONLY_STRESS_TOOLS: dict[str, tuple[str, ...]] = {
     "harry": ("cassandra-harry",),
     "kcl": ("hydra-kcl",),
-    "ndbench": ("ndbench",),
     "nosqlbench": ("nosqlbench",),
 }
 

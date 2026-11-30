@@ -367,7 +367,6 @@ stress_tools:
     - cassandra-stress
     - scylla-bench
     - ycsb
-    - ndbench
     - nosqlbench
     - latte
     - gemini

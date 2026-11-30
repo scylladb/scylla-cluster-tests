@@ -92,7 +92,6 @@ from sdcm.logcollector import (
     VectorStoreLogCollector,
 )
 from sdcm.mgmt import get_scylla_manager_tool
-from sdcm.ndbench_thread import NdBenchStressThread
 from sdcm.nemesis.utils.node_allocator import NemesisNodeAllocator
 from sdcm.nosql_thread import NoSQLBenchStressThread
 from sdcm.provision.aws.az_resolver import (
@@ -3139,8 +3138,6 @@ class ClusterTester(unittest.TestCase):
         elif stress_cmd.startswith("latte"):
             params["stop_test_on_failure"] = stop_test_on_failure
             return self.run_latte_thread(**params)
-        elif stress_cmd.startswith("ndbench"):
-            return self.run_ndbench_thread(**params)
         elif stress_cmd.startswith("hydra-kcl"):
             return self.run_hydra_kcl_thread(**params)
         elif stress_cmd.startswith("nosqlbench"):
@@ -3398,21 +3395,6 @@ class ClusterTester(unittest.TestCase):
         timeout = self.get_duration(duration)
 
         return CompareTablesSizesThread(
-            loader_set=self.loaders,
-            stress_cmd=stress_cmd,
-            timeout=timeout,
-            stress_num=stress_num,
-            node_list=self.db_cluster.nodes,
-            round_robin=round_robin,
-            params=self.params,
-        ).run()
-
-    def run_ndbench_thread(
-        self, stress_cmd, duration=None, stress_num=1, prefix="", round_robin=False, stats_aggregate_cmds=True, **_
-    ):
-        timeout = self.get_duration(duration)
-
-        return NdBenchStressThread(
             loader_set=self.loaders,
             stress_cmd=stress_cmd,
             timeout=timeout,

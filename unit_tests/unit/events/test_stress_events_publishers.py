@@ -5,7 +5,6 @@ import pytest
 
 from sdcm.cluster_k8s.operator_monitoring import ScyllaOperatorLogMonitoring
 from sdcm.cql_stress_cassandra_stress_thread import CqlStressCassandraStressEventsPublisher
-from sdcm.ndbench_thread import NdBenchStressEventsPublisher
 from sdcm.sct_events import loaders
 from sdcm.sct_events.base import publish_log_line_event
 from sdcm.sct_events.database import DatabaseLogEvent
@@ -55,9 +54,6 @@ def run_publisher(monkeypatch):
             "read validation error",
             loaders.CQL_STRESS_CS_ERROR_EVENTS_PATTERNS,
             id="cql-stress",
-        ),
-        pytest.param(
-            NdBenchStressEventsPublisher, "operation FAILED", loaders.NDBENCH_ERROR_EVENTS_PATTERNS, id="ndbench"
         ),
     ],
 )
