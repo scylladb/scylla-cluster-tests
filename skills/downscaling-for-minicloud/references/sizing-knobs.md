@@ -82,7 +82,7 @@ artifacts that read as findings. See
 | `n_monitor_nodes` | 1 when the test reads Prometheus | `test_rolling_upgrade` gates on `metric_has_data()`; `GrowClusterTest` reconfigures monitoring per added node |
 | `minicloud_lightweight_memory` | ~1.7 GiB + 1 GiB × `minicloud_lightweight_vcpus` (~3 GiB at 1 vCPU) | Scylla reserves ~1.7 GiB for the guest OS and needs 1 GiB per shard; below this it fails to boot with "memory per shard too low" |
 | `gce_n_local_ssd_disk_db` | 1 on GCE | Guests get qcow2-backed disks, no NVMe passthrough; the `gce_config.yaml` default of 4 cannot be served |
-| guest architecture | x86_64, **every role** | minicloud does not support arm64 guests. The loader is the trap: its catalog default is `arch: arm64` by construction, so a test-case pinning only the db role resolves `c7g.xlarge` (AWS) or `n4a-highcpu-4` (GCE). Pin each role to an x86_64 type; the image follows, because SCT derives the arch from the instance type |
+| guest architecture | x86_64, **every role** | minicloud does not support arm64 guests. The loader is the trap: its catalog default is `arch: arm64` by construction, so a test-case pinning only the db role resolves `c8g.xlarge` (AWS) or `n4a-highcpu-4` (GCE). Pin each role to an x86_64 type; the image follows, because SCT derives the arch from the instance type |
 
 A test that genuinely needs more than 3 db nodes is not a candidate for a 16 GiB laptop — move
 it to a lab host rather than dropping below a floor.
@@ -129,7 +129,7 @@ that may not be in it. Pin the roles the base leaves unpinned.
 
 **minicloud does not support arm64 guests.** Being in the catalog makes a type requestable,
 not runnable: guests run under KVM rather than emulation, so an arm64 type (`i8g.*`,
-`im4gn.*`, `c7g.*`, `c6g.*`) cannot boot on an x86_64 host however small it is. Performance
+`im4gn.*`, `c8g.*`, `c7g.*`, `c6g.*`) cannot boot on an x86_64 host however small it is. Performance
 test-cases pin arm64 db types routinely.
 
 The override is one key. SCT derives the architecture from the instance type and resolves the
