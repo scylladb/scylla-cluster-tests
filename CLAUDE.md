@@ -24,7 +24,7 @@ Available skills (invoke via Skill tool or `/skill-name`):
 - `profiling-sct-code` — Profile Python code for performance bottlenecks
 - `writing-intents` — Write the intent of a change: the problem, in `docs/plans/<feature>/<change>/intent.md`
 - `writing-specs` — Write the design spec of a change in `docs/plans/<feature>/<change>/spec.md`
-- `writing-plans` — Write implementation plans (full 7-section, mini, or the plan of a spec)
+- `writing-plans` — Write the plan of a spec (`plan.md`), or maintain an existing older-format plan
 - `writing-unit-tests` — Write pytest unit tests for SCT
 - `writing-integration-tests` — Write integration tests with external services
 - `commit-summary` — Generate weekly commit summary reports
@@ -46,6 +46,7 @@ The intent, the spec, and the plan of a change are optional. They go to
 `docs/plans/<feature>/<change>/`. See [docs/development-flow.md](docs/development-flow.md).
 
 - Propose them when a change is big or touches the SCT architecture. Reviewers value them.
+- They are the only format for a new plan. Never write a new 7-section plan or mini-plan, and never add a plan to `docs/plans/MASTER.md` or `docs/plans/progress.json`. When asked to "plan" or "draft a plan" for something with no spec, start with the intent (`writing-intents`).
 - Offer to write them for the user to review before the implementation starts.
 - Ask the user before you commit them.
 - A bug fix puts its root cause in the commit message and the PR description. It uses the flow only when it changes a contract or a module boundary.

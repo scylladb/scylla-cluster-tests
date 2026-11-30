@@ -66,7 +66,7 @@ Ask: Is there a test for this change? Is there a default value for this config o
 - Writing new code from scratch (use relevant implementation skills)
 - Writing unit tests (use `writing-unit-tests` skill)
 - Writing integration tests (use `writing-integration-tests` skill)
-- Creating implementation plans (use `writing-plans` skill)
+- Creating plans (use `writing-intents`, `writing-specs`, then `writing-plans`)
 - Fixing backport conflicts (use `fix-backport-conflicts` skill)
 
 ## Review Checks (Quick Reference)
@@ -193,7 +193,7 @@ Real incident: `sdcm/monitorstack/__init__.py` imported `logcollector` for verif
 
 ### Check 11: Spec Compliance
 
-**Trigger**: PR adds or changes files in a flow directory `docs/plans/<feature>/<change>/`, or its description links one.
+**Trigger**: PR adds or changes files under `docs/plans/`, or its description links a flow directory `docs/plans/<feature>/<change>/`.
 
 - Read the `intent.md`, `spec.md`, and `plan.md` that exist. Each one is optional. The flow is described in [docs/development-flow.md](../../docs/development-flow.md)
 - When `spec.md` exists:
@@ -204,6 +204,7 @@ Real incident: `sdcm/monitorstack/__init__.py` imported `logcollector` for verif
 - When only `intent.md` exists, the change solves the problem it states and stays out of its `Out of scope` section
 - When `plan.md` exists, every box is checked, or the PR description tells why a box stays open
 - The flow is optional: a PR without a flow directory is not a finding
+- A PR that adds a new plan in an older format is a finding: a new 7-section plan with frontmatter, a new row in `docs/plans/MASTER.md` or entry in `docs/plans/progress.json`, or a new file in `docs/plans/mini-plans/`. Ask for an `intent.md` and a `spec.md` in `docs/plans/<feature>/<change>/` instead. Status updates of existing plans are fine
 
 ### Check 12: Serial Per-Node Blocking I/O
 
