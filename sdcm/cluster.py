@@ -6099,6 +6099,13 @@ class NodeSetupTimeout(Exception):
     pass
 
 
+class NodeSetupAborted(NodeSetupTimeout):
+    """Cluster setup stopped waiting for its nodes because the test was killed or setUp failed.
+
+    A NodeSetupTimeout, so the handlers that clean up half-added nodes on a timeout run for it too.
+    """
+
+
 def _drain_queued_failures(task_queue: queue.Queue) -> list[tuple]:
     """Pop every result already waiting on `task_queue` and return the failed ones."""
     failures = []
@@ -6175,6 +6182,15 @@ def wait_for_init_wrap(method):
             task_queue.put((_node, exception_details))
             task_queue.task_done()
 
+        def raise_if_cluster_setup_stopped(ready: int):
+            if TestConfig.STOP_CLUSTER_SETUP.is_set():
+                msg = "Stopped waiting for node(-s) setup/startup (%d/%d): cluster setup was stopped" % (
+                    ready,
+                    len(node_list),
+                )
+                cl_inst.log.warning(msg)
+                raise NodeSetupAborted(msg)
+
         def verify_node_setup_or_startup(start_time, task_queue: queue.Queue, results: list):
             time_elapsed = time.perf_counter() - start_time
             try:
@@ -6196,6 +6212,7 @@ def wait_for_init_wrap(method):
                 )
             except queue.Empty:
                 pass
+            raise_if_cluster_setup_stopped(len(results))
             if timeout and time_elapsed > timeout:
                 msg = "TIMEOUT [%d s]: Waiting for node(-s) setup/startup(%d/%d) expired!" % (
                     timeout,
@@ -6247,10 +6264,11 @@ def wait_for_init_wrap(method):
             while len(setup_results) != len(node_list):
                 verify_node_setup_or_startup(start_time, setup_queue, setup_results)
             # startup
-            for node in node_list:
+            for started, node in enumerate(node_list):
                 if cl_inst.parallel_startup:
                     threading.Thread(target=node_startup, args=(node, startup_queue), daemon=True).start()
                 else:
+                    raise_if_cluster_setup_stopped(started)
                     node_startup(node, startup_queue)
             while len(startup_results) != len(node_list):
                 verify_node_setup_or_startup(start_time, startup_queue, startup_results)

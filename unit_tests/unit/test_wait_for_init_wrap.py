@@ -24,7 +24,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from sdcm.cluster import NodeSetupTimeout, wait_for_init_wrap
+from sdcm.cluster import NodeSetupAborted, NodeSetupTimeout, wait_for_init_wrap
+from sdcm.test_config import TestConfig
 
 NODE_SETUP_BLOCK_SEC = 20
 
@@ -58,6 +59,34 @@ def cluster_fixture():
     cluster.release.set()
 
 
+@pytest.fixture(name="cluster_setup_stopped")
+def cluster_setup_stopped_fixture():
+    """Stops cluster setup, as a CRITICAL event or a failed setUp does. `restore_test_config` clears it."""
+    TestConfig.STOP_CLUSTER_SETUP.set()
+
+
+class SerialStartupCluster:
+    """Minimal cluster that starts its nodes one at a time; starting the first node stops cluster setup."""
+
+    parallel_startup = False
+    log = logging.getLogger(__name__)
+
+    def __init__(self):
+        self.nodes = [MagicMock(name="node-1"), MagicMock(name="node-2")]
+        self.started = []
+
+    def node_setup(self, node, **kwargs):
+        pass
+
+    def node_startup(self, node, **kwargs):
+        self.started.append(node)
+        TestConfig.STOP_CLUSTER_SETUP.set()
+
+    @wait_for_init_wrap
+    def wait_for_init(self, node_list=None, verbose=False, timeout=None, check_node_health=True):
+        pass
+
+
 def test_wait_for_init_timeout_is_in_seconds(cluster, events_function_scope):
     """A hung node setup must raise NodeSetupTimeout once `timeout` seconds pass, not minutes."""
     start = time.perf_counter()
@@ -65,3 +94,29 @@ def test_wait_for_init_timeout_is_in_seconds(cluster, events_function_scope):
         cluster.wait_for_init(node_list=cluster.nodes, timeout=2)
 
     assert time.perf_counter() - start < NODE_SETUP_BLOCK_SEC
+
+
+def test_wait_for_init_stops_waiting_once_cluster_setup_is_stopped(
+    cluster, events_function_scope, cluster_setup_stopped
+):
+    """A CRITICAL event or a failed setUp makes cluster setup stop waiting for its nodes (SCT-1734)."""
+    start = time.perf_counter()
+    with pytest.raises(NodeSetupAborted, match=r"\(0/1\): cluster setup was stopped"):
+        cluster.wait_for_init(node_list=cluster.nodes)
+
+    assert time.perf_counter() - start < NODE_SETUP_BLOCK_SEC
+
+
+def test_serial_startup_starts_no_more_nodes_once_cluster_setup_is_stopped(events_function_scope):
+    """Nodes started one at a time stop at the next node, not after all of them start."""
+    cluster = SerialStartupCluster()
+
+    with pytest.raises(NodeSetupAborted, match=r"\(1/2\)"):
+        cluster.wait_for_init(node_list=cluster.nodes)
+
+    assert cluster.started == cluster.nodes[:1]
+
+
+def test_node_setup_aborted_is_handled_as_a_timeout():
+    """The nemesis handlers that clean up a half-added node catch NodeSetupTimeout."""
+    assert issubclass(NodeSetupAborted, NodeSetupTimeout)
