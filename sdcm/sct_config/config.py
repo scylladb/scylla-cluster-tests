@@ -174,7 +174,6 @@ _SIZING_SKIP_BACKENDS = frozenset({"docker", "baremetal", "k8s-local-kind", "k8s
 _AMD64_ONLY_STRESS_TOOLS: dict[str, tuple[str, ...]] = {
     "harry": ("cassandra-harry",),
     "kcl": ("hydra-kcl",),
-    "ndbench": ("ndbench",),
     "nosqlbench": ("nosqlbench",),
 }
 

@@ -68,7 +68,7 @@ locally.
    architecture check — so the run dies at guest boot.
 
    It is intermittent, which makes it worse: `_constrain_loader_arch_to_stress_tools` rewrites
-   the loader to x86_64 when the test uses an amd64-only stress tool (harry, kcl, ndbench,
+   the loader to x86_64 when the test uses an amd64-only stress tool (harry, kcl,
    nosqlbench, or YCSB with `alternator_use_dns_routing`). A cassandra-stress or scylla-bench
    test gets an arm64 loader; the tests that would have shown you the problem do not.
 

@@ -35,7 +35,6 @@ from sdcm.sct_events.loaders import (
     GeminiStressEvent,
     GeminiStressLogEvent,
     KclStressEvent,
-    NdBenchStressEvent,
     ScyllaBenchEvent,
     ScyllaBenchLogEvent,
     YcsbStressEvent,
@@ -203,7 +202,6 @@ def test_continuous_stress_event_with_error_renders_error_end(continuous_stress_
     ("event_class", "expected_subevents"),
     [
         pytest.param(CDCReaderStressEvent, {"failure", "error", "start", "finish"}, id="cdc_reader"),
-        pytest.param(NdBenchStressEvent, {"failure", "error", "start", "finish"}, id="ndbench"),
         pytest.param(KclStressEvent, {"failure", "start", "finish"}, id="kcl"),
     ],
 )
@@ -219,7 +217,6 @@ def test_stress_subevents(event_class, expected_subevents):
         pytest.param(
             CDCReaderStressEvent, "start", Severity.NORMAL, "aed3946d-33a8-4f68-b56c-1d09f71f5da9", id="cdc_reader"
         ),
-        pytest.param(NdBenchStressEvent, "error", Severity.ERROR, "a07b48fa-2706-465b-b139-698d35909cfa", id="ndbench"),
         pytest.param(KclStressEvent, "failure", Severity.ERROR, "1acd4202-3a38-4b0d-9464-62f4825ee148", id="kcl"),
     ],
 )
@@ -243,7 +240,6 @@ def test_stress_event_without_errors(event_class, subevent, severity, event_id):
     ("event_class", "severity", "event_id"),
     [
         pytest.param(CDCReaderStressEvent, Severity.CRITICAL, "3c5deb9e-7a67-49ee-9295-c7e986b015a9", id="cdc_reader"),
-        pytest.param(NdBenchStressEvent, Severity.CRITICAL, "e45b347e-c395-4583-9f19-6e1fcdf31fab", id="ndbench"),
         pytest.param(KclStressEvent, Severity.ERROR, "d169ca02-c119-49f2-9eb7-23f152098cb7", id="kcl"),
     ],
 )

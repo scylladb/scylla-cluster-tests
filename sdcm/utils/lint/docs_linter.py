@@ -131,7 +131,6 @@ def cross_reference_config(config_path: Path) -> LintResult:
         "ycsb": r"ycsb",
         "latte": r"latte",
         "gemini": r"gemini",
-        "ndbench": r"ndbench",
         "nosqlbench": r"nosqlbench",
     }
     for tool, pattern in tool_patterns.items():

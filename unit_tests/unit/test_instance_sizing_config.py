@@ -541,7 +541,6 @@ def test_every_catalog_entry_matches_its_arm_pattern():
     [
         ("cassandra-harry -mode cql3", ["harry"]),
         ("hydra-kcl -t 10", ["kcl"]),
-        ("ndbench -p numKeys=100", ["ndbench"]),
         ("nosqlbench run driver=cql", ["nosqlbench"]),
         ("cassandra-stress write duration=1m", []),
         ("scylla-bench -workload=sequential", []),
@@ -641,12 +640,12 @@ def test_explicit_arm_sizing_loader_with_an_amd64_only_stress_tool_raises(monkey
 def test_literal_arm_loader_with_an_amd64_only_stress_tool_raises(monkeypatch):
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "gce")
     monkeypatch.setenv("SCT_CONFIG_FILES", _MINIMAL_CONFIG)
-    monkeypatch.setenv("SCT_STRESS_CMD", "ndbench -p numKeys=100")
+    monkeypatch.setenv("SCT_STRESS_CMD", "nosqlbench run driver=cql")
     monkeypatch.setenv("SCT_GCE_INSTANCE_TYPE_LOADER", "n4a-standard-4")
 
     with (
         patch("sdcm.sct_config.config.InstanceCatalog.from_directory", return_value=_make_catalog(_GCE_LOADER_ARM)),
-        pytest.raises(ValueError, match="ndbench"),
+        pytest.raises(ValueError, match="nosqlbench"),
     ):
         sct_config.SCTConfiguration()
 

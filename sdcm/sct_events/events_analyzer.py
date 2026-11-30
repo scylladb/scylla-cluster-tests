@@ -32,7 +32,6 @@ LOADERS_EVENTS = {
     "CassandraStressEvent",
     "ScyllaBenchEvent",
     "YcsbStressEvent",
-    "NdbenchStressEvent",
     "CDCReaderStressEvent",
 }
 

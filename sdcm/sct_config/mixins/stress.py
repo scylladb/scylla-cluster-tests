@@ -33,7 +33,7 @@ class StressConfigMixin(BaseModel):
     *Tool-agnostic* -- every `stress_cmd*`, `prepare_*_cmd` and `stress_read_cmd` option is a
     command line, and **the tool is whatever the command's first word is**. SCT reads it straight
     off the string (see `SCTConfiguration.list_of_stress_tools`), so the same option runs
-    cassandra-stress, scylla-bench, gemini, latte, ycsb, cql-stress, nosqlbench, ndbench,
+    cassandra-stress, scylla-bench, gemini, latte, ycsb, cql-stress, nosqlbench,
     cassandra-harry or hydra-kcl depending only on what you put there:
 
     ```yaml
