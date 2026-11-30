@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 from datetime import datetime, timezone
 
 from sdcm.sct_runner import (
+    AwsFipsSctRunner,
     list_sct_runners,
     clean_sct_runners,
     SctRunnerInfo,
@@ -312,3 +313,15 @@ class TestCleanSctRunners(unittest.TestCase):
 
         clean_sct_runners(test_status="", user="nonexistent_user", dry_run=True)
         mock_list_runners.assert_called_once()
+
+
+def test_fips_runner_upgrades_from_fips_updates_before_installing_packages():
+    """The FIPS runner image needs the fips-updates kernel, the certified one has CVE-2026-98432 (SCT-1616)."""
+    runner = object.__new__(AwsFipsSctRunner)
+
+    lines = [line.strip() for line in runner._prereqs_apt_install_cmd().splitlines()]
+
+    assert lines[0] == "pro enable fips-updates --assume-yes"
+    assert lines[1].startswith("apt-get -qq") and lines[1].endswith(" update")
+    assert lines[2].startswith("apt-get -qq -y") and lines[2].endswith(" full-upgrade")
+    assert all(line.startswith("apt-get -qq install") for line in lines[3:])

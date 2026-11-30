@@ -307,7 +307,7 @@ class AwsCiBuilder(AwsBuilder):
 class AwsFipsCiBuilder(AwsBuilder):
     NUM_CPUS = 2
     NUM_EXECUTORS = 1
-    VERSION = "v8-fibs"
+    VERSION = "v9-fibs"
 
     @cached_property
     def name(self):

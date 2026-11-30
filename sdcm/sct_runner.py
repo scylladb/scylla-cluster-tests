@@ -2195,12 +2195,19 @@ def clean_sct_runners(
 
 
 class AwsFipsSctRunner(AwsSctRunner):
-    VERSION = f"{SctRunner.VERSION}-v1-fips"
+    VERSION = f"{SctRunner.VERSION}-v2-fips"
     BASE_IMAGE = "resolve:ssm:/aws/service/marketplace/prod-k6fgbnayirmrc/latest"
     SOURCE_IMAGE_REGION = "us-east-1"  # FIPS marketplace AMI is only available in us-east-1
 
     def _prereqs_apt_install_cmd(self) -> str:
-        lines = []
+        # The certified `fips` channel stays on kernel 5.4.0-1021, which has CVE-2026-98432.
+        # `fips-updates` carries the fixed FIPS kernel (5.4.0-1169.180+fips1 and later) (SCT-1616)
+        lines = [
+            "pro enable fips-updates --assume-yes",
+            "apt-get -qq -o Acquire::http::Timeout=60 -o Acquire::Retries=3 update",
+            "apt-get -qq -y -o Acquire::http::Timeout=60 -o Acquire::Retries=3"
+            " -o Dpkg::Options::=--force-confold full-upgrade",
+        ]
         for pkg in self.PREREQS_APT_PACKAGES:
             lines.append(
                 f"apt-get -qq install --no-install-recommends {pkg}"
