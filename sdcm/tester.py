@@ -678,8 +678,13 @@ class ClusterTester(unittest.TestCase):
     def argus_collect_manager_version(self):
         # NOTE: K8S runs manager server in a pod on a non-monitor node.
         #       Moreover, manager version is known in this case by the docker image tags.
-        if self.monitors.nodes and self.params.get("use_mgmt") and not self.k8s_clusters:
-            manager_tool = get_scylla_manager_tool(manager_node=self.monitors.nodes[0])
+        if not self.params.get("use_mgmt") or self.k8s_clusters:
+            return
+        # NOTE: xcloud runs manager server on the Cloud Manager node, other backends on the first monitor node.
+        if self.params.get("cluster_backend") != "xcloud" and not self.monitors.nodes:
+            return
+        if manager_node := getattr(self.db_cluster, "scylla_manager_node", None):
+            manager_tool = get_scylla_manager_tool(manager_node=manager_node)
             self.log.info("Saving manager version in Argus...")
             # sctool.version output:
             #   [['Client version: 3.2.8-0.20240517.5f324acd2'], ['Server version: 3.2.8-0.20240517.5f324acd2']]
