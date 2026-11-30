@@ -12,7 +12,7 @@ from mypy_boto3_ec2.type_defs import TagSpecificationTypeDef
 
 from sdcm.provision.aws.capacity_reservation import SCTCapacityReservation
 from sdcm.provision.aws.dedicated_host import SCTDedicatedHosts
-from sdcm.provision.aws.utils import provision_ec2_fleet, split_instance_types, terminate_instances_by_id
+from sdcm.provision.aws.utils import provision_ec2_fleet, terminate_instances_by_id
 from sdcm.test_config import TestConfig
 from sdcm.utils.aws_utils import tags_as_ec2_tags
 from sdcm.utils.common import list_placement_groups_aws
@@ -334,7 +334,7 @@ class EC2ClientWrapper:
         instance_ids = provision_ec2_fleet(
             region_name=self.region_name,
             instance_parameters=instance_parameters,
-            instance_types=split_instance_types([instance_type, *(alternative_instance_types or [])]),
+            instance_types=list(dict.fromkeys([instance_type, *(alternative_instance_types or [])])),
             count=count,
             # the fleet and its launch template carry the instances' tags (minus the per-node Name), so
             # clean-resources finds a template left behind by a killed provisioning process (SCT-779)
