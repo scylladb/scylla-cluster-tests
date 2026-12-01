@@ -74,7 +74,7 @@ columnspec:
     cluster: uniform(1..4)
 
 insert:
-  partitions: uniform(1..50)       # number of unique partitions to update in a single operation
+  partitions: uniform(1..5)        # number of unique partitions to update in a single operation
                                   # if batchcount > 1, multiple batches will be used but all partitions will
                                   # occur in all batches (unless they finish early); only the row counts will vary
   batchtype: LOGGED               # type of batch to use
