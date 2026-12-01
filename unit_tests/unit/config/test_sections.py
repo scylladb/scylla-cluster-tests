@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from sdcm import sct_config
-from sdcm.sct_config.helpers import merged_into_model
+from sdcm.sct_config.helpers import merge_dicts_append_strings, merged_into_model
 from sdcm.sct_config.sections import ConfigSection
 from sdcm.sct_config.types import SctField
 
@@ -38,6 +38,17 @@ class SampleSection(ConfigSection):
     args: str | None = SctField(description="Extra arguments", appendable=True)
     hosts: list[str] | None = SctField(description="Hosts", appendable=True)
     retry: RetrySection = SctField(default_factory=RetrySection, description="Retries")
+    labels: dict[str, str] | None = SctField(description="Labels")
+
+
+class SampleRoot(pydantic.BaseModel):
+    """Root config with plain, appendable, dict, and section options."""
+
+    port: int | None = SctField(description="Port")
+    args: str | None = SctField(description="Extra arguments", appendable=True)
+    hosts: list[str] | None = SctField(description="Hosts", appendable=True)
+    labels: dict[str, str] | None = SctField(description="Labels")
+    sample: SampleSection = SctField(default_factory=SampleSection, description="Sample section")
 
 
 def merge(current: SampleSection, update: dict) -> SampleSection:
@@ -91,6 +102,41 @@ def test_yaml_string_for_nested_section_is_parsed_then_merged():
     merged = merge(SampleSection(retry={"attempts": 3}), {"retry": "{backoff: 2}"})
 
     assert (merged.retry.attempts, merged.retry.backoff) == (3, 2)
+
+
+def test_dict_field_of_section_merges_key_by_key():
+    """A later layer adds its keys to a dict field of a section and keeps the earlier keys."""
+    merged = merge(SampleSection(labels={"a": "1"}), {"labels": {"b": "2"}})
+
+    assert merged.labels == {"a": "1", "b": "2"}
+
+
+@pytest.mark.parametrize(
+    ("current", "update", "expected"),
+    [
+        pytest.param({"args": "--a"}, {"args": "++ --b"}, {"args": "--a --b"}, id="append-string"),
+        pytest.param({"hosts": ["a"]}, {"hosts": ["++", "b"]}, {"hosts": ["a", "b"]}, id="append-list"),
+        pytest.param({"port": 1}, {"port": 2}, {"port": 2}, id="replace"),
+        pytest.param({"labels": {"a": "1"}}, {"labels": {"b": "2"}}, {"labels": {"a": "1", "b": "2"}}, id="dict"),
+        pytest.param(
+            {"sample": SampleSection(port=1, level="info")},
+            {"sample": {"port": 2}},
+            {"sample": {"port": 2, "level": "info"}},
+            id="section",
+        ),
+    ],
+)
+def test_later_layer_merges_into_root_options(current, update, expected):
+    """A later layer appends with `++`, replaces plain values, and merges dicts and sections key by key."""
+    merge_dicts_append_strings(current, update, SampleRoot)
+
+    assert current == expected
+
+
+def test_append_on_root_option_that_is_not_appendable_fails():
+    """`++` on an option that is not appendable raises an error naming the option."""
+    with pytest.raises(AssertionError, match="Option port is not appendable"):
+        merge_dicts_append_strings({"port": 1}, {"port": "++2"}, SampleRoot)
 
 
 def test_unknown_key_in_section_fails():
