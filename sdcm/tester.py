@@ -27,8 +27,7 @@ import traceback
 import unittest
 from collections import defaultdict
 from collections.abc import Iterator
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed
-from concurrent.futures import wait as wait_for_futures
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from copy import deepcopy
 from functools import cache, partial, wraps
@@ -452,50 +451,19 @@ def critical_failure_handler(signum, frame):
 signal.signal(signal.SIGUSR2, critical_failure_handler)
 
 
-#: How long setUp waits, after a CRITICAL event, for its cluster setup threads to stop before tearDown starts anyway.
-#: A thread waiting in wait_for_init stops within about 5 s; one blocked elsewhere may not stop at all.
-CLUSTER_SETUP_STOP_TIMEOUT = 60
-
-
-class _FutureTrackingThreadPool(ThreadPoolExecutor):
-    """A ThreadPoolExecutor that keeps the futures of the tasks submitted to it."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.submitted: list[Future] = []
-
-    def submit(self, fn, /, *args, **kwargs) -> Future:
-        future = super().submit(fn, *args, **kwargs)
-        self.submitted.append(future)
-        return future
-
-
 @contextmanager
 def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
     """Thread pool in which setUp creates the clusters, and which stops cluster setup when the block fails.
 
-    On a failure it sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, and
-    cancels the tasks that haven't started. A plain `with ThreadPoolExecutor()` block waits for the running threads
-    without stopping them, which kept a test killed during setUp running until its cluster finished starting, up to
-    an hour (SCT-1734). On CriticalTestFailure it waits for them at most CLUSTER_SETUP_STOP_TIMEOUT seconds, so
-    tearDown, which runs next, doesn't race them unless one is stuck. On any other failure it waits for them.
+    A plain `with ThreadPoolExecutor()` block waits for its running threads without stopping them, which kept a test
+    killed during setUp running until its cluster finished starting, up to an hour (SCT-1734). On a failure this one
+    sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, cancels the tasks
+    that haven't started, and then waits for the running threads, so nothing runs next to them. Not waiting wouldn't
+    end the process sooner: Python joins the executor's threads at exit.
     """
-    executor = _FutureTrackingThreadPool(max_workers=max_workers)
+    executor = ThreadPoolExecutor(max_workers=max_workers)
     try:
         yield executor
-    except CriticalTestFailure:
-        TestConfig.STOP_CLUSTER_SETUP.set()
-        executor.shutdown(wait=False, cancel_futures=True)
-        # wait() only counts a cancelled future as done once the executor has processed the cancel
-        running = [future for future in executor.submitted if not future.cancelled()]
-        _, still_running = wait_for_futures(running, timeout=CLUSTER_SETUP_STOP_TIMEOUT)
-        if still_running:
-            TEST_LOG.warning(
-                "%d cluster setup thread(s) still running %s s after the test was killed; tearDown starts anyway",
-                len(still_running),
-                CLUSTER_SETUP_STOP_TIMEOUT,
-            )
-        raise
     except BaseException:
         TestConfig.STOP_CLUSTER_SETUP.set()
         executor.shutdown(wait=True, cancel_futures=True)

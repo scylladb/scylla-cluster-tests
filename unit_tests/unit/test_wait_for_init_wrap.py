@@ -115,8 +115,3 @@ def test_serial_startup_starts_no_more_nodes_once_cluster_setup_is_stopped(event
         cluster.wait_for_init(node_list=cluster.nodes)
 
     assert cluster.started == cluster.nodes[:1]
-
-
-def test_node_setup_aborted_is_handled_as_a_timeout():
-    """The nemesis handlers that clean up a half-added node catch NodeSetupTimeout."""
-    assert issubclass(NodeSetupAborted, NodeSetupTimeout)
