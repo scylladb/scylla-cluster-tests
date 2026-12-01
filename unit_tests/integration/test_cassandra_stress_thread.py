@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from sdcm.stress_thread import CassandraStressThread
+from unit_tests.integration.conftest import require_stress_results
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
 pytestmark = [
@@ -58,7 +59,7 @@ def test_01_cassandra_stress(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -83,7 +84,7 @@ def test_02_cassandra_stress_user_profile(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -117,7 +118,7 @@ def test_03_cassandra_stress_client_encrypt(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -144,7 +145,7 @@ def test_04_cassandra_stress_multi_region(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -172,7 +173,7 @@ def test_05_cassandra_stress_compression(request, docker_scylla, params, compres
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -239,7 +240,7 @@ def test_06_cassandra_stress_with_extra_jvm_opts(request, docker_scylla, params)
     assert "-Xms512m" in java_cmdline, f"-Xms512m not found in Java cmdline: {java_cmdline}"
     assert "-Xlog:safepoint" in java_cmdline, f"safepoint logging flag not found in Java cmdline: {java_cmdline}"
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
