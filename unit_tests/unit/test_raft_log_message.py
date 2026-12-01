@@ -20,15 +20,17 @@ def raft():
 
 
 @pytest.mark.parametrize(
-    "operation",
+    "operation,distinct_picks_expected",
     [
-        pytest.param(TopologyOperations.DECOMMISSION, id="decommission"),
-        pytest.param(TopologyOperations.BOOTSTRAP, id="bootstrap"),
+        pytest.param(TopologyOperations.DECOMMISSION, True, id="decommission"),
+        pytest.param(TopologyOperations.DECOMMISSION_TABLETS, False, id="decommission-tablets"),
+        pytest.param(TopologyOperations.BOOTSTRAP, True, id="bootstrap"),
     ],
 )
-def test_get_random_log_message_same_seed_replays_a_varying_sequence(raft, operation):
+def test_get_random_log_message_same_seed_replays_a_varying_sequence(raft, operation, distinct_picks_expected):
     """Two generators with the same seed pick the same patterns in the same order, and the picks vary
-    along the run; the helper used to re-seed before every draw and so returned one pattern forever.
+    along the run when the operation has more than one pattern; the helper used to re-seed before every
+    draw and so returned one pattern forever. The tablet decommission has one pattern only.
     """
     generator_a, generator_b = random.Random(11), random.Random(11)
 
@@ -36,7 +38,7 @@ def test_get_random_log_message_same_seed_replays_a_varying_sequence(raft, opera
     picks_b = [raft.get_random_log_message(operation, random_generator=generator_b) for _ in range(DRAWS)]
 
     assert picks_a == picks_b
-    assert len(set(picks_a)) > 1
+    assert (len(set(picks_a)) > 1) is distinct_picks_expected
 
 
 def test_get_random_log_message_decommission_tablets_picks_only_drain_streaming_pattern(raft):

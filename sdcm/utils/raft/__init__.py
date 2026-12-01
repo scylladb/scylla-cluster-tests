@@ -99,8 +99,8 @@ ABORT_DECOMMISSION_LOG_PATTERNS: Iterable[MessagePosition] = [
     MessagePosition("raft_topology - Decommission succeeded", LogPosition.END),
 ]
 
-# With tablets, decommission drains every tablet before the other patterns are logged, and the
-# API-call patterns come before the drain. Only this line shows that the drain streams.
+# The decommission request lines come before the first tablet stream, so on a large schema the
+# reboot lands before the drain starts. The leaving node logs this line during the drain.
 ABORT_DECOMMISSION_TABLETS_LOG_PATTERNS: Iterable[MessagePosition] = [
     MessagePosition(r"stream_blob - stream_sstables\[[0-9a-f-]+\] Finished sending", LogPosition.BEGIN),
 ]
