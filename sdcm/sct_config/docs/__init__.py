@@ -43,10 +43,8 @@ class OptionDoc(NamedTuple):
 
     #: Dotted path of the option, e.g. ``agent.port``.
     path: str
-    #: Environment variable setting it; ``None`` for a field set only through its section's variable.
-    env: str | None
-    #: Variable of the closest enclosing section that has one, for an option without its own.
-    section_env: str | None
+    #: Environment variable setting it: ``SCT_<OPTION>``, or ``SCT_<SECTION>__<FIELD>`` at any depth of sections.
+    env: str
     help_lines: tuple[str, ...]
     #: Whether the base defaults file sets the option.
     has_default: bool
@@ -130,20 +128,19 @@ class ConfigDocs:
             grouped.append(("Other", leftover))
         return grouped
 
-    def describe(self, path: str, field, env: str | None = None, section_env: str | None = None) -> list[OptionDoc]:
+    def describe(self, path: str, field, env: str | None = None) -> list[OptionDoc]:
         """Describe the option at *path*, followed by the fields of a section, recursively.
 
-        A root option's variable is ``SCT_<OPTION>``, a section field's ``SCT_<SECTION>__<FIELD>``; a
-        field of a nested section has none and is set within its enclosing section's variable.
+        A root option's variable is ``SCT_<OPTION>``; a section field's is its section's variable plus
+        ``__<FIELD>``, at any depth.
         """
-        if env is None and "." not in path:
+        if env is None:
             env = f"SCT_{path.upper()}"
         default = self.default_at(self.defaults, path)
         docs = [
             OptionDoc(
                 path=path,
                 env=env,
-                section_env=section_env,
                 help_lines=tuple(self.strip_help_text(field.description).splitlines()) if field.description else (),
                 has_default=default is not self.UNSET,
                 default_text=self.default_text(default),
@@ -155,8 +152,7 @@ class ConfigDocs:
         ]
         if self.is_section_model(field.annotation):
             for name, sub_field in field.annotation.model_fields.items():
-                sub_env = f"{env}__{name.upper()}" if "." not in path else None
-                docs += self.describe(f"{path}.{name}", sub_field, sub_env, env or section_env)
+                docs += self.describe(f"{path}.{name}", sub_field, f"{env}__{name.upper()}")
         return docs
 
     def backend_overrides(self, path: str) -> dict[str, list[str]]:

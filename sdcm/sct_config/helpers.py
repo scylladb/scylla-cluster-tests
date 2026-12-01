@@ -53,16 +53,47 @@ def _nested_env_subkey(env_key: str, field_env: str, sep: str) -> str | None:
     convention) rather than relying on ".", whose case is passed through
     verbatim.
 
-    Only the first sub-key level is supported: a multi-level key like
-    SCT_STRESS_IMAGE__foo__bar resolves to sub-key "foo", silently dropping the
-    trailing "__bar" (same pre-existing limitation as the dot notation, e.g.
-    SCT_STRESS_IMAGE.foo.bar also resolves to "foo" -- not a regression from
-    adding "__" support, just previously undocumented).
+    Returns the first sub-key level only: SCT_STRESS_IMAGE__foo__bar resolves to
+    "foo". `nested_env_key_path` returns every "__" level.
     """
     sub_key = nested_env_subkey(env_key, field_env, sep)
     if sub_key is None:
         return None
     return sub_key.lower() if sep == "__" else sub_key
+
+
+def nested_env_key_path(env_key: str, field_env: str, sep: str) -> list[str] | None:
+    """Return the sub-key path of *env_key* below *field_env*, or None if it doesn't nest under it.
+
+    The "__" form nests to any depth, lower-cased: SCT_SECTION__SUB_SECTION__FIELD under
+    SCT_SECTION gives ["sub_section", "field"]. The "." form gives its first level only, case kept.
+    Raises ValueError when a "__" level is empty, as in SCT_SECTION__SUB_SECTION__.
+    """
+    sub_key = _nested_env_subkey(env_key, field_env, sep)
+    if sub_key is None:
+        return None
+    if sep != "__":
+        return [sub_key]
+    path = env_key[len(field_env) + len(sep) :].lower().split(sep)
+    if not all(path):
+        raise ValueError(f"{env_key} has an empty key between `__` separators")
+    return path
+
+
+def set_nested_env_value(target: dict, path: list[str], value, env_key: str) -> None:
+    """Set *value* at *path* in *target*, creating the dicts on the way.
+
+    Raises ValueError when *env_key* sets a sub-option of a value another env var sets whole.
+    """
+    *parents, leaf = path
+    node = target
+    for part in parents:
+        node = node.setdefault(part, {})
+        if not isinstance(node, dict):
+            raise ValueError(f"{env_key} sets a sub-option of `{part}`, which another env var sets as a whole")
+    if isinstance(node.get(leaf), dict):
+        raise ValueError(f"{env_key} sets `{leaf}` as a whole, which other env vars set sub-options of")
+    node[leaf] = value
 
 
 def is_config_option_appendable(option_name: str, model: type[BaseModel]) -> bool:
