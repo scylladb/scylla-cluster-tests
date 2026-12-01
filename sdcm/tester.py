@@ -449,20 +449,20 @@ signal.signal(signal.SIGUSR2, critical_failure_handler)
 
 @contextmanager
 def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
-    """SetUp's thread pool for creating the clusters, which stops cluster setup when the block fails.
+    """Thread pool in which setUp creates the clusters, and which stops cluster setup when the block fails.
 
-    On a failure it sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, and
-    cancels the tasks that haven't started. On CriticalTestFailure it doesn't wait for the running threads at all:
-    a plain `with ThreadPoolExecutor()` block waits for them, which kept a test killed during setUp running until
-    its cluster finished starting, up to an hour (SCT-1734). On any other failure it waits, so tearDown never runs
-    while a setup thread still works on the nodes.
+    A plain `with ThreadPoolExecutor()` block waits for its running threads without stopping them, which kept a test
+    killed during setUp running until its cluster finished starting, up to an hour (SCT-1734). On a failure this one
+    sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, cancels the tasks
+    that haven't started, and then waits for the running threads, so nothing runs next to them. Not waiting wouldn't
+    end the process sooner: Python joins the executor's threads at exit.
     """
     executor = ThreadPoolExecutor(max_workers=max_workers)
     try:
         yield executor
-    except BaseException as exc:
+    except BaseException:
         TestConfig.STOP_CLUSTER_SETUP.set()
-        executor.shutdown(wait=not isinstance(exc, CriticalTestFailure), cancel_futures=True)
+        executor.shutdown(wait=True, cancel_futures=True)
         raise
     executor.shutdown(wait=True)
 

@@ -11,7 +11,7 @@
 #
 # Copyright (c) 2026 ScyllaDB
 
-"""setUp's cluster setup thread pool stops cluster setup when setUp fails (SCT-1734)."""
+"""The thread pool in which setUp creates the clusters stops cluster setup when setUp fails (SCT-1734)."""
 
 import threading
 import time
@@ -29,14 +29,6 @@ class SetupFailedError(Exception):
     """An ordinary setUp failure, such as a loader that failed its setup."""
 
 
-@pytest.fixture(name="release")
-def release_fixture():
-    """Releases the blocked tasks at the end, so no thread outlives the test."""
-    release = threading.Event()
-    yield release
-    release.set()
-
-
 def _fail_while_a_task_runs(exc: BaseException, task, futures: dict) -> None:
     """Raise `exc` in the pool's block while `task` runs on its only thread and a second task waits."""
     started = threading.Event()
@@ -52,35 +44,25 @@ def _fail_while_a_task_runs(exc: BaseException, task, futures: dict) -> None:
         raise exc
 
 
-def test_a_critical_failure_does_not_wait_for_running_tasks(release):
-    """A CRITICAL event's CriticalTestFailure leaves setUp at once, as the SIGUSR2 handler raises it there."""
+@pytest.mark.parametrize(
+    "exc",
+    [
+        pytest.param(CriticalTestFailure("Critical Error has failed the test"), id="critical-event"),
+        pytest.param(SetupFailedError("loader setup failed"), id="ordinary-failure"),
+    ],
+)
+def test_a_failure_stops_cluster_setup_then_waits_for_the_running_task(exc):
+    """A failed setUp stops cluster setup, so the running task stops, and the pool waits for it (SCT-1734)."""
     futures = {}
 
     start = time.perf_counter()
-    with pytest.raises(CriticalTestFailure):
-        _fail_while_a_task_runs(
-            CriticalTestFailure("Critical Error has failed the test"), lambda: release.wait(TASK_BLOCK_SEC), futures
-        )
+    with pytest.raises(type(exc)):
+        _fail_while_a_task_runs(exc, lambda: TestConfig.STOP_CLUSTER_SETUP.wait(TASK_BLOCK_SEC), futures)
 
     assert time.perf_counter() - start < TASK_BLOCK_SEC
-    assert futures["queued"].cancelled()
-    assert not futures["running"].done()
-    assert TestConfig.STOP_CLUSTER_SETUP.is_set()
-
-
-def test_an_ordinary_failure_waits_for_running_tasks_after_stopping_cluster_setup():
-    """Any other failure waits for the running task, which stops once cluster setup is stopped."""
-    futures = {}
-
-    with pytest.raises(SetupFailedError):
-        _fail_while_a_task_runs(
-            SetupFailedError("loader setup failed"),
-            lambda: TestConfig.STOP_CLUSTER_SETUP.wait(TASK_BLOCK_SEC),
-            futures,
-        )
-
     assert futures["running"].done()
     assert futures["queued"].cancelled()
+    assert TestConfig.STOP_CLUSTER_SETUP.is_set()
 
 
 def test_a_successful_block_waits_for_its_tasks():
