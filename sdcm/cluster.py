@@ -233,6 +233,7 @@ from sdcm.utils.replication_strategy_utils import ReplicationStrategy, DataCente
 # Test duration (min). Parameter used to keep instances produced by tests that
 # are supposed to run longer than 24 hours from being killed
 SCYLLA_DIR = "/var/lib/scylla"
+APT_SCYLLA_SOURCE = "/etc/apt/sources.list.d/scylla.list"
 
 # Key files Releng publishes next to the repos (scylla-pkg create_repo.py and the RPM .repo files
 # use the same URLs). fetch_apt_keys() tries these before any public keyserver.
@@ -2445,7 +2446,15 @@ class BaseNode(AutoSshContainerMixin):
         return ssl_dir
 
     @retrying(n=3, sleep_time=10, allowed_exceptions=(AssertionError,), message="Retrying on getting scylla repo")
-    def download_scylla_repo(self, scylla_repo):
+    def download_scylla_repo(self, scylla_repo, scylla_source_only: bool = False):
+        """Add the Scylla package repo to the node and refresh the package lists.
+
+        Args:
+            scylla_repo: URL of the repo file.
+            scylla_source_only: On apt, refresh the lists of the Scylla source only. For a caller
+                which refreshed the other sources minutes ago: the full refresh goes to every
+                mirror again, and a slow one costs minutes.
+        """
         if not scylla_repo:
             self.log.error("Scylla YUM repo file url is not provided, it should be defined in configuration YAML!!!")
             return
@@ -2464,12 +2473,15 @@ class BaseNode(AutoSshContainerMixin):
             result = self.remoter.run("cat %s" % repo_path, verbose=True)
             verify_scylla_repo_file(result.stdout, is_rhel_like=True)
         else:
-            repo_path = "/etc/apt/sources.list.d/scylla.list"
+            repo_path = APT_SCYLLA_SOURCE
             self.remoter.sudo(curl_with_retry(scylla_repo, output=repo_path, follow_redirects=True), retry=3)
             result = self.remoter.run("cat %s" % repo_path, verbose=True)
             verify_scylla_repo_file(result.stdout, is_rhel_like=False)
             self.install_package("gnupg2")
             self.fetch_apt_keys()
+            if scylla_source_only:
+                self.update_apt_source_lists(repo_path)
+                return
         self.update_repo_cache()
 
     def download_scylla_manager_repo(self, scylla_repo: str) -> None:
@@ -2753,14 +2765,19 @@ class BaseNode(AutoSshContainerMixin):
     def clean_scylla(self):
         """Uninstall scylla"""
         self.stop_scylla_server(verify_down=False, ignore_status=True)
+        refresh_repo_cache = True
         if self.distro.is_rhel_like:
             self.remoter.sudo("yum remove -y scylla\\*")
         elif self.distro.is_sles:
             self.remoter.sudo("zypper remove -y scylla\\*", ignore_status=True)
         else:
-            self.remoter.sudo("rm -f /etc/apt/sources.list.d/scylla.list")
+            # The apt refresh goes to every mirror, and a slow one costs minutes: on a fresh node,
+            # which has no Scylla source to drop yet, the lists node_setup() refreshed stay valid.
+            refresh_repo_cache = self.remoter.run(f"test -e {APT_SCYLLA_SOURCE}", ignore_status=True).ok
+            self.remoter.sudo(f"rm -f {APT_SCYLLA_SOURCE}")
             self.remoter.sudo("apt-get remove -y scylla\\*", ignore_status=True)
-        self.update_repo_cache()
+        if refresh_repo_cache:
+            self.update_repo_cache()
         self.clean_scylla_data()
 
     def update_repo_cache(self):
@@ -2785,6 +2802,24 @@ class BaseNode(AutoSshContainerMixin):
         except Exception as ex:
             raise NodeSetupFailed(node=self, error_msg=f"Failed to update repo cache: {ex}") from ex
 
+    def update_apt_source_lists(self, sources_list: str) -> None:
+        """Refresh the apt lists of the sources in one file, and keep the lists of all the others.
+
+        Args:
+            sources_list: Absolute path of a one-line-style sources file, e.g. /etc/apt/sources.list.d/scylla.list.
+        """
+        options = {
+            "Dir::Etc::sourcelist": sources_list,
+            # "-" is not a directory, so apt reads no other sources files
+            "Dir::Etc::sourceparts": "-",
+            # without it apt deletes the lists of the sources it was not told about
+            "APT::Get::List-Cleanup": "0",
+        }
+        try:
+            self.remoter.sudo(apt_cmd("update", options=options, dpkg_options=False, lock_wait=True), retry=3)
+        except Exception as ex:
+            raise NodeSetupFailed(node=self, error_msg=f"Failed to update the lists of {sources_list}: {ex}") from ex
+
     def upgrade_system(self):
         if self.distro.is_rhel_like:
             # update system to latest
@@ -2806,15 +2841,16 @@ class BaseNode(AutoSshContainerMixin):
         # update repo cache after upgrade
         self.update_repo_cache()
 
-    def install_scylla(self, scylla_repo, scylla_version=None):
+    def install_scylla(self, scylla_repo, scylla_version=None, scylla_source_only: bool = False):
         """
         Download and install scylla on node
         :param scylla_repo: scylla repo file URL
         :param scylla_version: optional param to specify version
+        :param scylla_source_only: refresh the lists of the Scylla source only, see download_scylla_repo()
         """
         self.log.info("Installing Scylla...")
 
-        self.download_scylla_repo(scylla_repo)
+        self.download_scylla_repo(scylla_repo, scylla_source_only=scylla_source_only)
         if self.distro.is_rhel_like:
             # `screen' package is missed in CentOS/RHEL 8. Should be installed from EPEL repository.
             if (
@@ -6447,7 +6483,8 @@ class BaseScyllaCluster:
         )
 
     def _scylla_install(self, node):
-        node.update_repo_cache()
+        # No refresh of the package lists here: node_setup() refreshed them, and clean_scylla()
+        # refreshes them again when it drops a Scylla source a previous install left.
         node.clean_scylla()
 
         install_mode = self.params.get("install_mode")
@@ -6468,7 +6505,7 @@ class BaseScyllaCluster:
             version = None
             if ":" in scylla_repo.rsplit("/", 1)[-1]:
                 scylla_repo, version = scylla_repo.rsplit(":", 1)
-            node.install_scylla(scylla_repo=scylla_repo, scylla_version=version)
+            node.install_scylla(scylla_repo=scylla_repo, scylla_version=version, scylla_source_only=True)
         # remove dependency when using scylla ami but installing from repo
         node.remoter.sudo(
             "sudo rm /etc/systemd/system/scylla-server.service.requires/scylla-image-*", ignore_status=True
