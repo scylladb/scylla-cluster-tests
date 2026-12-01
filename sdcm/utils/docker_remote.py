@@ -33,6 +33,9 @@ class RemoteDocker(BaseNode):
         if docker_network:
             extra_docker_opts += f" --network {docker_network}"
             self.create_network(docker_network)
+        if memory_limit := node.parent_cluster.params.get("stress_docker_memory_limit"):
+            # Docker uses the last --memory, so a limit the caller passes in extra_docker_opts takes precedence
+            extra_docker_opts = f"--memory={memory_limit} --memory-swap={memory_limit} {extra_docker_opts}"
         extra_docker_opts += f" --label TestId={node.test_config.test_id()}"
         res = self.node.remoter.run(
             f"{self.sudo_needed} docker run {extra_docker_opts} -d {ports} {image_name} {command_line}",

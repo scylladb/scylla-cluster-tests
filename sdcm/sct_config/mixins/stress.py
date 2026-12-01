@@ -54,7 +54,7 @@ class StressConfigMixin(BaseModel):
     | cdc log reader | stress_cdclog_reader_cmd, stress_cdc_log_reader_batching_enable, store_cdclog_reader_stats_in_es |
 
     Everything else here is loader-side and applies whatever the tool: stress_image, bare_loaders,
-    use_prepared_loaders, round_robin, region_aware_loader, rack_aware_loader,
+    use_prepared_loaders, round_robin, region_aware_loader, rack_aware_loader, stress_docker_memory_limit,
     the stress_multiplier options, stress_duration, prepare_stress_duration and
     stop_test_on_stress_failure.
 
@@ -300,6 +300,13 @@ class StressConfigMixin(BaseModel):
     )
     stress_cmd_w: StringOrList = SctField(
         description="Write-only stress command(s). See 'stress_cmd' for the accepted format.",
+    )
+    stress_docker_memory_limit: String = SctField(
+        description="Memory limit of each docker container SCT starts on the loaders (the stress tools and their "
+        "helpers, such as the YCSB DNS container), in `docker run --memory` syntax, such as '2g'. "
+        "The swap limit is set to the same value, so the container cannot swap above it. "
+        "A tool-specific limit, such as cs_docker_memory_limit_percent, takes precedence. "
+        "Empty means no limit. Not supported for k8s backends and prepared loaders.",
     )
     stress_duration: int = SctField(
         description="""

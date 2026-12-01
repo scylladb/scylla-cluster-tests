@@ -245,3 +245,52 @@ def test_kill_uses_sudo_when_the_host_needs_it(remote_docker):
     remote_docker.node.remoter.run.assert_called_once_with(
         "sudo  docker rm -f dummy-container-id", verbose=False, ignore_status=True, timeout=120
     )
+
+
+# --------------------------------------------------------------------------------------------------
+# __init__
+# --------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(name="limited_loader_node")
+def fixture_limited_loader_node():
+    """A mock loader node whose params set stress_docker_memory_limit to 2g."""
+    node = MagicMock()
+    node.parent_cluster.params = {"stress_docker_memory_limit": "2g"}
+    node.test_config.test_id.return_value = "dummy-test-id"
+    node.remoter.run.return_value = MagicMock(stdout="dummy-container-id\n")
+
+    # sudo_needed probes the host through node.remoter.run, which would add calls besides 'docker run'
+    with (
+        patch("sdcm.cluster.BaseNode.__init__", return_value=None),
+        patch.object(RemoteDocker, "sudo_needed", ""),
+    ):
+        yield node
+
+
+def test_stress_docker_memory_limit_is_passed_to_docker_run(limited_loader_node):
+    """stress_docker_memory_limit starts the container with the same memory and swap limit."""
+    RemoteDocker(limited_loader_node, "scylladb/scylla-bench:1.3.3")
+
+    limited_loader_node.remoter.run.assert_called_once_with(
+        " docker run --memory=2g --memory-swap=2g  --label TestId=dummy-test-id -d  "
+        "scylladb/scylla-bench:1.3.3 tail -f /dev/null",
+        verbose=True,
+        retry=3,
+    )
+
+
+def test_tool_memory_limit_is_last_in_docker_run(limited_loader_node):
+    """A memory limit the tool passes in extra_docker_opts comes after stress_docker_memory_limit, so docker uses it."""
+    RemoteDocker(
+        limited_loader_node,
+        "scylladb/cassandra-stress:4.2.0",
+        extra_docker_opts=" --memory=512m --memory-swap=512m",
+    )
+
+    limited_loader_node.remoter.run.assert_called_once_with(
+        " docker run --memory=2g --memory-swap=2g  --memory=512m --memory-swap=512m --label TestId=dummy-test-id -d  "
+        "scylladb/cassandra-stress:4.2.0 tail -f /dev/null",
+        verbose=True,
+        retry=3,
+    )

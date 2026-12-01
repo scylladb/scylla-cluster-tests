@@ -57,6 +57,18 @@ from unit_tests.lib.dummy_remote import LocalNode, LocalScyllaClusterDummy
 
 LOGGER = logging.getLogger(__name__)
 
+
+@pytest.fixture(name="params")
+def fixture_integration_params(params):
+    """The parent `params`, with a 2 GiB memory limit on every RemoteDocker container (Scylla and the stress tools).
+
+    Scylla and the JVM stress tools size their memory from the host RAM unless the container is limited.
+    The limit keeps one test at a few GiB instead of most of a developer machine.
+    """
+    params["stress_docker_memory_limit"] = "2g"
+    return params
+
+
 # Inherit UNIT_TESTS_DIR from the parent conftest so we don't use __file__ here.
 _REPO_ROOT: Path = Path(__file__).parent.parent.parent
 
