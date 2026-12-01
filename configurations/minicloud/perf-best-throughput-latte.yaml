@@ -1,7 +1,7 @@
 # Shrinks the best-throughput run (SCT-580, rate search with latte) of
 # test-cases/performance/latte-perf-regression-predefined-throughput-steps-tablets.yaml for a local minicloud run.
-# Layer it after the stack of best-throughput-generic.jenkinsfile without sized_dataset.yaml, with
-# configurations/minicloud.yaml last:
+# Layer it after the launcher's default stack without sized_dataset.yaml, with configurations/minicloud.yaml
+# last:
 #
 #   -c test-cases/performance/latte-perf-regression-predefined-throughput-steps-tablets.yaml
 #   -c configurations/performance/latte_gradual_load_steps_enterprise.yaml

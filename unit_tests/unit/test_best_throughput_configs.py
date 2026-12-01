@@ -6,15 +6,11 @@ import re
 import pytest
 
 from sdcm.sct_config import SCTConfiguration
+from sdcm.utils.best_throughput_launcher import DEFAULT_TEST_CONFIG
 from sdcm.utils.dataset_sizing import DatasetSizingConfig
 from sdcm.utils.rate_search import RateSearchConfig
 
-PREDEFINED_STEPS_BASE = [
-    "test-cases/performance/latte-perf-regression-predefined-throughput-steps-tablets.yaml",
-    "configurations/performance/latte_gradual_load_steps_enterprise.yaml",
-    "configurations/disable_kms.yaml",
-    "configurations/disable_speculative_retry.yaml",
-]
+PREDEFINED_STEPS_BASE = list(DEFAULT_TEST_CONFIG)
 BEST_THROUGHPUT_OVERLAYS = [
     "configurations/performance/best-throughput/sized_dataset.yaml",
     "configurations/performance/best-throughput/latte_time_bound_write.yaml",
