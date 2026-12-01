@@ -38,14 +38,14 @@ concerns first, then one page per backend, then one per test type.
 
 ## Groups
 
-550 options across 29 groups.
+551 options across 29 groups.
 
 | Group | Options | What it covers |
 |---|---:|---|
 | [General and provisioning](configuration_options/general-and-provisioning.md) | 83 | Cluster topology, region/AZ placement, instance provisioning, credentials and test-level plumbing. Options here apply to every... |
 | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) | 44 | Which Scylla to install and how it is configured: repos, versions, distro, `scylla.yaml`/command-line options, experimental... |
 | [Nemesis (chaos testing)](configuration_options/nemesis-chaos-testing.md) | 12 | Which disruptions run, how often, and how targets are selected. |
-| [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) | 74 | The load applied to the cluster: stress tool command lines, loader-side settings and stress duration. **Which option belongs... |
+| [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) | 75 | The load applied to the cluster: stress tool command lines, loader-side settings and stress duration. **Which option belongs... |
 | [Monitoring, events and reporting](configuration_options/monitoring-events-and-reporting.md) | 17 | The monitoring stack, event severities, Argus reporting and email reports. |
 | [Logs, diagnostics and teardown](configuration_options/logs-diagnostics-and-teardown.md) | 13 | How logs and diagnostics are collected, and what happens to the resources when the test ends. |
 | [Scylla Doctor](configuration_options/scylla-doctor.md) | 6 | The scylla-doctor diagnostic tool. It is both a subject under test (the artifact tests run it and assert on its findings) and... |
@@ -554,6 +554,7 @@ concerns first, then one page per backend, then one per test type.
 | [`stress_cmd_read_cl_quorum`](configuration_options/stress-commands-and-load-generation.md#stress_cmd_read_cl_quorum) | `SCT_STRESS_CMD_READ_CL_QUORUM` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |
 | [`stress_cmd_read_disk`](configuration_options/stress-commands-and-load-generation.md#stress_cmd_read_disk) | `SCT_STRESS_CMD_READ_DISK` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |
 | [`stress_cmd_w`](configuration_options/stress-commands-and-load-generation.md#stress_cmd_w) | `SCT_STRESS_CMD_W` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |
+| [`stress_docker_memory_limit`](configuration_options/stress-commands-and-load-generation.md#stress_docker_memory_limit) | `SCT_STRESS_DOCKER_MEMORY_LIMIT` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |
 | [`stress_duration`](configuration_options/stress-commands-and-load-generation.md#stress_duration) | `SCT_STRESS_DURATION` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |
 | [`stress_during_entire_upgrade`](configuration_options/upgrade-tests.md#stress_during_entire_upgrade) | `SCT_STRESS_DURING_ENTIRE_UPGRADE` | [Upgrade tests](configuration_options/upgrade-tests.md) |
 | [`stress_image`](configuration_options/stress-commands-and-load-generation.md#stress_image) | `SCT_STRESS_IMAGE` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |
