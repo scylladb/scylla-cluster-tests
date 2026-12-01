@@ -28,12 +28,6 @@ class RecordingScyllaCluster(BaseScyllaCluster):
 
     parallel_startup = True
 
-    def __init__(self):  # noqa: PLW0231 - no real cluster is created
-        self.log = logging.getLogger(__name__)
-        self.nodes = [MagicMock(name="db-node-1"), MagicMock(name="db-node-2")]
-        self.params = {"db_node_startup_timeout": CONFIGURED_TIMEOUT}
-        self.startup_kwargs = []
-
     def update_db_binary(self, node_list=None, start_service=True):
         pass
 
@@ -60,6 +54,16 @@ class RecordingScyllaCluster(BaseScyllaCluster):
         pass
 
 
+def recording_scylla_cluster() -> RecordingScyllaCluster:
+    """Make the cluster without `BaseScyllaCluster.__init__`, which would create real nodes."""
+    cluster = object.__new__(RecordingScyllaCluster)
+    cluster.log = logging.getLogger(__name__)
+    cluster.nodes = [MagicMock(name="db-node-1"), MagicMock(name="db-node-2")]
+    cluster.params = {"db_node_startup_timeout": CONFIGURED_TIMEOUT}
+    cluster.startup_kwargs = []
+    return cluster
+
+
 @pytest.mark.parametrize(
     ("init_kwargs", "expected_timeout"),
     [
@@ -68,7 +72,7 @@ class RecordingScyllaCluster(BaseScyllaCluster):
     ],
 )
 def test_node_startup_gets_the_db_node_startup_timeout(events_function_scope, init_kwargs, expected_timeout):
-    cluster = RecordingScyllaCluster()
+    cluster = recording_scylla_cluster()
 
     cluster.wait_for_init(node_list=cluster.nodes, **init_kwargs)
 
