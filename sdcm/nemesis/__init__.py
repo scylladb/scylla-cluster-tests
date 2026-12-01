@@ -2906,6 +2906,9 @@ class NemesisRunner:
 
         nodetool_decommission_timeout = terminate_pattern.timeout + 600
 
+        if operation == TopologyOperations.DECOMMISSION_TABLETS:
+            # A load-balancing migration off the target also logs "Finished sending".
+            wait_tablets_balanced(self.target_node)
         log_follower = self.target_node.follow_system_log(patterns=[terminate_pattern.log_message])
 
         decommission_finished = threading.Event()
