@@ -6146,9 +6146,11 @@ def wait_for_init_wrap(method):
         }
         # The DB nodes start Scylla together and join one at a time, so a large cluster needs a longer wait
         # than the per-node default: take it from `db_node_startup_timeout` unless the caller passed one.
-        startup_kwargs = setup_kwargs
-        if timeout is None and isinstance(cl_inst, BaseScyllaCluster):
-            startup_kwargs = setup_kwargs | {"timeout": cl_inst.params.get("db_node_startup_timeout")}
+        startup_kwargs = (
+            setup_kwargs | {"timeout": cl_inst.params.get("db_node_startup_timeout")}
+            if timeout is None and isinstance(cl_inst, BaseScyllaCluster)
+            else setup_kwargs
+        )
 
         setup_queue, setup_results = queue.Queue(), []
         startup_queue, startup_results = queue.Queue(), []
