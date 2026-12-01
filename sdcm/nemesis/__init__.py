@@ -3061,18 +3061,14 @@ class NemesisRunner:
         will be skipped.
         """
         self.log.debug("Rebuild sstables by scrub with `--skip-corrupted`, corrupted partitions will be skipped.")
-        test_keyspaces = self.cluster.get_test_keyspaces()
         with (
             ignore_scrub_invalid_errors(),
             adaptive_timeout(Operations.SCRUB, self.target_node, timeout=HOUR_IN_SEC * 48),
         ):
-            for ks in test_keyspaces:
+            for ks in self.cluster.get_test_keyspaces():
                 with self.action_log_scope(f"Scrub {ks} keyspace on {self.target_node.name} node"):
-                    self.target_node.run_nodetool("scrub", args=f"--skip-corrupted {ks}")
-
-        for ks in test_keyspaces:
-            with self.action_log_scope(f"Clear {ks} pre-scrub snapshots on {self.target_node.name} node"):
-                clear_snapshots([self.target_node], "pre-scrub-", ks)
+                    # A pre-scrub snapshot left by a failed scrub pins the old sstables and can fill the disk.
+                    self.target_node.run_nodetool("scrub", args=f"--skip-corrupted --no-snapshot {ks}")
 
     @latency_calculator_decorator(legend="Adding new nodes")
     def add_new_nodes(self, count, rack=None, instance_type: str = None) -> list[BaseNode]:
