@@ -5,6 +5,10 @@ n_db_nodes: 180
 cluster_target_size: 200
 add_node_cnt: 20
 
+# The 180 nodes start Scylla together and join one at a time, each join slower than the one before:
+# the last node was up about 1h40m after the first on 2026.4.0 and on master, so the default 1h is too short.
+db_node_startup_timeout: 7200
+
 user_prefix: 'cluster-scale-180-200-test'
 
 # The sct-runner holds a live remoter (SSH session + background log threads) per node.
