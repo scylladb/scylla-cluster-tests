@@ -35,9 +35,8 @@ def nested_env_subkey(env_key: str, prefix: str, sep: str) -> str | None:
     and a single underscore inside the prefix (like SCT_INSTANCE_TYPE_DB) is
     never mistaken for a separator.
 
-    Only the first sub-key level is captured: e.g. under prefix
-    "SCT_STRESS_IMAGE" and sep "__", env_key "SCT_STRESS_IMAGE__foo__bar"
-    resolves to sub-key "foo", silently dropping the trailing "__bar".
+    Returns the first sub-key level: under prefix "SCT_STRESS_IMAGE" and sep
+    "__", env_key "SCT_STRESS_IMAGE__foo__bar" resolves to sub-key "foo".
     """
     full_prefix = prefix + sep
     if env_key.startswith(full_prefix):

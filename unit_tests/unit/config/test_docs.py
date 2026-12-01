@@ -15,11 +15,32 @@
 
 import pytest
 import yaml
+from pydantic import BaseModel
 
 from sdcm import sct_config
 from sdcm.sct_config.docs import ConfigDocs
 from sdcm.sct_config.docs.markdown import MarkdownRenderer
 from sdcm.sct_config.docs.yaml import YamlRenderer
+from sdcm.sct_config.sections import ConfigSection
+from sdcm.sct_config.types import SctField
+
+
+class RetrySection(ConfigSection):
+    """Section nested two levels deep, inside `OuterSection`."""
+
+    backoff: int | None = SctField(description="Seconds between attempts")
+
+
+class OuterSection(ConfigSection):
+    """Section holding a nested section."""
+
+    retry: RetrySection = SctField(default_factory=RetrySection, description="Retries")
+
+
+class SampleConfig(BaseModel):
+    """Config with one section that nests another."""
+
+    outer: OuterSection = SctField(default_factory=OuterSection, description="Outer section")
 
 
 @pytest.fixture(name="yaml_docs", scope="module")
@@ -128,6 +149,17 @@ def test_markdown_documents_section_field_by_dotted_path(markdown_docs):
 
     assert "**default:** 16000" in option_docs
     assert "```yaml\nagent:\n  port: 16000\n```" in option_docs
+
+
+def test_field_of_nested_section_has_env_var_at_its_depth():
+    """Each level of a nested section is documented with its own `__` env var."""
+    docs = ConfigDocs(sct_config.SCTConfiguration).describe("outer", SampleConfig.model_fields["outer"])
+
+    assert {option.path: option.env for option in docs} == {
+        "outer": "SCT_OUTER",
+        "outer.retry": "SCT_OUTER__RETRY",
+        "outer.retry.backoff": "SCT_OUTER__RETRY__BACKOFF",
+    }
 
 
 def test_markdown_index_lists_section_field_by_dotted_path(markdown_docs):

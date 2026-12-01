@@ -23,6 +23,7 @@ import yaml
 from sdcm.keystore import KeyStore
 from sdcm.provision.aws.capacity_errors import RegionAMINotFoundError
 from sdcm.sct_config import config as sct_config
+from sdcm.sct_config import helpers as sct_config_helpers
 from sdcm.test_config import TestConfig
 from sdcm.utils.azure_utils import AzureService
 from sdcm.utils.common import get_latest_scylla_release
@@ -697,7 +698,7 @@ def test_21_4_nested_env_subkey_requires_explicit_separator():
     live call site relies on.
     """
     with pytest.raises(TypeError):
-        sct_config._nested_env_subkey("SCT_STRESS_IMAGE__ycsb", "SCT_STRESS_IMAGE")
+        sct_config_helpers._nested_env_subkey("SCT_STRESS_IMAGE__ycsb", "SCT_STRESS_IMAGE")
 
 
 @pytest.mark.parametrize(
@@ -721,7 +722,7 @@ def test_21_4_nested_env_subkey_requires_explicit_separator():
 )
 def test_21_5_nested_env_subkey(env_key, field_env, sep, expected):
     """The sub-key is cut from the env var name after the exact field prefix and separator, one level deep."""
-    assert sct_config._nested_env_subkey(env_key, field_env, sep) == expected
+    assert sct_config_helpers._nested_env_subkey(env_key, field_env, sep) == expected
 
 
 def test_21_6_no_field_name_contains_double_underscore():
