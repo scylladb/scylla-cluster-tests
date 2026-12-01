@@ -5,7 +5,7 @@
 Cluster topology, region/AZ placement, instance provisioning, credentials and test-level
 plumbing. Options here apply to every backend and every test type.
 
-**83 options.**
+**84 options.**
 
 
 <a id="adaptive_timeout_multipliers"></a>
@@ -304,6 +304,17 @@ Type of additional volumes. AWS: gp2|gp3|io2|io3. OCI: lower_cost|balanced|highe
 **backend overrides:**
 - `gp2`: aws, azure, aws-siren, k8s-local-kind-aws, k8s-eks
 - `ultra`: oci
+
+
+<a id="db_node_startup_timeout"></a>
+
+## **db_node_startup_timeout** / SCT_DB_NODE_STARTUP_TIMEOUT
+
+Max seconds each DB node waits for Scylla to come up when the test creates the cluster.<br>The nodes start Scylla together and join one at a time, so the last node waits for all the others:<br>raise it for clusters of hundreds of nodes. Not used where nodes are added with their own timeout,<br>such as cluster growth and nemeses.
+
+**default:** 3600
+
+**type:** int
 
 
 <a id="db_nodes_shards_selection"></a>

@@ -42,6 +42,8 @@ space_node_threshold: 0
 cluster_health_check: true
 cluster_health_check_parallel_workers: 5
 
+db_node_startup_timeout: 3600
+
 add_node_cnt: 1
 grow_cluster_during_stress: false
 

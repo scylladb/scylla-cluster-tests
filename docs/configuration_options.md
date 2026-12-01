@@ -38,11 +38,11 @@ concerns first, then one page per backend, then one per test type.
 
 ## Groups
 
-550 options across 29 groups.
+551 options across 29 groups.
 
 | Group | Options | What it covers |
 |---|---:|---|
-| [General and provisioning](configuration_options/general-and-provisioning.md) | 83 | Cluster topology, region/AZ placement, instance provisioning, credentials and test-level plumbing. Options here apply to every... |
+| [General and provisioning](configuration_options/general-and-provisioning.md) | 84 | Cluster topology, region/AZ placement, instance provisioning, credentials and test-level plumbing. Options here apply to every... |
 | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) | 44 | Which Scylla to install and how it is configured: repos, versions, distro, `scylla.yaml`/command-line options, experimental... |
 | [Nemesis (chaos testing)](configuration_options/nemesis-chaos-testing.md) | 12 | Which disruptions run, how often, and how targets are selected. |
 | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) | 74 | The load applied to the cluster: stress tool command lines, loader-side settings and stress duration. **Which option belongs... |
@@ -184,6 +184,7 @@ concerns first, then one page per backend, then one per test type.
 | [`data_volume_disk_size`](configuration_options/general-and-provisioning.md#data_volume_disk_size) | `SCT_DATA_VOLUME_DISK_SIZE` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`data_volume_disk_throughput`](configuration_options/general-and-provisioning.md#data_volume_disk_throughput) | `SCT_DATA_VOLUME_DISK_THROUGHPUT` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`data_volume_disk_type`](configuration_options/general-and-provisioning.md#data_volume_disk_type) | `SCT_DATA_VOLUME_DISK_TYPE` | [General and provisioning](configuration_options/general-and-provisioning.md) |
+| [`db_node_startup_timeout`](configuration_options/general-and-provisioning.md#db_node_startup_timeout) | `SCT_DB_NODE_STARTUP_TIMEOUT` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`db_nodes_private_ip`](configuration_options/baremetal-backend.md#db_nodes_private_ip) | `SCT_DB_NODES_PRIVATE_IP` | [Baremetal backend](configuration_options/baremetal-backend.md) |
 | [`db_nodes_public_ip`](configuration_options/baremetal-backend.md#db_nodes_public_ip) | `SCT_DB_NODES_PUBLIC_IP` | [Baremetal backend](configuration_options/baremetal-backend.md) |
 | [`db_nodes_shards_selection`](configuration_options/general-and-provisioning.md#db_nodes_shards_selection) | `SCT_DB_NODES_SHARDS_SELECTION` | [General and provisioning](configuration_options/general-and-provisioning.md) |

@@ -6144,6 +6144,11 @@ def wait_for_init_wrap(method):
         setup_kwargs = {
             k: v for k, v in kwargs.items() if k not in ["node_list", "check_node_health", "wait_for_db_logs"]
         }
+        # The DB nodes start Scylla together and join one at a time, so a large cluster needs a longer wait
+        # than the per-node default: take it from `db_node_startup_timeout` unless the caller passed one.
+        startup_kwargs = setup_kwargs
+        if timeout is None and isinstance(cl_inst, BaseScyllaCluster):
+            startup_kwargs = setup_kwargs | {"timeout": cl_inst.params.get("db_node_startup_timeout")}
 
         setup_queue, setup_results = queue.Queue(), []
         startup_queue, startup_results = queue.Queue(), []
@@ -6169,7 +6174,7 @@ def wait_for_init_wrap(method):
         def node_startup(_node: BaseNode, task_queue: queue.Queue):
             exception_details = None
             try:
-                cl_inst.node_startup(_node, **setup_kwargs)
+                cl_inst.node_startup(_node, **startup_kwargs)
             except Exception as ex:  # noqa: BLE001
                 exception_details = (str(ex), traceback.format_exc())
             task_queue.put((_node, exception_details))

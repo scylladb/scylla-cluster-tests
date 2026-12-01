@@ -134,6 +134,12 @@ class CommonConfigMixin(BaseModel):
             "Type of additional volumes. AWS: gp2|gp3|io2|io3. OCI: lower_cost|balanced|higher_performance|ultra"
         ),
     )
+    db_node_startup_timeout: int = SctField(
+        description="""Max seconds each DB node waits for Scylla to come up when the test creates the cluster.
+         The nodes start Scylla together and join one at a time, so the last node waits for all the others:
+         raise it for clusters of hundreds of nodes. Not used where nodes are added with their own timeout,
+         such as cluster growth and nemeses.""",
+    )
     db_nodes_shards_selection: Literal["default", "random"] = SctField(
         description="""How to select number of shards of Scylla. Expected values: default/random.
          Default value: 'default'.
