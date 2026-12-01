@@ -165,7 +165,7 @@ from sdcm.snitch_configuration import SnitchConfig
 from sdcm.test_config import TestConfig
 from sdcm.utils import cdc, properties
 from sdcm.utils.adaptive_timeouts import AdaptiveTimeoutStore, Operations, adaptive_timeout
-from sdcm.utils.apt import apt_cmd, apt_lock_wait
+from sdcm.utils.apt import APT_UPDATE_ATTEMPT_TIME, apt_cmd, apt_lock_wait
 from sdcm.utils.auto_ssh import AutoSshContainerMixin
 from sdcm.utils.aws_kms import AwsKms
 from sdcm.utils.azure_utils import AzureService
@@ -3253,7 +3253,7 @@ class BaseNode(AutoSshContainerMixin):
                 #       takes no arguments
                 self.remoter.sudo(apt_cmd("clean", dpkg_options=False, lock_wait=True), retry=3)
                 self.remoter.sudo("rm -rf /var/cache/apt/")
-                self.remoter.sudo(apt_cmd("update", lock_wait=True), retry=3)
+                self.remoter.sudo(apt_cmd("update", lock_wait=True, time_limit=APT_UPDATE_ATTEMPT_TIME), retry=3)
         except Exception as ex:
             raise NodeSetupFailed(node=self, error_msg=f"Failed to update repo cache: {ex}") from ex
 

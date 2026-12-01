@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from sdcm.cluster import BaseNode, NodeSetupFailed
-from sdcm.utils.apt import APT_LOCK_FILES
+from sdcm.utils.apt import APT_LOCK_FILES, APT_UPDATE_ATTEMPT_TIME
 
 
 def _fake_node(*, is_rhel_like=False, is_sles=False):
@@ -48,6 +48,20 @@ def test_update_repo_cache_debian_waits_for_apt_lock_and_retries():
     clean_cmd = apt_calls[0][0]
     assert "clean all" not in clean_cmd, f"expected 'apt-get clean' (no 'all' argument): {clean_cmd!r}"
     assert "Dpkg::Options" not in clean_cmd, f"'apt-get clean' never invokes dpkg, drop its options: {clean_cmd!r}"
+
+
+def test_update_repo_cache_debian_limits_each_update_attempt():
+    """A failing mirror keeps an `apt-get update` attempt running for minutes without a time limit."""
+    node = _fake_node()
+
+    BaseNode.update_repo_cache(node)
+
+    update_cmd = next(cmd for cmd, _ in _sudo_calls(node) if "apt-get" in cmd and cmd.endswith(" update'"))
+    lock_wait, apt_part = update_cmd.rsplit(" && ", 1)
+    assert "fuser" in lock_wait, f"apt lock wait must run before the time limit starts: {update_cmd!r}"
+    assert apt_part.startswith(f"timeout --kill-after=10s {APT_UPDATE_ATTEMPT_TIME} apt-get "), (
+        f"'apt-get update' attempt has no time limit: {update_cmd!r}"
+    )
 
 
 def test_update_repo_cache_rhel_like_waits_for_rpm_lock_and_retries():

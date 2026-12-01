@@ -30,6 +30,11 @@ APT_UPDATE_TIME_BUDGET = 300
 # holds the lock for minutes.
 APT_UPDATE_LOCK_WAIT = 60
 
+# Time limit of each `apt-get update` attempt of the node setup over SSH, the lock wait excluded.
+# A healthy refresh takes less than a minute. A failing mirror makes apt retry each file for minutes,
+# and the setup retries the whole refresh.
+APT_UPDATE_ATTEMPT_TIME = 180
+
 # All the lock files apt/dpkg may hold. `DPkg::Lock::Timeout` covers only the dpkg ones,
 # the others have to be waited for explicitly, see apt_lock_wait().
 APT_LOCK_FILES = (
@@ -85,6 +90,7 @@ def apt_cmd(
     lock_wait: bool = False,
     lock_timeout: int = APT_LOCK_TIMEOUT,
     kill_stale: bool = False,
+    time_limit: Optional[int] = None,
 ) -> str:
     """Build an apt-get command string with safe defaults for non-interactive use.
 
@@ -100,6 +106,8 @@ def apt_cmd(
         lock_timeout: Max seconds the lock_wait prefix waits for the apt locks.
         kill_stale: Make the lock_wait prefix kill the lock holders when the wait runs out, for
             retries which may find their own previous attempt still running (implies lock_wait).
+        time_limit: Max seconds apt-get may run, the lock_wait prefix excluded. On expiry,
+            ``timeout`` kills apt-get and its download methods, and the command exits with 124.
 
     Returns:
         Complete apt-get command string ready for remoter.sudo().
@@ -119,6 +127,8 @@ def apt_cmd(
         parts.append(subcommand)
 
     cmd = " ".join(parts)
+    if time_limit is not None:
+        cmd = f"timeout --kill-after=10s {time_limit} {cmd}"
     if lock_wait or kill_stale:
         # Escape single quotes in the command portion to prevent shell injection.
         # The wait loop is static (no external input), only the apt options need escaping.
