@@ -126,6 +126,13 @@ def merged_into_model(current: BaseModel, update: dict) -> dict:
     Nested models merge field by field, recursively; dicts merge key by key; `++` appends on an
     appendable field; any other value replaces the earlier one. A YAML/JSON string given for a
     nested model, list or dict (e.g. a whole section from `SCT_AGENT`) is parsed first, then merged.
+
+    Example::
+
+        current = AgentConfig(enabled=False, port=16000, log_level="info")
+        merged_into_model(current, {"enabled": True, "log_level": "debug"})
+        # {'enabled': True, 'port': 16000, 'log_level': 'debug'}
+        #  replaced         kept           replaced
     """
     merged = current.model_dump(exclude_unset=True)
     fields = type(current).model_fields
