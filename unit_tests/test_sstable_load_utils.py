@@ -3,6 +3,7 @@ import pytest
 from sdcm.utils.sstable.load_utils import SstableLoadUtils
 
 from sdcm.stress_thread import CassandraStressThread
+from unit_tests.conftest import require_stress_results
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
 pytestmark = [
@@ -32,7 +33,7 @@ def test_sstable_load_utils_usage(docker_scylla, params, request):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    require_stress_results(cs_thread)
 
     column_num = SstableLoadUtils.calculate_columns_count_in_table(
         docker_scylla, keyspace_name="keyspace_refresh", table_name="standard1"
