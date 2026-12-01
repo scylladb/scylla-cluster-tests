@@ -13,6 +13,7 @@
 import pytest
 
 from sdcm.stress_thread import CassandraStressThread
+from unit_tests.conftest import require_stress_results
 from unit_tests.dummy_remote import LocalLoaderSetDummy
 
 pytestmark = [
@@ -43,7 +44,7 @@ def test_01_cassandra_stress(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -68,7 +69,7 @@ def test_02_cassandra_stress_user_profile(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -102,7 +103,7 @@ def test_03_cassandra_stress_client_encrypt(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -129,7 +130,7 @@ def test_04_cassandra_stress_multi_region(request, docker_scylla, params):
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -157,7 +158,7 @@ def test_05_cassandra_stress_compression(request, docker_scylla, params, compres
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 

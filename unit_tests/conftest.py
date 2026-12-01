@@ -105,6 +105,18 @@ def mock_remote_scylla_yaml(scylla_node):
         logging.error("Error in mock_remote_scylla_yaml: %s", e)
 
 
+def require_stress_results(stress_thread) -> list:
+    """Return the parsed results of a finished stress thread, asserting that there are some.
+
+    A stress command that exits with an error yields no results. The error text the thread
+    collected is then the failure message, so the test report names the cause
+    (e.g. a lost connection to the DB) instead of an IndexError on the empty results.
+    """
+    results, errors = stress_thread.parse_results()
+    assert results, f"{type(stress_thread).__name__} produced no results; errors per loader: {errors}"
+    return results
+
+
 @pytest.fixture(scope="module")
 def events():
     with make_fake_events() as device:

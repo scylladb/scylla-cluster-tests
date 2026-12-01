@@ -17,6 +17,7 @@ import pytest
 
 from sdcm.ycsb_thread import YcsbStressThread
 from sdcm.kcl_thread import KclStressThread, CompareTablesSizesThread
+from unit_tests.conftest import require_stress_results
 from unit_tests.dummy_remote import LocalLoaderSetDummy
 from unit_tests.lib.alternator_utils import ALTERNATOR_PORT
 
@@ -76,7 +77,7 @@ def test_01_kcl_with_ycsb(request, docker_scylla, events, params):
     compare_sizes.run()
     compare_sizes.get_results()
 
-    output, _ = ycsb_thread.parse_results()
+    output = require_stress_results(ycsb_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 

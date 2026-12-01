@@ -17,6 +17,7 @@ import requests
 
 from sdcm.cql_stress_cassandra_stress_thread import CqlStressCassandraStressThread
 from sdcm.utils.decorators import timeout
+from unit_tests.conftest import require_stress_results
 from unit_tests.dummy_remote import LocalLoaderSetDummy
 
 
@@ -57,7 +58,7 @@ def test_01_cql_stress_cassandra_stress(request, docker_scylla, prom_address, pa
 
     check_metrics()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -85,7 +86,7 @@ def test_02_cql_stress_cassandra_stress_multi_region(request, docker_scylla, par
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -142,7 +143,7 @@ def test_03_cql_stress_cassandra_stress_mixed(request, docker_scylla, prom_addre
 
     check_metrics()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
