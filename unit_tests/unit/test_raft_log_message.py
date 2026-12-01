@@ -22,6 +22,7 @@ def raft():
     "operation",
     [
         pytest.param(TopologyOperations.DECOMMISSION, id="decommission"),
+        pytest.param(TopologyOperations.DECOMMISSION_TABLETS, id="decommission-tablets"),
         pytest.param(TopologyOperations.BOOTSTRAP, id="bootstrap"),
     ],
 )

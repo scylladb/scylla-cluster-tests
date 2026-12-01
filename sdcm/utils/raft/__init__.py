@@ -67,6 +67,7 @@ class LogPosition(Enum):
 
 class TopologyOperations(Enum):
     DECOMMISSION = "decommission"
+    DECOMMISSION_TABLETS = "decommission_tablets"
     BOOTSTRAP = "bootstrap"
 
 
@@ -96,6 +97,15 @@ ABORT_DECOMMISSION_LOG_PATTERNS: Iterable[MessagePosition] = [
     MessagePosition("raft_topology - streaming completed", LogPosition.END),
     MessagePosition("raft_topology - decommission: successfully removed from topology", LogPosition.END),
     MessagePosition("raft_topology - Decommission succeeded", LogPosition.END),
+]
+
+# With tablets, decommission drains every tablet before the other patterns are logged.
+# The drain time grows with the node data, so a pattern after the drain can miss its timeout.
+ABORT_DECOMMISSION_TABLETS_LOG_PATTERNS: Iterable[MessagePosition] = [
+    MessagePosition("api - decommission", LogPosition.BEGIN),
+    MessagePosition("raft_topology - decommission: waiting for completion", LogPosition.BEGIN),
+    MessagePosition("raft_topology - request decommission for", LogPosition.BEGIN),
+    MessagePosition(r"stream_blob - stream_sstables\[[0-9a-f-]+\] Finished sending", LogPosition.BEGIN),
 ]
 
 ABORT_BOOTSTRAP_LOG_PATTERNS: Iterable[MessagePosition] = [
@@ -180,6 +190,7 @@ class RaftFeatureOperations(ABC):
 class RaftFeature(RaftFeatureOperations):
     TOPOLOGY_OPERATION_LOG_PATTERNS: dict[TopologyOperations, Iterable[MessagePosition]] = {
         TopologyOperations.DECOMMISSION: ABORT_DECOMMISSION_LOG_PATTERNS,
+        TopologyOperations.DECOMMISSION_TABLETS: ABORT_DECOMMISSION_TABLETS_LOG_PATTERNS,
         TopologyOperations.BOOTSTRAP: ABORT_BOOTSTRAP_LOG_PATTERNS,
     }
 

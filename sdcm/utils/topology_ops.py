@@ -5,6 +5,7 @@ from enum import Enum
 from typing import TypeVar
 
 from sdcm.exceptions import KillNemesis
+from sdcm.utils.tasks import parse_scylla_task_list
 from sdcm.wait import wait_for
 
 LOGGER = logging.getLogger(__name__)
@@ -68,7 +69,29 @@ class FailedDecommissionOperationMonitoring:
         with self.db_cluster.cql_connection_patient(node=self.verification_node) as session:
             node_status = get_node_state_by_ip(session, ip_address=self.target_node_ip)
             LOGGER.debug("The node %s state after decommission failed: %s", self.target_node.name, node_status)
-            return node_status.status == OperationState.decommission.value if node_status else False
+        if not node_status:
+            return False
+        if node_status.status == OperationState.decommission.value:
+            return True
+        # With tablets, the node stays NORMAL while its tablets drain. Only the decommission task shows the drain.
+        return self.has_running_decommission_task(host_id=node_status.host_id)
+
+    def has_running_decommission_task(self, host_id: str) -> bool:
+        result = self.verification_node.run_nodetool(
+            "tasks list node_ops", ignore_status=True, publish_event=False, retry=0
+        )
+        if not result.ok:
+            LOGGER.warning("Cannot list node_ops tasks: %s", result.stderr)
+            return False
+        try:
+            tasks = parse_scylla_task_list(result.stdout)
+        except ValueError as exc:
+            LOGGER.warning("Cannot parse node_ops tasks: %s", exc)
+            return False
+        return any(
+            task.get("type") == "decommission" and task.get("entity") == host_id and task.get("state") == "running"
+            for task in tasks
+        )
 
 
 def get_node_state_by_ip(session: "Session", ip_address: str) -> NodeStatus | None:
