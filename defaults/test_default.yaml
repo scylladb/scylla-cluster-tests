@@ -331,6 +331,8 @@ mgmt_snapshots_preparer_params:
 
 adaptive_timeout_store_metrics: true
 
+perf_gradual_perf_stat: false
+
 # Vector Search defaults
 n_vector_store_nodes: 0
 vector_store_port: 6080
