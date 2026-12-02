@@ -21,7 +21,7 @@ artifactsPipeline(
 
     // Resolves to the matching deb repository. Override per build to test a specific repo with
     // the scylla_repo parameter instead.
-    scylla_version: '2026.3.0-rc0',
+    scylla_version: '2026.3',
 
     provision_type: 'on_demand',
     // Longer than the AMI job: this one installs Scylla rather than booting it preinstalled.

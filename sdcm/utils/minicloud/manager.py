@@ -7,11 +7,13 @@ import logging
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import threading
 import time
 from pathlib import Path
 
+from sdcm.node_exporter_setup import NODE_EXPORTER_DEFAULT_PORT, NODE_EXPORTER_VERSION
 from sdcm.sct_events import Severity
 from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.utils.aws_region import AwsRegion
@@ -46,6 +48,59 @@ from sdcm.utils.minicloud.sizing import resolve_auto_sizing
 
 LOGGER = logging.getLogger(__name__)
 DOCKER_LOGS_TIMEOUT = 20
+# serves the host metrics where the run Prometheus scrapes the SCT runner (`dc=sct-runner`)
+HOST_NODE_EXPORTER_CONTAINER = "minicloud-node-exporter"
+HOST_NODE_EXPORTER_TIMEOUT = 120  # an uncached image is pulled first
+
+
+def start_host_node_exporter() -> None:
+    """Serve the metrics of the minicloud host on port 9100, unless something already serves them there.
+
+    An sct-runner has node_exporter in its image. A lab agent has none, so run it as a container.
+    """
+    try:
+        socket.create_connection(("localhost", NODE_EXPORTER_DEFAULT_PORT), timeout=2).close()
+        LOGGER.info("port %s already serves the host metrics", NODE_EXPORTER_DEFAULT_PORT)
+        return
+    except OSError:
+        pass
+    stop_host_node_exporter()
+    cmd = [
+        "docker",
+        "run",
+        "-d",
+        "--name",
+        HOST_NODE_EXPORTER_CONTAINER,
+        "--net=host",
+        "--pid=host",
+        "-v",
+        "/:/host:ro,rslave",
+        f"prom/node-exporter:v{NODE_EXPORTER_VERSION}",
+        "--path.rootfs=/host",
+    ]  # fmt: skip
+    # the metrics help the investigation, the run does not need them: a failed or stalled
+    # start (an uncached image on a slow pull) only costs the host metrics
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=HOST_NODE_EXPORTER_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        LOGGER.warning("the host node_exporter did not start in %ss, no host metrics", HOST_NODE_EXPORTER_TIMEOUT)
+        return
+    if result.returncode:
+        LOGGER.warning("cannot start the host node_exporter: %s", result.stderr.strip())
+
+
+def stop_host_node_exporter() -> None:
+    try:
+        subprocess.run(
+            ["docker", "rm", "-f", HOST_NODE_EXPORTER_CONTAINER],
+            capture_output=True,
+            check=False,
+            timeout=HOST_NODE_EXPORTER_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        LOGGER.warning(
+            "cannot remove the %s container in %ss", HOST_NODE_EXPORTER_CONTAINER, HOST_NODE_EXPORTER_TIMEOUT
+        )
 
 
 class MinicloudManager:
@@ -534,7 +589,15 @@ class MinicloudManager:
             self._start_native()
             return
         self._setup_host_networking()
+        start_host_node_exporter()
+        try:
+            self._start_container()
+        except BaseException:
+            # atexit is not registered and a failed `with` entry skips __exit__: nothing else removes it
+            stop_host_node_exporter()
+            raise
 
+    def _start_container(self) -> None:
         if self.is_endpoint_healthy():
             running_image = self._get_running_image()
             expected_image = self.config.docker_image
@@ -870,6 +933,8 @@ class MinicloudManager:
         # Snapshot before removal - `docker rm -f` destroys the exit code for good.
         self._snapshot_container_state(reason="teardown")
         self._force_stop_container()
+        if not self.config.native:
+            stop_host_node_exporter()
         if self.config.native and self.config.log_file:
             # After the process exits, so the copy holds its shutdown output.
             collect_native_minicloud_log(os.path.dirname(self.config.log_file), self.config.native_log_file)

@@ -355,23 +355,36 @@ def load_sizing_record(config: MinicloudConfig) -> dict | None:
     return record
 
 
+def host_record(config: MinicloudConfig) -> dict:
+    """The host figures alone, for a run whose guest sizes were not derived from the host."""
+    return {
+        "host": {
+            "name": socket.gethostname(),
+            "cpu_threads": host_thread_budget(config),
+            "mem_total_gib": host_total_memory_gib(),
+        }
+    }
+
+
 def submit_minicloud_sizing_to_argus(argus_client, record: dict) -> None:
-    """Store the host figures and the derived guest sizes of a minicloud run, one row per host."""
+    """Store the host figures and the derived guest sizes of a minicloud run, one row named after the host."""
     if not argus_client:
         LOGGER.warning("Will not submit to argus - no client initialized")
         return
     if not argus_client.get_run().get("test_id"):
         LOGGER.warning("No test exists for this run, skipping submitting results")
         return
-    host, sizes = record["host"], record["sizes"]
+    host, sizes = record["host"], record.get("sizes", {})
     values = {
         "cpu_threads": host["cpu_threads"],
         "mem_total_gib": host["mem_total_gib"],
-        "budget_gib": host["budget_gib"],
-        "peak_guests": record["guests"]["total"],
-        "db_memory_gib": parse_memory_gib(sizes["db_memory"], "minicloud_lightweight_memory"),
-        "db_vcpus": sizes["db_vcpus"],
-        "loader_vcpus": sizes["loader_vcpus"],
+        "budget_gib": host.get("budget_gib"),
+        "peak_guests": record.get("guests", {}).get("total"),
+        "db_memory_gib": (
+            parse_memory_gib(sizes["db_memory"], "minicloud_lightweight_memory") if sizes.get("db_memory") else None
+        ),
+        "db_vcpus": sizes.get("db_vcpus"),
+        "loader_vcpus": sizes.get("loader_vcpus"),
         "loader_memory_gib": (
             parse_memory_gib(sizes["loader_memory"], "minicloud_lightweight_memory_loader")
             if sizes.get("loader_memory")

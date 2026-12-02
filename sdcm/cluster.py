@@ -8592,6 +8592,9 @@ class BaseMonitorSet:
                     "targets": [f"{normalize_ipv6_url(get_my_ip())}:9100"],
                 }
             }
+            if is_minicloud_active(self.params):
+                # the runner is the host the guests run on: name it, hosts differ in CPU and disks
+                node_export_targets_per_dc["sct-runner"]["labels"]["minicloud_host"] = socket.gethostname()
             for db_node in getattr(self.targets.get("db_cluster"), "nodes", []):
                 if db_node.region not in scylla_targets_per_dc:
                     scylla_targets_per_dc[db_node.region] = []
