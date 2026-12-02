@@ -1737,7 +1737,6 @@ class BaseNode(AutoSshContainerMixin):
     @property
     def ip_address(self):
         if self.scylla_network_configuration:
-            self.log.debug("ip_address is: %s", self.scylla_network_configuration.broadcast_address)
             return self.scylla_network_configuration.broadcast_address
         if self.test_config.IP_SSH_CONNECTIONS == "ipv6":
             return self.ipv6_ip_address
