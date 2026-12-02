@@ -2769,11 +2769,18 @@ class NemesisRunner:
         )
         assert removed_node_status is None, f"Node was not removed properly (Node status:{removed_node_status})"
 
-        # full cluster repair
-        # Repairing will result in a best effort repair due to the terminated node,
-        # and as a result requires ignoring repair errors.
-        # Even if repair fails, we must still add a replacement node so the
-        # cluster is left with the original number of nodes.
+        # Add the replacement before the repair. Until it joins, the other nodes of its rack
+        # hold all the replicas of the rack, and a repair can take hours.
+        new_node_args = {"count": 1, "rack": self.target_node.rack}
+        if self.target_node._is_zero_token_node:
+            new_node_args.update({"is_zero_node": True})
+        new_node = self._add_and_init_new_cluster_nodes(**new_node_args)[0]
+        # in case the removed node was not last seed.
+        if node_to_remove.is_seed and num_of_seed_nodes > 1:
+            new_node.set_seed_flag(True)
+            self.cluster.update_seed_provider()
+
+        # full cluster repair, best effort: a repair failure must not stop the cleanup.
         try:
             with DbEventsFilter(db_event=DatabaseLogEvent.RUNTIME_ERROR, line="failed to repair"):
                 self.run_repair(ignore_down_hosts=True)
@@ -2783,15 +2790,6 @@ class NemesisRunner:
                 severity=Severity.ERROR,
             ).publish()
 
-        # add new node with same type (data node / zero token node)
-        new_node_args = {"count": 1, "rack": self.target_node.rack}
-        if self.target_node._is_zero_token_node:
-            new_node_args.update({"is_zero_node": True})
-        new_node = self._add_and_init_new_cluster_nodes(**new_node_args)[0]
-        # in case the removed node was not last seed.
-        if node_to_remove.is_seed and num_of_seed_nodes > 1:
-            new_node.set_seed_flag(True)
-            self.cluster.update_seed_provider()
         # after add_node, the left nodes have data that isn't part of their tokens anymore.
         # In order to eliminate cases that we miss a "data loss" bug because of it, we cleanup this data.
         # This fix important when just user profile is run in the test and "keyspace1" doesn't exist.
