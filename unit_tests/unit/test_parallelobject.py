@@ -1,6 +1,8 @@
 import concurrent.futures
 import logging
 import random
+import signal
+import threading
 import time
 
 import pytest
@@ -148,3 +150,32 @@ def test_successfull_parallel_run_func_accepted_list_as_parameter():
     returned_results = [r.result for r in results]
     expected_results = [r[0][1] for r in LIST_AS_ARG]
     assert returned_results == expected_results
+
+
+class Interrupted(BaseException):
+    """Like the CriticalTestFailure that SIGUSR2 raises in the main thread when a CRITICAL event kills the test."""
+
+
+def test_an_interrupted_run_cancels_the_objects_that_did_not_start():
+    started = []
+    release = threading.Event()
+
+    def task(obj):
+        started.append(obj)
+        release.wait(5)
+
+    def raise_interrupted(signum, frame):
+        raise Interrupted
+
+    parallel_object = ParallelObject(objects=[1, 2, 3], timeout=10, num_workers=1)
+    previous_handler = signal.signal(signal.SIGUSR1, raise_interrupted)
+    threading.Timer(0.5, signal.pthread_kill, args=(threading.main_thread().ident, signal.SIGUSR1)).start()
+    try:
+        with pytest.raises(Interrupted):
+            parallel_object.run(task)
+    finally:
+        signal.signal(signal.SIGUSR1, previous_handler)
+        release.set()
+    parallel_object._thread_pool.shutdown(wait=True)
+
+    assert started == [1]
