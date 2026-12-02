@@ -77,9 +77,14 @@ class FailedDecommissionOperationMonitoring:
         return self.has_running_decommission_task(host_id=node_status.host_id)
 
     def has_running_decommission_task(self, host_id: str) -> bool:
-        result = self.verification_node.run_nodetool(
-            "tasks list node_ops", ignore_status=True, publish_event=False, retry=0
-        )
+        try:
+            result = self.verification_node.run_nodetool(
+                "tasks list node_ops", ignore_status=True, publish_event=False, retry=0
+            )
+        except Exception as exc:  # noqa: BLE001
+            # ignore_status does not cover transport errors. An error here must not hide the decommission error.
+            LOGGER.warning("Cannot list node_ops tasks: %r", exc)
+            return False
         if not result.ok:
             LOGGER.warning("Cannot list node_ops tasks: %s", result.stderr)
             return False

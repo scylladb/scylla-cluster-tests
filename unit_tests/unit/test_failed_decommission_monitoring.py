@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from sdcm.remote.base import RetryableNetworkException
 from sdcm.utils.topology_ops import FailedDecommissionOperationMonitoring, NodeStatus
 
 TARGET_IP = "10.0.0.3"
@@ -21,6 +22,10 @@ def tasks_list_output(task_type: str, state: str, entity: str) -> str:
         f"               {entity} 0"
     )
     return f"{TASKS_HEADER}\n{row}\n"
+
+
+def transport_error() -> RetryableNetworkException:
+    return RetryableNetworkException("connection reset", original=ConnectionResetError("connection reset"))
 
 
 @pytest.fixture
@@ -80,6 +85,21 @@ def test_is_node_decommissioning_tasks_unavailable_returns_false(monitoring, res
     monitoring.verification_node.run_nodetool.return_value = result
     with set_node_status("NORMAL"):
         assert not monitoring.is_node_decommissioning()
+
+
+def test_is_node_decommissioning_tasks_transport_error_returns_false(monitoring):
+    """ignore_status does not cover transport errors, so run_nodetool raises them."""
+    monitoring.verification_node.run_nodetool.side_effect = transport_error()
+    with set_node_status("NORMAL"):
+        assert not monitoring.is_node_decommissioning()
+
+
+def test_exit_tasks_transport_error_still_verifies_decommission(monitoring):
+    monitoring.verification_node.run_nodetool.side_effect = transport_error()
+    decommission_error = TimeoutError("nodetool decommission timed out")
+    with set_node_status("NORMAL"):
+        assert monitoring.__exit__(TimeoutError, decommission_error, None)
+    monitoring.db_cluster.verify_decommission.assert_called_once_with(monitoring.target_node)
 
 
 def test_is_node_decommissioning_node_not_found_returns_false(monitoring):
