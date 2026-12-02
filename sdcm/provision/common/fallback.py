@@ -48,6 +48,8 @@ def is_spot_capacity_scoring_enabled(params, backend: str) -> bool:
     """Return True when `backend` should order AZs/zones by its spot capacity signal.
 
     Pointless for on-demand runs - the signal only describes spot capacity - so those skip the API entirely.
+    The run's `instance_provision` decides, as the scores order the AZs for the DB nodes; the loaders and the
+    monitor follow those AZs whatever `instance_provision_loader` and `instance_provision_monitor` say.
     The `backend` argument is what each caller passes for itself: the AWS resolver must not start scoring
     because a GCE run enabled the knob, and vice versa.
     """
