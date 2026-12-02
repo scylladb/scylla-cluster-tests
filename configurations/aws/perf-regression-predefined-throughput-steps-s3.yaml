@@ -1,0 +1,21 @@
+# AWS + S3 for test-cases/performance/perf-regression-predefined-throughput-steps-object-storage.yaml.
+# Use with configurations/object_storage_s3.yaml; the endpoint below must match its object_storage_endpoints name, and the
+# bucket must be in the same region (us-east-1).
+pre_create_keyspace: [
+  "CREATE KEYSPACE IF NOT EXISTS keyspace1 WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': '3'} AND storage = {'type': 'S3', 'bucket': 'manager-backup-tests-us-east-1', 'endpoint': 's3.us-east-1.amazonaws.com'};",
+]
+
+append_scylla_yaml:
+  # Per-shard S3 connection budget, split between scheduling groups by shares (utils/s3/client.cc
+  # rebalance_connections()). With the default 128, sl:default gets ~79 connections, or ~50 once another
+  # group (e.g. gossip, after a tablet cleanup) has created an S3 client on the shard. At ~70 ms per GET
+  # that caps a shard at ~700-1,100 GET/s and starves QUORUM reads (build .../tablets/42, node-3 shard 4).
+  # Set here and not in configurations/object_storage_s3.yaml, which the Manager jobs share.
+  object_storage_connections_per_shard: 512
+
+instance_type_db: 'r8gd.2xlarge'
+instance_type_loader: 'c7i.2xlarge'
+instance_type_monitor: 't3.small'
+
+use_capacity_reservation: true
+use_placement_group: true
