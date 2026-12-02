@@ -67,6 +67,12 @@ class PerformanceConfigMixin(BaseModel):
         "have a chance of applying; not needed for INSERT-based write "
         "workloads on a fresh table.",
     )
+    perf_gradual_perf_stat: Boolean = SctField(
+        description="If true, run `perf stat` on the scylla process of every DB node for 60 seconds "
+        "in each step of the gradual performance test, and report hardware counters per request "
+        "(instructions, cycles, IPC, cache and TLB misses) to Argus. A node without `perf` or "
+        "without the counters is skipped with a warning.",
+    )
     perf_simple_query_extra_command: String = SctField(
         description="Extra command line options to pass to perf_simple_query",
     )

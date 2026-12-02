@@ -1,17 +1,77 @@
 import json
 import pathlib
+import threading
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import List, Union
 
+from argus.client.generic_result import Status
 from performance_regression_test import PerformanceRegressionTest
+from sdcm.argus_results import PerfStatResult, submit_results_to_argus
 from sdcm.sct_events import Severity
 from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.utils.common import skip_optional_stage
 from sdcm.utils.decorators import latency_calculator_decorator
 from sdcm.utils.latency import analyze_hdr_percentiles, calculate_latency
+
+# SCT-1750: same instructions per request but more cycles means a slower host under the node,
+# more instructions per request means scylla does more work per request.
+PERF_STAT_EVENTS = ("cycles", "instructions", "cache-misses", "dTLB-load-misses", "iTLB-load-misses")
+PERF_STAT_SECONDS = 60
+# measure once the step's load has settled, not while the stress clients ramp up
+PERF_STAT_WARMUP_SECONDS = 300
+# requests_served counts only the CQL requests the node coordinated; the local reads and writes also count
+# the replica work it does for the other coordinators, so a node the client routes less to isn't inflated
+REQUESTS_SERVED = "scylla_transport_requests_served"
+LOCAL_OPS = ("scylla_database_total_reads", "scylla_database_total_writes")
+METRICS_CMD = f"curl -s localhost:9180/metrics | grep -E '^({'|'.join((REQUESTS_SERVED, *LOCAL_OPS))})[{{ ]'"
+
+
+def parse_metric_totals(metrics: str) -> dict[str, int]:
+    """{metric: sum over all shards}, from the lines of Scylla's /metrics."""
+    totals = {}
+    for line in metrics.splitlines():
+        if line.strip():
+            name = line.split("{", 1)[0].split(" ", 1)[0]
+            totals[name] = totals.get(name, 0) + float(line.rsplit(" ", 1)[1])
+    return {name: int(total) for name, total in totals.items()}
+
+
+def parse_perf_stat(output: str) -> dict[str, tuple[float, float]]:
+    """{event: (count, % of the time it was counted)} from `perf stat -x,` output.
+
+    perf prints `<not supported>` or `<not counted>` for an event it cannot count; it is left out.
+    """
+    counters = {}
+    for line in output.splitlines():
+        fields = line.split(",")
+        if len(fields) < 5 or fields[2] not in PERF_STAT_EVENTS:
+            continue
+        try:
+            counters[fields[2]] = (float(fields[0]), float(fields[4]))
+        except ValueError:
+            continue
+    return counters
+
+
+def perf_stat_per_request(counters: dict[str, tuple[float, float]], requests: int, local_ops: int = 0) -> dict | None:
+    """The columns of PerfStatResult for one node, or None when there is nothing to divide."""
+    if not counters or requests <= 0:
+        return None
+    result = {event: round(count / requests, 3) for event, (count, _) in counters.items()}
+    result["requests"] = requests
+    if local_ops > 0:
+        result["local ops"] = local_ops
+        for event in ("instructions", "cycles"):
+            if event in counters:
+                result[f"{event} / local op"] = round(counters[event][0] / local_ops, 3)
+    result["counted"] = min(percent for _, percent in counters.values())
+    if counters.get("cycles", (0,))[0] and "instructions" in counters:
+        result["IPC"] = round(counters["instructions"][0] / counters["cycles"][0], 3)
+    return result
 
 
 class CSPopulateDistribution(Enum):
@@ -496,6 +556,71 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         self.log.debug("HDR tags of the step, collected from %s stress queue(s): %s", len(stress_queue), hdr_tags)
         return results, {"hdr_tags": hdr_tags}
 
+    def _perf_stat_on_node(self, node) -> tuple[str, dict | None]:
+        """`perf stat` the scylla process of one node, with the requests and local ops of the same window."""
+        row = f"node {node.name.split('-')[-1]}"
+        try:
+            pid = node.remoter.run("pgrep -x scylla", verbose=False).stdout.split()[0]
+            before = parse_metric_totals(node.remoter.run(METRICS_CMD, verbose=False).stdout)
+            perf = node.remoter.sudo(
+                f"perf stat -x, -e {','.join(PERF_STAT_EVENTS)} -p {pid} -- sleep {PERF_STAT_SECONDS}",
+                ignore_status=True,
+                verbose=False,
+                timeout=PERF_STAT_SECONDS + 120,
+            )
+            after = parse_metric_totals(node.remoter.run(METRICS_CMD, verbose=False).stdout)
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("%s: perf stat failed, skipping the node: %s", node.name, exc)
+            return row, None
+        output = f"{perf.stdout}{perf.stderr}"
+        self.log.info("%s: perf stat of scylla pid %s, metrics %s -> %s:\n%s", node.name, pid, before, after, output)
+        counters = parse_perf_stat(output)
+        if perf.exit_status or not counters:
+            self.log.warning("%s: perf stat counted nothing (exit status %s)", node.name, perf.exit_status)
+            return row, None
+        delta = {name: after.get(name, 0) - before.get(name, 0) for name in (REQUESTS_SERVED, *LOCAL_OPS)}
+        return row, perf_stat_per_request(counters, delta[REQUESTS_SERVED], sum(delta[name] for name in LOCAL_OPS))
+
+    def _collect_perf_stat(self, step_done: threading.Event) -> dict:
+        """After the warm-up, `perf stat` every DB node at once. {} when the step ends first."""
+        if step_done.wait(PERF_STAT_WARMUP_SECONDS):
+            self.log.warning("perf stat: the step ended within the %ss warm-up, not measured", PERF_STAT_WARMUP_SECONDS)
+            return {}
+        try:
+            return {
+                row: result
+                for row, result in self.db_cluster.run_func_parallel(self._perf_stat_on_node)
+                if result is not None
+            }
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("perf stat failed: %s", exc)
+            return {}
+
+    def _start_perf_stat(self, step_done: threading.Event) -> Future | None:
+        if not self.params.get("perf_gradual_perf_stat"):
+            return None
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="perf-stat")
+        future = executor.submit(self._collect_perf_stat, step_done)
+        executor.shutdown(wait=False)
+        return future
+
+    def _report_perf_stat(self, per_node: dict, workload_type: str, step: str):
+        if not per_node:
+            return
+        table = PerfStatResult()
+        table.name = f"{workload_type} - {step} - perf stat"
+        table.description = (
+            f"{workload_type} workload - hardware counters of the scylla process per CQL request it coordinated "
+            f"and per local read/write (its own work), over {PERF_STAT_SECONDS}s of the step"
+        )
+        for row, values in sorted(per_node.items()):
+            for column, value in values.items():
+                table.add_result(column=column, row=row, value=value, status=Status.UNSET)
+        try:
+            submit_results_to_argus(self.test_config.argus_client(), table)
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("Failed to send the perf stat results of step %s to Argus: %s", step, exc)
+
     def drop_keyspace(self, keyspace_name):
         self.log.debug(f"Drop keyspace {keyspace_name}")
         with self.db_cluster.cql_connection_patient(self.db_cluster.nodes[0]) as session:
@@ -644,17 +769,26 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
                     legend=f"Gradual test step {current_throttle_step} op/s", cycle_name=current_throttle_step
                 )
             )(self.run_step)
-            results, _ = run_step(
-                stress_cmds=workload.cs_cmd_tmpl,
-                step_params=step_params,
-                step_duration=step_duration,
-            )
+            step_done = threading.Event()
+            perf_stat = self._start_perf_stat(step_done)
+            try:
+                results, _ = run_step(
+                    stress_cmds=workload.cs_cmd_tmpl,
+                    step_params=step_params,
+                    step_duration=step_duration,
+                )
+            finally:
+                step_done.set()
             self.log.debug("All c-s commands results collected and saved in Argus")
 
             summary_result = self.check_latency_during_steps(step=current_throttle_step)
             summary_result[current_throttle_step].update(
                 {"ops_rate": self._aggregate_ops_rate(results, num_loaders, len(workload.cs_cmd_tmpl))}
             )
+            if perf_stat:
+                per_node = perf_stat.result()
+                self._report_perf_stat(per_node, workload.workload_type, current_throttle_step)
+                summary_result[current_throttle_step]["perf_stat"] = per_node
             total_summary.update(summary_result)
             if workload.drop_keyspace:
                 self.drop_keyspace(keyspace_name=workload.test_keyspace)
