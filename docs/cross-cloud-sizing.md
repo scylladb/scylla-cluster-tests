@@ -116,7 +116,7 @@ unchanged; when only some do, the types without one sort after them.
 |------|-----|-----|-------|-----|
 | db | i8g, i7i, i4i | z3-highmem, n2, n2d | Standard_L*s_v4 | DenseIO.E5.Flex |
 | loader | c6i | e2-standard | Standard_F*s_v2 | VM.Standard3.Flex |
-| monitor | t3, m6i | n2-highmem | Standard_D*_v4 | VM.Standard.E4.Flex |
+| monitor | m6i | n2-highmem | Standard_D*_v4 | VM.Standard.E4.Flex |
 
 Configured in `data/instance_catalog/sizing_config.yaml`.
 

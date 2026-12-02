@@ -21,6 +21,7 @@ from sdcm.utils.cloud_catalog.catalog_generator import (
     gce_local_ssd_disk_count,
 )
 from sdcm.utils.cloud_catalog.instance_catalog import InstanceCatalog, InstanceTypeInfo
+from sdcm.utils.cloud_catalog.instance_matcher import select_instance
 
 AWS_YAML = """\
 cloud: aws
@@ -243,6 +244,20 @@ def test_real_azure_catalog_excludes_scsi_only_dpdsv5():
     catalog = InstanceCatalog.from_directory(catalog_dir)
     dpdsv5 = [inst.instance_type for inst in catalog.get_instances("azure") if "pds_v5" in inst.instance_type]
     assert not dpdsv5, f"SCSI-only Dpdsv5 types must not appear in the Azure catalog: {dpdsv5}"
+
+
+@pytest.mark.parametrize("spot_region", [None, "us-east-1"], ids=["on-demand", "spot"])
+def test_real_aws_catalog_sizes_the_default_monitor_as_m6i_large(monkeypatch, spot_region):
+    """The default AWS monitor is the Scylla Cloud one, never a burstable t3, also when spot sizing prefers t3."""
+    monkeypatch.setattr(
+        "sdcm.utils.cloud_catalog.interruption.aws_spot_buckets",
+        lambda: {"us-east-1": {"t3.large": 0, "m6i.large": 4}},
+    )
+    catalog = InstanceCatalog.from_directory(Path(__file__).parents[2] / "data" / "instance_catalog")
+
+    monitor = select_instance(catalog, "monitor", "aws", {"vcpu": 2, "memory": ">=8"}, spot_region=spot_region)
+
+    assert monitor.instance_type == "m6i.large"
 
 
 def test_instance_type_info_is_dataclass():
