@@ -65,7 +65,7 @@ def test_events_analyzer_kills_test_on_critical_event(main_events_context, event
 
 
 def test_events_analyzer_logs_the_event_it_kills_the_test_on(main_events_context, events_analyzer, caplog):
-    """The analyzer logs which CRITICAL event it kills the test on, and how long ago it was published (SCT-1734)."""
+    """The analyzer logs which CRITICAL event it kills the test on, and the age of its timestamp (SCT-1734)."""
     event = SpotTerminationEvent(node="n1", message="m")
 
     with unittest.mock.patch("sdcm.sct_events.events_analyzer.EventsAnalyzer.kill_test"):
@@ -73,7 +73,7 @@ def test_events_analyzer_logs_the_event_it_kills_the_test_on(main_events_context
             main_events_context.events_main_device.publish_event(event)
 
     assert any(
-        message.startswith(f"Killing the test on SpotTerminationEvent (id={event.event_id}), published ")
+        message.startswith(f"Killing the test on SpotTerminationEvent (id={event.event_id}), event timestamp ")
         for message in caplog.messages
     )
 
