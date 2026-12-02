@@ -228,7 +228,7 @@ from sdcm.utils.net import get_my_ip, to_inet_ntop_format
 from sdcm.utils.node import build_node_api_command
 from sdcm.utils.nvme_diagnostics import collect_all_smart_logs, install_nvme_cli, store_baseline_smart_logs
 from sdcm.utils.object_storage import backup_bucket_region, object_storage_endpoints
-from sdcm.utils.raft import get_raft_mode
+from sdcm.utils.raft import get_raft_mode, validate_raft_on_node, validate_same_raft_mode
 from sdcm.utils.remote_logger import get_system_logging_thread
 from sdcm.utils.replication_strategy_utils import DataCenterTopologyRfControl, ReplicationStrategy
 from sdcm.utils.rpm import rpm_cmd
@@ -6208,6 +6208,8 @@ def wait_for_init_wrap(method):
             exception_details = None
             try:
                 cl_inst.node_startup(_node, **setup_kwargs)
+                if isinstance(cl_inst, BaseScyllaCluster):
+                    validate_raft_on_node(_node)
             except Exception as ex:  # noqa: BLE001
                 exception_details = (str(ex), traceback.format_exc())
             task_queue.put((_node, exception_details))
@@ -6294,6 +6296,7 @@ def wait_for_init_wrap(method):
                 verify_node_setup_or_startup(start_time, startup_queue, startup_results)
             # Check DB nodes for UN
             if isinstance(cl_inst, BaseScyllaCluster):
+                validate_same_raft_mode(node_list)
                 cl_inst.wait_for_nodes_up_and_normal(nodes=node_list, verification_node=node_list[0], timeout=timeout)
                 try:
                     cl_inst.read_dc_and_rack_names(nodes=node_list, verification_node=node_list[0])
@@ -7203,7 +7206,7 @@ class BaseScyllaCluster:
                 self._generate_db_node_certs(node)
                 install_client_certificate(node.remoter, node.ip_address, force=True)
             # warm up raft cached_property per node to avoid rapid TLS session cycling
-            # during validate_raft_on_nodes (https://github.com/scylladb/python-driver/issues/614 workaround)
+            # during validate_raft_on_node (https://github.com/scylladb/python-driver/issues/614 workaround)
             _ = node.raft
             return
 

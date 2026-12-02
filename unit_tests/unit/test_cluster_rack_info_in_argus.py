@@ -50,6 +50,9 @@ class StartedNode(NodetoolDummyNode):
         self.run_nodetool = MagicMock(wraps=self.run_nodetool)
         self.update_rack_info_in_argus = MagicMock()
         self.update_shards_in_argus = MagicMock()
+        # The real `raft` asks the node over CQL whether the cluster runs raft.
+        self.raft = MagicMock(is_enabled=True)
+        self.raft.is_ready.return_value = True
 
     def __str__(self):
         return self.name

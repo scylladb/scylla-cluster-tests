@@ -28,6 +28,10 @@ LOGGER = logging.getLogger(__name__)
 RAFT_DEFAULT_SCYLLA_VERSION = "5.5.0-dev"
 
 
+class RaftException(Exception):
+    """Raise if raft feature mode differs on nodes, or raft isn't ready on a node"""
+
+
 class Group0MembersNotConsistentWithTokenRingMembersException(Exception):
     pass
 
@@ -606,6 +610,26 @@ class NoRaft(RaftFeatureOperations):
 def get_raft_mode(node) -> RaftFeature | NoRaft:
     with node.parent_cluster.cql_connection_patient(node) as session:
         return RaftFeature(node) if is_consistent_cluster_management_feature_enabled(session) else NoRaft(node)
+
+
+def validate_raft_on_node(node) -> None:
+    """Check that raft is ready on `node`, when its cluster runs raft.
+
+    wait_for_init_wrap calls it in each DB node's startup thread, so the nodes are checked in parallel.
+    """
+    if not node.raft.is_enabled:
+        return
+    if not node.raft.is_ready():
+        raise RaftException(f"Raft is not ready on {node.name}: its group0 upgrade state is {node.raft.get_status()!r}")
+
+
+def validate_same_raft_mode(nodes: Iterable) -> None:
+    """Check that the nodes all run raft, or all don't.
+
+    It reads each node's cached `raft` property, which validate_raft_on_node already filled, so it sends no queries.
+    """
+    if len({node.raft.is_enabled for node in nodes}) > 1:
+        raise RaftException("Raft configuration is not the same on all the nodes")
 
 
 def get_node_status_from_system_by(
