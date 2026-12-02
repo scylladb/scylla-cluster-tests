@@ -32,6 +32,7 @@ from sdcm.sct_events.group_common_events import (
     ignore_take_snapshot_failing,
     oversized_allocation_filter,
 )
+from sdcm.tester import ClusterTester
 
 WAIT_FOR_REPLY_SYMBOL = "seastar::rpc::client::wait_for_reply"
 # Decoded backtrace of a real SCYLLADB-3114 event (rolling-upgrade-oci-image-test #5), trimmed: the symbol the
@@ -544,6 +545,32 @@ def test_upgrade_per_node_oversized_rpc_filter_matches_only_its_node():
 
     assert is_downgraded(events_filter, make_rpc_oversized_allocation_event("node-1"))
     assert not is_downgraded(events_filter, make_rpc_oversized_allocation_event("node-1-2"))
+
+
+# Decoded backtrace of the real minicloud-provision-test teardown event (local run on 2026-11-29), trimmed
+MINICLOUD_TASK_QUEUE_OVERSIZED_ALLOCATION_BACKTRACE = """\
+[Backtrace #0]
+seastar::memory::cpu_pages::warn_large_allocation(unsigned long) at ./build/release/seastar/./seastar/src/core/memory.cc:865
+std::__new_allocator<seastar::task*>::allocate(unsigned long, void const*) at /usr/lib/gcc/x86_64-redhat-linux/16/../../../../include/c++/16/bits/new_allocator.h:162
+ (inlined by) seastar::circular_buffer<seastar::task*, std::allocator<seastar::task*>>::expand(unsigned long) at ./build/release/seastar/./seastar/include/seastar/core/circular_buffer.hh:325
+ (inlined by) seastar::reactor::add_task(seastar::task*) at ././seastar/src/core/reactor.cc:3223
+ (inlined by) void seastar::promise<void>::set_value<seastar::internal::monostate const&>(seastar::internal::monostate const&) at ././seastar/include/seastar/core/future.hh:1120
+ (inlined by) seastar::shared_future<seastar::with_clock<seastar::lowres_clock>>::shared_state::run_and_dispose() at ././seastar/include/seastar/core/shared_future.hh:161
+seastar::reactor::task_queue::run_tasks() at ./build/release/seastar/./seastar/src/core/reactor.cc:2791
+"""
+
+
+@pytest.mark.usefixtures("events_function_scope")
+def test_minicloud_oversized_allocation_filter_downgrades_the_real_event():
+    """The minicloud teardown filter downgrades only the task queue allocation, not other oversized allocations."""
+    (events_filter,) = published_filters(ClusterTester.filter_minicloud_oversized_allocations)
+
+    assert is_downgraded(
+        events_filter, make_oversized_allocation_event("node-2", MINICLOUD_TASK_QUEUE_OVERSIZED_ALLOCATION_BACKTRACE)
+    )
+    assert not is_downgraded(
+        events_filter, make_oversized_allocation_event("node-2", ACK2_OVERSIZED_ALLOCATION_BACKTRACE)
+    )
 
 
 @pytest.mark.parametrize(

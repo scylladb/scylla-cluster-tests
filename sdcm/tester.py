@@ -154,6 +154,7 @@ from sdcm.sct_events import Severity
 from sdcm.sct_events.events_analyzer import stop_events_analyzer
 from sdcm.sct_events.file_logger import get_events_grouped_by_category, get_logger_event_summary
 from sdcm.sct_events.grafana import start_posting_grafana_annotations
+from sdcm.sct_events.group_common_events import oversized_allocation_filter
 from sdcm.sct_events.setup import (
     enable_default_filters,
     enable_teardown_filters,
@@ -282,6 +283,11 @@ SCYLLA_DOCTOR_TEARDOWN_TIMEOUT = 30 * 60
 
 # scylla-server helper that runs a system-wide `perf record`, rotating its output daily
 PERF_COLLECTOR_SERVICE = "scylla-perf-collector"
+
+# the frame of the reactor task queue growth that minicloud runs hit in teardown
+MINICLOUD_TASK_QUEUE_ALLOCATION_SYMBOL = (
+    "seastar::shared_future<seastar::with_clock<seastar::lowres_clock>>::shared_state::run_and_dispose"
+)
 
 PYTHON_THREAD_LIST = (KafkaCDCReaderThread, KafkaProducerThread, KafkaValidatorThread)
 
@@ -3082,6 +3088,16 @@ class ClusterTester(unittest.TestCase):
             self.monitors.targets["db_cluster"] = self.db_cluster
             self.monitors.promproxy_config = self.db_cluster.get_promproxy_config()
 
+    @staticmethod
+    def filter_minicloud_oversized_allocations() -> None:
+        """Downgrade, for the whole run, the oversized allocation every minicloud run hits in teardown.
+
+        A shared_future wakes ~32k waiters at once and the reactor task queue grows to 262144 bytes.
+        Seen on 2026.2.11 and 2026.3 minicloud provision runs, not filed against Scylla. Kept a WARNING,
+        so it still reaches Argus.
+        """
+        oversized_allocation_filter(MINICLOUD_TASK_QUEUE_ALLOCATION_SYMBOL).publish()
+
     def _report_minicloud_sizing(self, config: MinicloudConfig) -> None:
         """Publish which host ran minicloud, and the guest sizes derived from it when a size knob was `auto`."""
         record = load_sizing_record(config) if self.minicloud_auto_sizing else None
@@ -3155,6 +3171,7 @@ class ClusterTester(unittest.TestCase):
             MinicloudVersionReporter(
                 version=version, revision_id=revision, image=image, argus_client=self.test_config.argus_client()
             ).report()
+            self.filter_minicloud_oversized_allocations()
 
         self.get_cluster_kafka()
         self.get_cluster_emr()
