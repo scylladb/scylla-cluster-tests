@@ -62,6 +62,7 @@ flex_defaults:
 clouds:
   aws:
     families:
+      - i9g
       - i8g
       - i8ge
       - i7ie
