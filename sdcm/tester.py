@@ -1512,8 +1512,13 @@ class ClusterTester(unittest.TestCase):
             # SCT-1734: a CRITICAL event during this wait took 43 minutes to stop the test. These two lines
             # show when the main thread enters and leaves it, next to the kill_test() and SIGUSR2 handler logs.
             self.log.info("Waiting for the cluster setup threads to finish")
-            for future in as_completed(futures):
-                future.result()
+            try:
+                for future in as_completed(futures):
+                    future.result()
+            except BaseException as exc:
+                # Such as the CriticalTestFailure that kill_test()'s SIGUSR2 raises here; the threads may still run
+                self.log.warning("Stopped waiting for the cluster setup threads on %s", type(exc).__name__)
+                raise
             self.log.info("The cluster setup threads finished")
 
             if self.loaders and self.monitors:
