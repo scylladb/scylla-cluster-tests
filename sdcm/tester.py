@@ -4351,6 +4351,23 @@ class ClusterTester(unittest.TestCase):
         """
         self._set_perf_collector_running(running=True)
 
+    def _db_nodes_outlive_test(self) -> bool:
+        """Whether the DB nodes stay up after the test, by their post behavior.
+
+        `db_cluster` is still set after `clean_resources()` whenever the teardown did not destroy it,
+        which includes every run with `execute_post_behavior` off, the default: there the pipeline
+        applies the post behavior after the logs are collected, and destroys the nodes on `destroy`.
+        So the post behavior itself decides, as `clean_resources()` does when it applies it.
+        """
+        if not self.db_cluster:
+            return False
+        action = get_post_behavior_actions(self.params)["db_nodes"]["action"]
+        if action == "keep":
+            return True
+        return action == "keep-on-failure" and bool(
+            get_testrun_status(self.test_config.test_id(), self.logdir, only_critical=True)
+        )
+
     def _set_perf_collector_running(self, running: bool):
         if not self.db_cluster:
             return
@@ -4478,10 +4495,9 @@ class ClusterTester(unittest.TestCase):
             self.collect_test_artifacts()
         time.sleep(1)  # Sleep is needed to let events from artifact collection being processed
         self.clean_resources()
-        # clean_resources() drops db_cluster once it is destroyed, so it is still set only for
-        # nodes that outlive the test (kept, kept on failure, or post behavior not executed)
         with silence(parent=self, name="Starting perf-collector on the kept cluster"):
-            self.start_perf_collector()
+            if self._db_nodes_outlive_test():
+                self.start_perf_collector()
         time.sleep(1)  # Sleep is needed to let final event being saved into files
         self.argus_collect_gemini_results()
         self.destroy_localhost()
