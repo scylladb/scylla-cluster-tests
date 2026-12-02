@@ -74,6 +74,10 @@ class StartedScyllaCluster(DummyScyllaCluster):
     def node_setup(self, node, **_):
         pass
 
+    # The real check reads the node's scylla.yaml over SSH.
+    def validate_seeds_on_node(self, node):
+        pass
+
     def node_startup(self, node, **_):
         node._db_up = True
 

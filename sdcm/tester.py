@@ -1504,7 +1504,6 @@ class ClusterTester(unittest.TestCase):
 
         def _db_post_validation():
             if self.db_cluster:
-                self.db_cluster.validate_seeds_on_all_nodes()
                 validate_raft_on_nodes(nodes=self.db_cluster.nodes)
 
         with ThreadPoolExecutor(max_workers=4) as executor:

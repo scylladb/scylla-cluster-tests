@@ -1448,7 +1448,7 @@ class ScyllaCloudCluster(cluster.BaseScyllaCluster, cluster.BaseCluster):
             "Skip updating seed provider on Scylla Cloud, pending until approach to SSHing/accessing nodes is developed"
         )
 
-    def validate_seeds_on_all_nodes(self):
+    def validate_seeds_on_node(self, node):
         # TODO: Implement seed validation logic for Scylla Cloud
         self.log.debug(
             "Skip validating seeds on Scylla Cloud, pending until approach to SSHing/accessing nodes is developed"

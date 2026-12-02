@@ -6189,6 +6189,8 @@ def wait_for_init_wrap(method):
             exception_details = None
             try:
                 cl_inst.node_setup(_node, **setup_kwargs)
+                if isinstance(cl_inst, BaseScyllaCluster):
+                    cl_inst.validate_seeds_on_node(_node)
             except Exception as ex:  # noqa: BLE001
                 exception_details = (str(ex), traceback.format_exc())
             try:
@@ -6529,13 +6531,16 @@ class BaseScyllaCluster:
     def non_seed_nodes(self):
         return [node for node in self.nodes if not node.is_seed]
 
-    def validate_seeds_on_all_nodes(self):
-        for node in self.nodes:
-            yaml_seeds_ips = node.extract_seeds_from_scylla_yaml()
-            for ip in yaml_seeds_ips:
-                assert ip in self.seed_nodes_addresses, (
-                    f"Wrong seed IP {ip} in the scylla.yaml on the {node.name} node. Expected {self.seed_nodes_addresses}"
-                )
+    def validate_seeds_on_node(self, node):
+        """Check that the seeds in `node`'s scylla.yaml are this cluster's seed nodes.
+
+        wait_for_init_wrap calls it in each node's setup thread, so the nodes are checked in parallel.
+        """
+        expected_seeds = set(self.seed_nodes_addresses)
+        for ip in node.extract_seeds_from_scylla_yaml():
+            assert ip in expected_seeds, (
+                f"Wrong seed IP {ip} in the scylla.yaml on the {node.name} node. Expected {sorted(expected_seeds)}"
+            )
 
     def _update_db_binary(self, new_scylla_bin, node_list, start_service=True):
         self.log.debug("User requested to update DB binary...")
