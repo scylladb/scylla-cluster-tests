@@ -13,11 +13,12 @@
 """Per-step resource usage, disk usage and Scylla internals of the perf steps tests, from the monitor's Prometheus, for Argus.
 
 For each step, every query below gives each node's average over the step's window, and every node
-role (DB, loader) reports the mean of its nodes' averages and the highest one: the hottest node,
-not a single-sample spike. That is enough to tell a step capped by the loaders (loader CPU near
-100%) from one capped by Scylla (reactor utilization near 100%). The disk table tells whether
-Scylla's data disk is the limit, and the Scylla internals table where Scylla waits: on its I/O
-queues, on memory for writes, or on timeouts and cache misses.
+role (DB, loader) reports the highest of its nodes' averages: the busiest node, which is the one
+that caps a step, not a single-sample spike. The values are columns of the step's latency table,
+next to its P99 latency and throughput. They tell a step capped by the loaders (loader CPU near
+100%) from one capped by Scylla (reactor utilization near 100%), whether Scylla's data disk is the
+limit, and where Scylla waits: on its I/O queues, on memory for writes, or on timeouts and cache
+misses.
 """
 
 import logging
@@ -25,12 +26,11 @@ import statistics
 import time
 import urllib.parse
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Iterable
 
 import requests
 
-from argus.client.generic_result import ColumnMetadata, ResultType, StaticGenericResultTable, Status
+from argus.client.generic_result import ColumnMetadata, ResultType
 from sdcm.db_stats import PrometheusDBStats
 
 LOGGER = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ STEP_TAIL_SEC = 60
 # by PrometheusDBStats.request's @retrying.
 PROMETHEUS_REQUEST_TIMEOUT_SEC = 30
 # The report runs between steps: its queries stop after this time, and after the first query that
-# can't reach the monitor. The columns of the queries not sent are left out of the step's row.
+# can't reach the monitor. The step's latency table has no values of the queries not sent.
 STEP_METRICS_TIME_LIMIT_SEC = 180
 
 
@@ -141,7 +141,7 @@ CACHE_ROW_HIT_RATE_QUERY = (
 
 @dataclass(frozen=True)
 class StepMetric:
-    """One value per node role: 'role' picks the nodes, and its columns are '<column> avg' and '<column> max'."""
+    """One value per step: the highest node average of the nodes with 'role', in the column '<column> max'."""
 
     column: str
     query: str
@@ -242,17 +242,15 @@ def series_average(values: list) -> float | None:
     return statistics.fmean(numbers) if numbers else None
 
 
-def summarize_by_role(series: list[dict], roles: dict[str, str], role: str) -> tuple[float, float] | None:
-    """The mean and the highest of the per-node averages of the nodes with 'role'; None without data."""
+def highest_node_average(series: list[dict], roles: dict[str, str], role: str) -> float | None:
+    """The highest of the per-node averages of the nodes with 'role'; None without data."""
     node_averages = []
     for entry in series:
         if roles.get(instance_host(entry.get("metric", {}).get("instance", ""))) != role:
             continue
         if (average := series_average(entry.get("values", []))) is not None:
             node_averages.append(average)
-    if not node_averages:
-        return None
-    return statistics.fmean(node_averages), max(node_averages)
+    return max(node_averages, default=None)
 
 
 def collect_step_metrics(
@@ -264,7 +262,7 @@ def collect_step_metrics(
 ) -> tuple[dict[str, float], dict[str, Exception]]:
     """Run the query of each of 'metrics' over the window.
 
-    Returns the values, {'<column> avg': value, '<column> max': value}, and the error of each metric
+    Returns the values, {'<column> max': value}, and the error of each metric
     whose query failed, by column, for the caller to report. A query that fails or returns no series
     for its role leaves its columns out, so one missing metric does not hide the others. A window
     with fewer than two node_exporter scrapes (about two minutes) has no CPU series.
@@ -302,107 +300,18 @@ def collect_step_metrics(
         if metric.query in errors_by_query:
             failures[metric.column] = errors_by_query[metric.query]
             continue
-        summary = summarize_by_role(series_by_query[metric.query], roles, metric.role)
-        if summary is None:
+        value = highest_node_average(series_by_query[metric.query], roles, metric.role)
+        if value is None:
             LOGGER.warning("Step metrics: no '%s' data for the %s nodes", metric.column, metric.role)
             continue
-        results[f"{metric.column} avg"], results[f"{metric.column} max"] = (
-            round(value, metric.digits) for value in summary
-        )
+        results[f"{metric.column} max"] = round(value, metric.digits)
     return results, failures
 
 
 def metric_columns(metrics: Iterable[StepMetric]) -> list[ColumnMetadata]:
-    return [
-        ColumnMetadata(name=f"{metric.column} {stat}", unit=metric.unit, type=ResultType.FLOAT)
-        for metric in metrics
-        for stat in ("avg", "max")
-    ] + [
-        ColumnMetadata(name="window start", unit="", type=ResultType.TEXT),
-        ColumnMetadata(name="window duration", unit="HH:MM:SS", type=ResultType.DURATION),
-    ]
+    """The columns the metrics add to a step's latency table."""
+    return [ColumnMetadata(name=f"{metric.column} max", unit=metric.unit, type=ResultType.FLOAT) for metric in metrics]
 
 
-class PerfStepResourceUsageResult(StaticGenericResultTable):
-    class Meta:
-        name = ""  # set per workload, one table per run with one row per step
-        description = ""
-        Columns = metric_columns(STEP_METRICS)
-
-
-class PerfStepDiskUsageResult(StaticGenericResultTable):
-    class Meta:
-        name = ""  # set per workload, one table per run with one row per step
-        description = ""
-        Columns = metric_columns(STEP_DISK_METRICS)
-
-
-class PerfStepScyllaInternalsResult(StaticGenericResultTable):
-    class Meta:
-        name = ""  # set per workload, one table per run with one row per step
-        description = ""
-        Columns = metric_columns(STEP_SCYLLA_METRICS)
-
-
-@dataclass(frozen=True)
-class StepResourceUsage:
-    """The values of one step, of the metrics of both tables."""
-
-    step: str
-    window: StepWindow
-    metrics: dict[str, float]
-
-
-def _steps_table(table: StaticGenericResultTable, steps: Iterable[StepResourceUsage]):
-    """Fill a table with one row per step that has values of the table's own columns.
-
-    Argus overwrites the cells sent again and shows a run's tables in the order of their cells' write
-    time, so sending the table with all its rows after every step keeps it below the steps' tables.
-    """
-    columns = {column.name for column in table.columns}
-    for usage in steps:
-        values = {column: value for column, value in usage.metrics.items() if column in columns}
-        if not values:  # no row for a step without data, e.g. a backend whose nodes have no data mount
-            continue
-        for column, value in values.items():
-            table.add_result(column=column, row=usage.step, value=value, status=Status.UNSET)
-        window_start = datetime.fromtimestamp(usage.window.start, tz=timezone.utc).strftime("%H:%M:%S")
-        table.add_result(column="window start", row=usage.step, value=window_start, status=Status.UNSET)
-        table.add_result(column="window duration", row=usage.step, value=usage.window.duration, status=Status.UNSET)
-    return table
-
-
-def step_resource_usage_table(workload: str, steps: Iterable[StepResourceUsage]):
-    """The DB and loader CPU and reactor utilization, one row per step."""
-    table = PerfStepResourceUsageResult()
-    table.name = f"{workload} - Step resource usage"
-    table.description = (
-        f"{workload} workload - per-step DB and loader CPU and reactor utilization: the mean and the hottest "
-        f"node's average over each step, without its first minutes and its last {STEP_TAIL_SEC}s"
-    )
-    return _steps_table(table, steps)
-
-
-def step_disk_usage_table(workload: str, steps: Iterable[StepResourceUsage]):
-    """The DB nodes' Scylla data disk throughput, IOPS, queue depth and latency, one row per step."""
-    table = PerfStepDiskUsageResult()
-    table.name = f"{workload} - Step disk usage"
-    table.description = (
-        f"{workload} workload - per-step throughput, IOPS, queue depth and request latency of the DB nodes' "
-        f"Scylla data disk (mounted at /var/lib/scylla): the mean and the busiest node's average over each "
-        f"step, without its first minutes and its last {STEP_TAIL_SEC}s"
-    )
-    return _steps_table(table, steps)
-
-
-def step_scylla_internals_table(workload: str, steps: Iterable[StepResourceUsage]):
-    """The DB nodes' I/O queue wait per class, blocked writes, timeouts and cache hit rate, one row per step."""
-    table = PerfStepScyllaInternalsResult()
-    table.name = f"{workload} - Step Scylla internals"
-    table.description = (
-        f"{workload} workload - per-step I/O queue wait per request of each I/O class group on the data disk "
-        f"(queries: all service levels), writes blocked on dirty memory, coordinator read and write timeouts "
-        f"(counts over the step) and cache row hit rate: the mean and the busiest node's value over each step, "
-        f"without its first minutes and its last {STEP_TAIL_SEC}s"
-    )
-    return _steps_table(table, steps)
+ALL_STEP_METRICS = STEP_METRICS + STEP_DISK_METRICS + STEP_SCYLLA_METRICS
+STEP_METRIC_COLUMNS = metric_columns(ALL_STEP_METRICS)

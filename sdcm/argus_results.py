@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from itertools import count
 from threading import Event, Thread
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 from argus.client import ArgusClient
 from argus.client.base import ArgusClientError
@@ -333,12 +333,16 @@ def send_result_to_argus(  # noqa: PLR0914
     result: dict,
     start_time: float = 0,
     error_thresholds: dict = None,
+    extra_columns: Sequence[ColumnMetadata] = (),
+    extra_results: dict[str, float] | None = None,
 ):
     """Sends results to Argus service.
 
     This function creates following data tables in Argus:
     - Stress commands latency results table is registered always
       and it stores parsed values taken from the HDR histograms.
+      'extra_columns' are added after its own columns, always, so a cycle without their values
+      doesn't remove them from the table, and 'extra_results' are their values, in the cycle's row.
     - Summary table for above results is registered
       when "result['hdr_summary']" has more than 2 rows with unique HDR tags.
       It is useful for cases when we run multiple stress commands of different types in parallel
@@ -350,6 +354,9 @@ def send_result_to_argus(  # noqa: PLR0914
       during the measured time range.
     """
     result_table, result_table_summary = workload_to_table[workload](), workload_to_table[workload]()
+    if extra_columns:
+        # A new list: the table class's columns are shared by all its tables
+        result_table.columns = [*result_table.columns, *extra_columns]
     if type(cycle) is int:
         cycle = f"Cycle #{cycle}"
     result_table.name = f"{workload} - {name} - latencies"
@@ -433,6 +440,8 @@ def send_result_to_argus(  # noqa: PLR0914
                 column="QA dashboard", row=summary_row_name, value=qa_screenshot[0], status=Status.UNSET
             )
         submit_results_to_argus(argus_client, result_table_summary)
+    for column, value in (extra_results or {}).items():
+        result_table.add_result(column=column, row=cycle, value=value, status=Status.UNSET)
     submit_results_to_argus(argus_client, result_table)
     for event in result["reactor_stalls_stats"]:  # each stall event has own table
         event_name = event.split(".")[-1]

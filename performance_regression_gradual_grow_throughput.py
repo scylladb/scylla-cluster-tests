@@ -4,10 +4,10 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from enum import Enum
+from functools import partial
 from typing import List, Union
 
 from performance_regression_test import PerformanceRegressionTest
-from sdcm.argus_results import submit_results_to_argus
 from sdcm.db_stats import PrometheusDBStats
 from sdcm.sct_events import Severity
 from sdcm.sct_events.system import TestFrameworkEvent
@@ -15,16 +15,11 @@ from sdcm.utils.common import skip_optional_stage
 from sdcm.utils.decorators import latency_calculator_decorator
 from sdcm.utils.latency import analyze_hdr_percentiles, calculate_latency
 from sdcm.utils.perf_step_metrics import (
+    ALL_STEP_METRICS,
     PROMETHEUS_REQUEST_TIMEOUT_SEC,
-    STEP_DISK_METRICS,
-    STEP_METRICS,
-    STEP_SCYLLA_METRICS,
-    StepResourceUsage,
+    STEP_METRIC_COLUMNS,
     collect_step_metrics,
     roles_by_address,
-    step_disk_usage_table,
-    step_resource_usage_table,
-    step_scylla_internals_table,
     step_window,
 )
 
@@ -464,28 +459,32 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             return latency_results
         return {step: {"step": step, "legend": "", "cycles": []}}
 
-    def report_step_resource_usage(self, workload_type: str, step: str, start: float, end: float) -> None:
-        """Send the step's CPU, disk usage and Scylla internals, from the monitor's Prometheus, to Argus.
+    def step_resource_usage(self, step: str) -> dict[str, float]:
+        """The step's CPU, disk usage and Scylla internals, from the monitor's Prometheus, for its latency table.
 
-        The tables are sent again with the rows of all the steps so far: Argus shows them below the
-        steps' tables, and a test that fails in a later step still has the rows of the earlier ones.
-        Never fails the test: a step without these results is still a valid step.
+        Called by latency_calculator_decorator after the step's load, also after a load that failed:
+        its resource usage helps tell why. Never fails the test: a step without these values is still
+        a valid step.
         """
+        if self._step_load_start is None:
+            self.log.debug("Step %s: its load didn't start, no resource usage to report", step)
+            return {}
         if not (self.monitors and self.monitors.nodes):
             self.log.debug("Step %s: no monitor, no resource usage to report", step)
-            return
+            return {}
         try:
-            window = step_window(start=start, end=end, warmup_sec=self.params.get("perf_steps_metrics_warmup_sec") or 0)
+            window = step_window(
+                start=self._step_load_start,
+                end=self._step_load_end or time.time(),
+                warmup_sec=self.params.get("perf_steps_metrics_warmup_sec") or 0,
+            )
             # A silent monitor must not hold the next step
             prometheus = PrometheusDBStats(
                 host=self.monitors.nodes[0].external_address, request_timeout=PROMETHEUS_REQUEST_TIMEOUT_SEC
             )
             roles = roles_by_address(db_nodes=self.db_cluster.nodes, loader_nodes=self.loaders.nodes)
             metrics, failed_queries = collect_step_metrics(
-                prometheus=prometheus,
-                window=window,
-                roles=roles,
-                metrics=STEP_METRICS + STEP_DISK_METRICS + STEP_SCYLLA_METRICS,
+                prometheus=prometheus, window=window, roles=roles, metrics=ALL_STEP_METRICS
             )
             # One event per error: the queries skipped after a monitor that stopped answering share one
             columns_by_error = defaultdict(list)
@@ -495,24 +494,22 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
                 names = ", ".join(f"'{column}'" for column in columns)
                 TestFrameworkEvent(
                     source=self.__class__.__name__,
-                    source_method="report_step_resource_usage",
-                    message=f"Step {step}: the queries of {names} failed, the step's row has no columns of them",
+                    source_method="step_resource_usage",
+                    message=f"Step {step}: the queries of {names} failed, its latency table has no values of them",
                     exception=exc,
                     severity=Severity.WARNING,
                 ).publish_or_dump(default_logger=self.log)
             self.log.info("Step %s resource usage (window %s, trimmed: %s): %s", step, window, window.trimmed, metrics)
-            self._steps_resource_usage.append(StepResourceUsage(step=step, window=window, metrics=metrics))
-            for make_table in (step_resource_usage_table, step_disk_usage_table, step_scylla_internals_table):
-                if (table := make_table(workload=workload_type, steps=self._steps_resource_usage)).results:
-                    submit_results_to_argus(argus_client=self.test_config.argus_client(), result_table=table)
+            return metrics
         except Exception as exc:  # noqa: BLE001
             TestFrameworkEvent(
                 source=self.__class__.__name__,
-                source_method="report_step_resource_usage",
-                message=f"Failed to collect/report the resource usage of step {step}",
+                source_method="step_resource_usage",
+                message=f"Failed to collect the resource usage of step {step}",
                 exception=exc,
                 severity=Severity.WARNING,
             ).publish_or_dump(default_logger=self.log)
+            return {}
 
     def run_step(self, stress_cmds, step_params, step_duration):
         """
@@ -528,7 +525,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         """
         results = []
         stress_queue = []
-        # The load's own time, also of a load that failed, for report_step_resource_usage: the decorator
+        # The load's own time, also of a load that failed, for step_resource_usage: the decorator
         # around this method adds minutes of HDR parsing and Grafana screenshots after it
         self._step_load_start, self._step_load_end = time.time(), None
         try:
@@ -683,7 +680,6 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             time.sleep(240)
 
         total_summary = {}
-        self._steps_resource_usage = []
 
         sequential_steps = self.get_sequential_throttle_steps(workload)
         for throttle_step_dict, num_threads, current_throttle_step in zip(
@@ -713,25 +709,18 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             )
             run_step = (
                 latency_calculator_decorator(
-                    legend=f"Gradual test step {current_throttle_step} op/s", cycle_name=current_throttle_step
+                    legend=f"Gradual test step {current_throttle_step} op/s",
+                    cycle_name=current_throttle_step,
+                    extra_columns=STEP_METRIC_COLUMNS,
+                    extra_results=partial(self.step_resource_usage, step=current_throttle_step),
                 )
             )(self.run_step)
             self._step_load_start = self._step_load_end = None
-            try:
-                results, _ = run_step(
-                    stress_cmds=workload.cs_cmd_tmpl,
-                    step_params=step_params,
-                    step_duration=step_duration,
-                )
-            finally:
-                # Also for a step that failed: its resource usage helps tell why
-                if self._step_load_start:
-                    self.report_step_resource_usage(
-                        workload_type=workload.workload_type,
-                        step=current_throttle_step,
-                        start=self._step_load_start,
-                        end=self._step_load_end or time.time(),
-                    )
+            results, _ = run_step(
+                stress_cmds=workload.cs_cmd_tmpl,
+                step_params=step_params,
+                step_duration=step_duration,
+            )
             self.log.debug("All c-s commands results collected and saved in Argus")
 
             summary_result = self.check_latency_during_steps(step=current_throttle_step)

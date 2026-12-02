@@ -11,6 +11,7 @@ import performance_regression_gradual_grow_throughput as steps_test
 from sdcm.db_stats import PrometheusDBStats
 from sdcm.utils import perf_step_metrics
 from sdcm.utils.perf_step_metrics import (
+    ALL_STEP_METRICS,
     CPU_QUERY,
     DISK_QUEUE_DEPTH_QUERY,
     DISK_READ_LATENCY_QUERY,
@@ -21,22 +22,19 @@ from sdcm.utils.perf_step_metrics import (
     READ_TIMEOUTS_QUERY,
     SCYLLA_IO_CLASSES,
     STEP_DISK_METRICS,
+    STEP_METRIC_COLUMNS,
     STEP_METRICS,
     STEP_SCYLLA_METRICS,
     STEP_TAIL_SEC,
     WRITE_TIMEOUTS_QUERY,
     StepMetricsQuerySkipped,
-    StepResourceUsage,
     StepWindow,
     collect_step_metrics,
+    highest_node_average,
     instance_host,
     roles_by_address,
     series_average,
-    step_disk_usage_table,
-    step_resource_usage_table,
-    step_scylla_internals_table,
     step_window,
-    summarize_by_role,
 )
 
 
@@ -120,7 +118,7 @@ def test_series_average_ignores_nan_samples():
     assert series_average([[1, "NaN"]]) is None
 
 
-def test_summarize_by_role_gives_mean_and_hottest_node_average():
+def test_highest_node_average_gives_the_busiest_node_average():
     roles = {"10.0.0.1": "db", "10.0.0.2": "db", "10.0.1.1": "loader"}
     data = [
         series("10.0.0.1:9100", 40, 60),  # average 50
@@ -128,9 +126,9 @@ def test_summarize_by_role_gives_mean_and_hottest_node_average():
         series("10.0.1.1:9100", 100, 100),  # a loader, not counted for the DB nodes
         series("10.9.9.9:9100", 100, 100),  # the monitor, no role
     ]
-    assert summarize_by_role(data, roles, "db") == (70, 90)
-    assert summarize_by_role(data, roles, "loader") == (100, 100)
-    assert summarize_by_role(data, roles, "monitor") is None
+    assert highest_node_average(data, roles, "db") == 90
+    assert highest_node_average(data, roles, "loader") == 100
+    assert highest_node_average(data, roles, "monitor") is None
 
 
 def test_collect_step_metrics_queries_each_query_once_over_the_window():
@@ -146,14 +144,7 @@ def test_collect_step_metrics_queries_each_query_once_over_the_window():
     metrics, failures = collect_step_metrics(prometheus=prometheus, window=window, roles=roles)
 
     assert failures == {}
-    assert metrics == {
-        "DB CPU avg": 80,
-        "DB CPU max": 80,
-        "DB reactor utilization avg": 97.0,
-        "DB reactor utilization max": 97.0,
-        "Loader CPU avg": 40,
-        "Loader CPU max": 50,
-    }
+    assert metrics == {"DB CPU max": 80, "DB reactor utilization max": 97.0, "Loader CPU max": 50}
     # Each query once, at the window's end, over the whole window
     assert sorted(prometheus.calls) == sorted(
         [
@@ -173,7 +164,7 @@ def test_collect_step_metrics_keeps_the_other_metrics_when_one_query_fails():
 
     metrics, failures = collect_step_metrics(prometheus=prometheus, window=StepWindow(0, 100, False), roles=roles)
 
-    assert metrics == {"DB CPU avg": 80, "DB CPU max": 80, "Loader CPU avg": 30, "Loader CPU max": 30}
+    assert metrics == {"DB CPU max": 80, "Loader CPU max": 30}
     assert list(failures) == ["DB reactor utilization"]
     assert isinstance(failures["DB reactor utilization"], ConnectionError)
 
@@ -205,7 +196,7 @@ def test_collect_step_metrics_stops_at_its_time_limit(monkeypatch):
     )
 
     assert len(prometheus.calls) == 1
-    assert metrics == {"DB CPU avg": 80, "DB CPU max": 80}
+    assert metrics == {"DB CPU max": 80}
     assert list(failures) == ["DB reactor utilization"]
     assert isinstance(failures["DB reactor utilization"], StepMetricsQuerySkipped)
 
@@ -248,45 +239,14 @@ def test_collect_step_metrics_rounds_each_disk_metric_by_its_digits():
 
     assert failures == {}
     assert metrics == {
-        "Disk read avg": 925.0,
         "Disk read max": 950.1,
-        "Disk write IOPS avg": 14561.0,
         "Disk write IOPS max": 14800.0,
-        "Disk queue depth avg": 2.96,
         "Disk queue depth max": 3.01,
-        "Disk read latency avg": 0.203,
         "Disk read latency max": 0.203,
     }
     # Only the disk queries, each over the whole window
     assert len(prometheus.calls) == len(STEP_DISK_METRICS)
     assert all("[600s]" in query and "${window}" not in query for query, _, _ in prometheus.calls)
-
-
-def test_step_disk_usage_table_has_only_its_columns_and_the_steps_with_disk_data():
-    table = step_disk_usage_table(
-        workload="write",
-        steps=[
-            StepResourceUsage(step="150000", window=StepWindow(0, 1500, True), metrics={"DB CPU avg": 40.0}),
-            StepResourceUsage(
-                step="unthrottled",
-                window=StepWindow(3600, 4200, False),
-                metrics={"DB CPU avg": 97.0, "Disk write avg": 2550.3, "Disk write latency max": 0.131},
-            ),
-        ],
-    )
-
-    assert table.name == "write - Step disk usage"
-    cells = {(result.column, result.row): result.value for result in table.results}
-    assert cells == {
-        ("Disk write avg", "unthrottled"): 2550.3,
-        ("Disk write latency max", "unthrottled"): 0.131,
-        ("window start", "unthrottled"): "01:00:00",
-        ("window duration", "unthrottled"): 600,
-    }
-    units = {column.name: column.unit for column in table.columns}
-    assert units["Disk write avg"] == "MB/s"
-    assert units["Disk write IOPS max"] == "ops/s"
-    assert units["Disk write latency avg"] == "ms"
 
 
 def test_io_wait_class_groups_cover_every_class_once():
@@ -334,74 +294,28 @@ def test_timeout_queries_count_the_first_timeouts(query):
     assert counter.startswith("scylla_storage_proxy_coordinator_") and counter.endswith("_timeouts")
 
 
-def test_step_scylla_internals_table_has_one_row_per_step():
-    table = step_scylla_internals_table(
-        workload="write",
-        steps=[
-            StepResourceUsage(
-                step="350000",
-                window=StepWindow(0, 600, True),
-                metrics={"DB CPU avg": 97.0, "I/O wait memtable avg": 24.118, "Write timeouts max": 0.0},
-            ),
-        ],
-    )
-
-    assert table.name == "write - Step Scylla internals"
-    cells = {(result.column, result.row): result.value for result in table.results}
-    assert cells == {
-        ("I/O wait memtable avg", "350000"): 24.118,
-        ("Write timeouts max", "350000"): 0.0,
-        ("window start", "350000"): "00:00:00",
-        ("window duration", "350000"): 600,
-    }
-    units = {column.name: column.unit for column in table.columns}
-    assert units["I/O wait queries avg"] == "ms"
-    assert units["Cache row hit rate max"] == "%"
+MONITOR = SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])
 
 
-def test_step_resource_usage_table_has_one_row_per_step():
-    table = step_resource_usage_table(
-        workload="mixed",
-        steps=[
-            StepResourceUsage(
-                step="150000", window=StepWindow(start=0, end=1500, trimmed=True), metrics={"DB CPU avg": 40.0}
-            ),
-            StepResourceUsage(
-                step="unthrottled",
-                window=StepWindow(start=3600, end=4200, trimmed=False),
-                metrics={"DB CPU avg": 80.0, "Loader CPU max": 50.0},
-            ),
-        ],
-    )
-
-    assert table.name == "mixed - Step resource usage"
-    cells = {(result.column, result.row): result.value for result in table.results}
-    assert cells == {
-        ("DB CPU avg", "150000"): 40.0,
-        ("window start", "150000"): "00:00:00",
-        ("window duration", "150000"): 1500,
-        ("DB CPU avg", "unthrottled"): 80.0,
-        ("Loader CPU max", "unthrottled"): 50.0,
-        ("window start", "unthrottled"): "01:00:00",
-        ("window duration", "unthrottled"): 600,
-    }
-
-
-def fake_test(monitors):
+def fake_test(monitors, load_start=0, load_end=1800):
     return SimpleNamespace(
         log=MagicMock(),
         params={"perf_steps_metrics_warmup_sec": 180},
         monitors=monitors,
         db_cluster=SimpleNamespace(nodes=[node("10.0.0.1")]),
         loaders=SimpleNamespace(nodes=[node("10.0.1.1")]),
-        test_config=SimpleNamespace(argus_client=MagicMock()),
-        _steps_resource_usage=[],
+        _step_load_start=load_start,
+        _step_load_end=load_end,
     )
 
 
-def report(test, step="unthrottled"):
-    steps_test.PerformanceRegressionPredefinedStepsTest.report_step_resource_usage(
-        test, workload_type="mixed", step=step, start=0, end=1800
+def step_resource_usage(test, step="unthrottled"):
+    return steps_test.PerformanceRegressionPredefinedStepsTest.step_resource_usage(test, step=step)
+
+
+def use_prometheus(monkeypatch, prometheus):
+    monkeypatch.setattr(
+        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
     )
 
 
@@ -412,74 +326,20 @@ def published_warnings(events):
     return published
 
 
-def test_report_step_resource_usage_without_monitor_does_nothing(monkeypatch):
+@pytest.mark.parametrize(
+    "monitors, load_start",
+    [pytest.param(None, 0, id="no-monitor"), pytest.param(MONITOR, None, id="load-not-started")],
+)
+def test_step_resource_usage_without_a_monitor_or_a_load_queries_nothing(monkeypatch, monitors, load_start):
     prometheus = MagicMock()
     monkeypatch.setattr("performance_regression_gradual_grow_throughput.PrometheusDBStats", prometheus)
 
-    report(fake_test(monitors=None))
+    assert step_resource_usage(fake_test(monitors=monitors, load_start=load_start)) == {}
 
     prometheus.assert_not_called()
 
 
-def test_report_step_resource_usage_sends_the_step_row(monkeypatch):
-    prometheus = FakePrometheus({CPU_QUERY: [series("10.0.0.1:9100", 80), series("10.0.1.1:9100", 30)]})
-    monkeypatch.setattr(
-        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
-    )
-    submit = MagicMock()
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", submit)
-
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
-
-    window_end = 1800 - STEP_TAIL_SEC
-    assert {call[1:] for call in prometheus.calls} == {(window_end, window_end)}
-    # Every query spans the window: a range of it, or the offset of its start
-    window = window_end - 180
-    assert all(f"[{window}s]" in call[0] or f"offset {window}s" in call[0] for call in prometheus.calls)
-    table = submit.call_args.kwargs["result_table"]
-    assert {(result.column, result.value) for result in table.results} >= {("DB CPU avg", 80), ("Loader CPU avg", 30)}
-
-
-def test_report_step_resource_usage_sends_the_rows_of_all_steps_so_far(monkeypatch):
-    prometheus = FakePrometheus({CPU_QUERY: [series("10.0.0.1:9100", 80), series("10.0.1.1:9100", 30)]})
-    monkeypatch.setattr(
-        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
-    )
-    submit = MagicMock()
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", submit)
-    test = fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")]))
-
-    report(test, step="150000")
-    report(test, step="unthrottled")
-
-    # The last send has both rows: Argus rewrites them, and the table goes below the latest step's table
-    sent_rows = [{result.row for result in call.kwargs["result_table"].results} for call in submit.call_args_list]
-    assert sent_rows == [{"150000"}, {"150000", "unthrottled"}]
-
-
-def test_report_step_resource_usage_sends_the_disk_table_after_the_resource_table(monkeypatch):
-    prometheus = FakePrometheus(
-        {
-            CPU_QUERY: [series("10.0.0.1:9100", 97), series("10.0.1.1:9100", 30)],
-            DISK_WRITE_IOPS_QUERY: [series("10.0.0.1:9100", 20000)],
-        }
-    )
-    monkeypatch.setattr(
-        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
-    )
-    submit = MagicMock()
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", submit)
-
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
-
-    # The disk table is sent after the resource table, so Argus shows it below
-    tables = [call.kwargs["result_table"] for call in submit.call_args_list]
-    assert [table.name for table in tables] == ["mixed - Step resource usage", "mixed - Step disk usage"]
-    assert ("Disk write IOPS avg", 20000) in {(result.column, result.value) for result in tables[1].results}
-    assert not any(result.column.startswith("Disk") for result in tables[0].results)
-
-
-def test_report_step_resource_usage_sends_the_scylla_internals_table_last(monkeypatch):
+def test_step_resource_usage_gives_the_busiest_node_values_over_the_step_window(monkeypatch):
     prometheus = FakePrometheus(
         {
             CPU_QUERY: [series("10.0.0.1:9100", 97), series("10.0.1.1:9100", 30)],
@@ -487,77 +347,62 @@ def test_report_step_resource_usage_sends_the_scylla_internals_table_last(monkey
             READ_TIMEOUTS_QUERY: [series("10.0.0.1", 0)],
         }
     )
-    monkeypatch.setattr(
-        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
-    )
-    submit = MagicMock()
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", submit)
+    use_prometheus(monkeypatch, prometheus)
 
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
+    metrics = step_resource_usage(fake_test(monitors=MONITOR))
 
-    tables = [call.kwargs["result_table"] for call in submit.call_args_list]
-    assert [table.name for table in tables] == [
-        "mixed - Step resource usage",
-        "mixed - Step disk usage",
-        "mixed - Step Scylla internals",
-    ]
-    assert ("Read timeouts avg", 0) in {(result.column, result.value) for result in tables[2].results}
+    # The values of all the metrics, CPU, disk and Scylla internals, for the step's latency table
+    assert metrics == {"DB CPU max": 97, "Loader CPU max": 30, "Disk write IOPS max": 20000, "Read timeouts max": 0}
+    window_end = 1800 - STEP_TAIL_SEC
+    assert {call[1:] for call in prometheus.calls} == {(window_end, window_end)}
+    # Every query spans the window: a range of it, or the offset of its start
+    window = window_end - 180
+    assert all(f"[{window}s]" in call[0] or f"offset {window}s" in call[0] for call in prometheus.calls)
 
 
-def test_report_step_resource_usage_without_disk_data_sends_no_disk_table(monkeypatch):
-    prometheus = FakePrometheus({CPU_QUERY: [series("10.0.0.1:9100", 80), series("10.0.1.1:9100", 30)]})
-    monkeypatch.setattr(
-        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
-    )
-    submit = MagicMock()
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", submit)
+def test_step_resource_usage_of_a_load_that_did_not_end_ends_now(monkeypatch):
+    prometheus = FakePrometheus({})
+    use_prometheus(monkeypatch, prometheus)
+    monkeypatch.setattr(steps_test.time, "time", lambda: 1800.0)
 
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
+    step_resource_usage(fake_test(monitors=MONITOR, load_end=None))
 
-    assert [call.kwargs["result_table"].name for call in submit.call_args_list] == ["mixed - Step resource usage"]
+    assert {call[1:] for call in prometheus.calls} == {(1800 - STEP_TAIL_SEC, 1800 - STEP_TAIL_SEC)}
 
 
-def test_report_step_resource_usage_bounds_the_prometheus_requests(monkeypatch):
+def test_step_resource_usage_bounds_the_prometheus_requests(monkeypatch):
     prometheus = MagicMock(return_value=FakePrometheus({}))
     monkeypatch.setattr("performance_regression_gradual_grow_throughput.PrometheusDBStats", prometheus)
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", MagicMock())
 
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
+    step_resource_usage(fake_test(monitors=MONITOR))
 
     assert prometheus.call_args.kwargs["request_timeout"] == PROMETHEUS_REQUEST_TIMEOUT_SEC
 
 
-def test_report_step_resource_usage_reports_a_failed_query_and_sends_the_others(monkeypatch, events_function_scope):
-    prometheus = FakePrometheus(
-        {CPU_QUERY: [series("10.0.0.1:9100", 80), series("10.0.1.1:9100", 30)]},
-        failing=(REACTOR_UTILIZATION_QUERY,),
+def test_step_resource_usage_reports_a_failed_query_and_gives_the_others(monkeypatch, events_function_scope):
+    use_prometheus(
+        monkeypatch,
+        FakePrometheus(
+            {CPU_QUERY: [series("10.0.0.1:9100", 80), series("10.0.1.1:9100", 30)]},
+            failing=(REACTOR_UTILIZATION_QUERY,),
+        ),
     )
-    monkeypatch.setattr(
-        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
-    )
-    submit = MagicMock()
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", submit)
 
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
+    metrics = step_resource_usage(fake_test(monitors=MONITOR))
 
     [warning] = published_warnings(events_function_scope)
     assert "'DB reactor utilization'" in warning["message"]
     assert warning["exception"] == "monitor is down"
-    columns = {result.column for result in submit.call_args.kwargs["result_table"].results}
-    assert {"DB CPU avg", "Loader CPU avg"} <= columns
-    assert not any(column.startswith("DB reactor utilization") for column in columns)
+    assert {"DB CPU max", "Loader CPU max"} <= set(metrics)
+    assert not any(column.startswith("DB reactor utilization") for column in metrics)
 
 
-def test_report_step_resource_usage_reports_the_queries_skipped_after_a_silent_monitor_once(
+def test_step_resource_usage_reports_the_queries_skipped_after_a_silent_monitor_once(
     monkeypatch, events_function_scope
 ):
-    prometheus = FakePrometheus({}, failing=(CPU_QUERY,), error=requests.ConnectionError)
-    monkeypatch.setattr(
-        "performance_regression_gradual_grow_throughput.PrometheusDBStats", lambda host, **kwargs: prometheus
-    )
-    monkeypatch.setattr("performance_regression_gradual_grow_throughput.submit_results_to_argus", MagicMock())
+    use_prometheus(monkeypatch, FakePrometheus({}, failing=(CPU_QUERY,), error=requests.ConnectionError))
 
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
+    assert step_resource_usage(fake_test(monitors=MONITOR)) == {}
 
     # The failed query, then all the queries not sent
     failed, skipped = published_warnings(events_function_scope)
@@ -567,34 +412,28 @@ def test_report_step_resource_usage_reports_the_queries_skipped_after_a_silent_m
     assert skipped["exception"] == "not sent: an earlier query couldn't reach the monitor: monitor is down"
 
 
-def test_report_step_resource_usage_never_fails_the_test(monkeypatch, events_function_scope):
+def test_step_resource_usage_never_fails_the_test(monkeypatch, events_function_scope):
     def broken_prometheus(host, **kwargs):
         raise ConnectionError("monitor is down")
 
     monkeypatch.setattr("performance_regression_gradual_grow_throughput.PrometheusDBStats", broken_prometheus)
 
-    report(fake_test(monitors=SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])))
+    assert step_resource_usage(fake_test(monitors=MONITOR)) == {}
 
     [warning] = published_warnings(events_function_scope)
-    assert warning["source_method"] == "report_step_resource_usage"
-    assert warning["message"] == "Failed to collect/report the resource usage of step unthrottled"
+    assert warning["source_method"] == "step_resource_usage"
+    assert warning["message"] == "Failed to collect the resource usage of step unthrottled"
     assert warning["exception"] == "monitor is down"
 
 
-@pytest.mark.parametrize(
-    "table_class, metrics",
-    [
-        (perf_step_metrics.PerfStepResourceUsageResult, perf_step_metrics.STEP_METRICS),
-        (perf_step_metrics.PerfStepDiskUsageResult, perf_step_metrics.STEP_DISK_METRICS),
-        (perf_step_metrics.PerfStepScyllaInternalsResult, perf_step_metrics.STEP_SCYLLA_METRICS),
-    ],
-)
-def test_step_metrics_columns_match_the_table(table_class, metrics):
-    columns = {column.name for column in table_class().columns}
-    assert columns == {f"{metric.column} {stat}" for metric in metrics for stat in ("avg", "max")} | {
-        "window start",
-        "window duration",
-    }
+def test_step_metric_columns_are_the_max_of_every_metric():
+    units = {column.name: column.unit for column in STEP_METRIC_COLUMNS}
+    assert list(units) == [f"{metric.column} max" for metric in ALL_STEP_METRICS]
+    assert len(set(units)) == len(ALL_STEP_METRICS)  # no metric shares a column
+    assert units["DB reactor utilization max"] == "%"
+    assert units["Disk write IOPS max"] == "ops/s"
+    assert units["I/O wait queries max"] == "ms"
+    assert units["Write timeouts max"] == ""
 
 
 def test_run_step_records_the_load_time_without_the_decorator_work(monkeypatch):
