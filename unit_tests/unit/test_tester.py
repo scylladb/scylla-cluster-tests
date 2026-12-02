@@ -726,30 +726,46 @@ def test_teardown_stops_perf_collector_after_the_nemesis(tmp_path):
     assert calls == ["stop_nemesis", "stop_perf_collector"]
 
 
-@pytest.mark.parametrize("cluster_kept", (pytest.param(True, id="kept"), pytest.param(False, id="destroyed")))
-def test_teardown_restarts_perf_collector_only_on_a_kept_cluster(tmp_path, cluster_kept):
-    """After log collection the collector is started again, but only where the nodes live on."""
+@pytest.mark.parametrize(
+    ("post_behavior", "critical_events", "destroyed_in_teardown", "restarted"),
+    (
+        pytest.param("keep", [], False, True, id="keep"),
+        pytest.param("keep-on-failure", ["CRITICAL event"], False, True, id="keep-on-failure-failed"),
+        pytest.param("keep-on-failure", [], False, False, id="keep-on-failure-passed"),
+        # execute_post_behavior off, the default: the nodes are still up, and the pipeline destroys them later
+        pytest.param("destroy", [], False, False, id="destroy-by-the-pipeline"),
+        pytest.param("destroy", [], True, False, id="destroyed-in-teardown"),
+    ),
+)
+def test_teardown_restarts_perf_collector_only_on_a_kept_cluster(
+    tmp_path, post_behavior, critical_events, destroyed_in_teardown, restarted
+):
+    """After log collection the collector is started again, but only where the post behavior keeps the nodes."""
     tester, mock_node = _perf_collector_tester(tmp_path, "test_teardown_perf_collector_kept")
     tester.monitors = MagicMock()
     tester.kafka_cluster = None
     tester.params = FakeSCTConfiguration()
+    tester.params["post_behavior_db_nodes"] = post_behavior
     tester.start_time = time.time()
     tester.stop_nemesis = MagicMock()
 
     def clean_resources():
         # the collector must not be started again before the logs are collected
         mock_node.start_service.assert_not_called()
-        if not cluster_kept:
+        if destroyed_in_teardown:
             tester.db_cluster = None
 
     tester.clean_resources = clean_resources
 
-    with make_fake_events():
+    with (
+        make_fake_events(),
+        unittest.mock.patch("sdcm.tester.get_testrun_status", return_value=critical_events),
+    ):
         tester.events_processes_registry = SctEvent._events_processes_registry
         tester.tearDown()
 
     mock_node.stop_service.assert_called_once()
-    assert mock_node.start_service.called == cluster_kept
+    assert mock_node.start_service.called == restarted
 
 
 class TestEmrCleanResources:
