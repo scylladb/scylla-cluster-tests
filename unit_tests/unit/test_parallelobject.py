@@ -158,18 +158,27 @@ class Interrupted(BaseException):
 
 def test_an_interrupted_run_cancels_the_objects_that_did_not_start():
     started = []
+    all_submitted = threading.Event()
     release = threading.Event()
+    main_thread_id = threading.main_thread().ident
+
+    def objects():
+        yield from (1, 2, 3)
+        all_submitted.set()  # run() asks for the next object after it submitted the last one
 
     def task(obj):
         started.append(obj)
-        release.wait(5)
+        if obj == 1:
+            # Interrupt run() while this object runs and the others wait in the queue
+            all_submitted.wait(30)
+            signal.pthread_kill(main_thread_id, signal.SIGUSR1)
+            release.wait(30)
 
     def raise_interrupted(signum, frame):
         raise Interrupted
 
-    parallel_object = ParallelObject(objects=[1, 2, 3], timeout=10, num_workers=1)
+    parallel_object = ParallelObject(objects=objects(), timeout=30, num_workers=1)
     previous_handler = signal.signal(signal.SIGUSR1, raise_interrupted)
-    threading.Timer(0.5, signal.pthread_kill, args=(threading.main_thread().ident, signal.SIGUSR1)).start()
     try:
         with pytest.raises(Interrupted):
             parallel_object.run(task)

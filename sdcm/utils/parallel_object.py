@@ -80,16 +80,15 @@ class ParallelObject:
             func = func_wrap(func)
 
         futures = []
-
-        for obj in self.objects:
-            if unpack_objects and isinstance(obj, (list, tuple)):
-                futures.append((self._thread_pool.submit(func, *obj), obj))
-            elif unpack_objects and isinstance(obj, dict):
-                futures.append((self._thread_pool.submit(func, **obj), obj))
-            else:
-                futures.append((self._thread_pool.submit(func, obj), obj))
-        time_out = self.timeout
         try:
+            for obj in self.objects:
+                if unpack_objects and isinstance(obj, (list, tuple)):
+                    futures.append((self._thread_pool.submit(func, *obj), obj))
+                elif unpack_objects and isinstance(obj, dict):
+                    futures.append((self._thread_pool.submit(func, **obj), obj))
+                else:
+                    futures.append((self._thread_pool.submit(func, obj), obj))
+            time_out = self.timeout
             for future, target_obj in futures:
                 try:
                     result = future.result(time_out)
@@ -101,10 +100,10 @@ class ParallelObject:
                 else:
                     results.append(ParallelObjectResult(obj=target_obj, exc=None, result=result))
         finally:
-            # Also when the wait itself is interrupted, as by the CriticalTestFailure raised in the main
-            # thread when a CRITICAL event kills the test: the objects that did not start must not run on
-            # after the test ends, and the interpreter waits for the pool's threads before it exits.
-            self.clean_up(futures)
+            # Also when the submission or the wait is interrupted, as by the CriticalTestFailure raised in
+            # the main thread when a CRITICAL event kills the test: the objects that did not start must not
+            # run on after the test ends, and the interpreter waits for the pool's threads before it exits.
+            self.clean_up()
 
         if ignore_exceptions:
             return results
@@ -134,11 +133,9 @@ class ParallelObject:
         """
         return self.run(lambda x: x(), ignore_exceptions=ignore_exceptions)
 
-    def clean_up(self, futures):
-        # if there are futures that didn't run  we cancel them
-        for future, _ in futures:
-            future.cancel()
-        self._thread_pool.shutdown(wait=False)
+    def clean_up(self):
+        # Cancel every queued object, also one whose submit() was interrupted before its future was kept
+        self._thread_pool.shutdown(wait=False, cancel_futures=True)
 
     @staticmethod
     def run_named_tasks_in_parallel(
