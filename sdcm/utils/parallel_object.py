@@ -80,16 +80,15 @@ class ParallelObject:
             func = func_wrap(func)
 
         futures = []
-
-        for obj in self.objects:
-            if unpack_objects and isinstance(obj, (list, tuple)):
-                futures.append((self._thread_pool.submit(func, *obj), obj))
-            elif unpack_objects and isinstance(obj, dict):
-                futures.append((self._thread_pool.submit(func, **obj), obj))
-            else:
-                futures.append((self._thread_pool.submit(func, obj), obj))
-        time_out = self.timeout
         try:
+            for obj in self.objects:
+                if unpack_objects and isinstance(obj, (list, tuple)):
+                    futures.append((self._thread_pool.submit(func, *obj), obj))
+                elif unpack_objects and isinstance(obj, dict):
+                    futures.append((self._thread_pool.submit(func, **obj), obj))
+                else:
+                    futures.append((self._thread_pool.submit(func, obj), obj))
+            time_out = self.timeout
             for future, target_obj in futures:
                 try:
                     result = future.result(time_out)
@@ -101,9 +100,9 @@ class ParallelObject:
                 else:
                     results.append(ParallelObjectResult(obj=target_obj, exc=None, result=result))
         finally:
-            # Also when the wait itself is interrupted, as by the CriticalTestFailure raised in the main
-            # thread when a CRITICAL event kills the test: the objects that did not start must not run on
-            # after the test ends, and the interpreter waits for the pool's threads before it exits.
+            # Also when the submission or the wait is interrupted, as by the CriticalTestFailure raised in
+            # the main thread when a CRITICAL event kills the test: the objects that did not start must not
+            # run on after the test ends, and the interpreter waits for the pool's threads before it exits.
             self.clean_up(futures)
 
         if ignore_exceptions:
