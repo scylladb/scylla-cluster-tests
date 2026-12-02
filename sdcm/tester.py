@@ -435,6 +435,8 @@ class CriticalTestFailure(BaseException):
 
 
 def critical_failure_handler(signum, frame):
+    # SCT-1734: logged to time when the main thread acts on kill_test()'s SIGUSR2.
+    TEST_LOG.warning("SIGUSR2 handler running in thread %s", threading.current_thread().name)
     try:
         if TestConfig().tester_obj().teardown_started:
             TEST_LOG.info("A critical event happened during tearDown")
@@ -727,8 +729,13 @@ class ClusterTester(unittest.TestCase):
     def argus_collect_manager_version(self):
         # NOTE: K8S runs manager server in a pod on a non-monitor node.
         #       Moreover, manager version is known in this case by the docker image tags.
-        if self.monitors.nodes and self.params.get("use_mgmt") and not self.k8s_clusters:
-            manager_tool = get_scylla_manager_tool(manager_node=self.monitors.nodes[0])
+        if not self.params.get("use_mgmt") or self.k8s_clusters:
+            return
+        # NOTE: xcloud runs manager server on the Cloud Manager node, other backends on the first monitor node.
+        if self.params.get("cluster_backend") != "xcloud" and not self.monitors.nodes:
+            return
+        if manager_node := getattr(self.db_cluster, "scylla_manager_node", None):
+            manager_tool = get_scylla_manager_tool(manager_node=manager_node)
             self.log.info("Saving manager version in Argus...")
             # sctool.version output:
             #   [['Client version: 3.2.8-0.20240517.5f324acd2'], ['Server version: 3.2.8-0.20240517.5f324acd2']]
@@ -1141,8 +1148,15 @@ class ClusterTester(unittest.TestCase):
     def kill_test(self, backtrace_with_reason):
         test_pid = os.getpid()
         stop_cluster_setup()
+        # SCT-1734: logged to time each step from the CRITICAL event to the main thread stopping the test.
+        TEST_LOG.warning(
+            "Killing the test from thread %s: recording the failure, then sending SIGUSR2 to pid %s",
+            threading.current_thread().name,
+            test_pid,
+        )
         self.result.addFailure(self.test_config.tester_obj(), backtrace_with_reason)
         os.kill(test_pid, signal.SIGUSR2)
+        TEST_LOG.warning("Sent SIGUSR2 to pid %s", test_pid)
 
     def download_db_packages(self):
         # download rpms for update_db_packages
@@ -1417,6 +1431,7 @@ class ClusterTester(unittest.TestCase):
         self.scylla_hints_dir = os.path.join(self.scylla_dir, "hints")
         self._logs = {}
         self.timeout_thread = None
+        self.resolve_nemesis_seeds()
         self.init_argus_run()
         self.argus_heartbeat_stop_signal = self.start_argus_heartbeat_thread()
         PythonDriverReporter(argus_client=self.test_config.argus_client()).report()
@@ -1550,8 +1565,17 @@ class ClusterTester(unittest.TestCase):
                 executor.submit(_create_gemini_cluster),
             ]
 
-            for future in as_completed(futures):
-                future.result()
+            # SCT-1734: a CRITICAL event during this wait took 43 minutes to stop the test. These two lines
+            # show when the main thread enters and leaves it, next to the kill_test() and SIGUSR2 handler logs.
+            self.log.info("Waiting for the cluster setup threads to finish")
+            try:
+                for future in as_completed(futures):
+                    future.result()
+            except BaseException as exc:
+                # Such as the CriticalTestFailure that kill_test()'s SIGUSR2 raises here; the threads may still run
+                self.log.warning("Stopped waiting for the cluster setup threads on %s", type(exc).__name__)
+                raise
+            self.log.info("The cluster setup threads finished")
 
             if self.loaders and self.monitors:
                 # The monitors' setup may have written the loader targets before the loaders picked their port
@@ -1681,6 +1705,20 @@ class ClusterTester(unittest.TestCase):
             if is_ttl_in_workload:
                 self.alternator.update_table_ttl(node=node, table_name=alternator.consts.TABLE_NAME)
                 self.alternator.update_table_ttl(node=node, table_name=alternator.consts.NO_LWT_TABLE_NAME)
+
+    def resolve_nemesis_seeds(self):
+        """Fill ``nemesis_seed`` when the job left it unset, before the configuration goes to Argus.
+
+        One seed per ``nemesis_class_name`` entry, and at least one, since the operations threads
+        and runners built outside ``add_nemesis`` read the first entry. Resolving here, once, makes
+        the "SCT Configuration" of the run in Argus show the seeds the nemesis threads use, so an
+        unseeded run can be replayed from it.
+        """
+        if self.params.get("nemesis_seed"):
+            return
+        seeds = [random.randint(0, 1000) for _ in range(max(1, len(self.params.get("nemesis_class_name") or [])))]
+        self.params["nemesis_seed"] = seeds
+        self.log.info("nemesis_seed is not set, using %s", seeds)
 
     def get_nemesis_class(self):
         """
