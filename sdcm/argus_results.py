@@ -118,6 +118,25 @@ class ReactorStallStatsResult(StaticGenericResultTable):
         ]
 
 
+class PerfStatResult(StaticGenericResultTable):
+    """`perf stat` counters of the scylla process per local read/write, one row per DB node."""
+
+    class Meta:
+        name = ""
+        description = ""
+        Columns = [
+            ColumnMetadata(name="local ops/s", unit="K", type=ResultType.FLOAT),
+            ColumnMetadata(name="instr / op", unit="K", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="instr vs median", unit="%", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="cycles / op", unit="K", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="cycles vs median", unit="%", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="IPC", unit="", type=ResultType.FLOAT, higher_is_better=True),
+            ColumnMetadata(name="verdict", unit="", type=ResultType.TEXT),
+            ColumnMetadata(name="coordinated req/s", unit="K", type=ResultType.FLOAT),
+            ColumnMetadata(name="cache-misses / op", unit="", type=ResultType.FLOAT, higher_is_better=False),
+        ]
+
+
 class ManagerRestoreBanchmarkResult(StaticGenericResultTable):
     class Meta:
         name = "Restore benchmark"
