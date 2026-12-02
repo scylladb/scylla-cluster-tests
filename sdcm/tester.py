@@ -447,6 +447,21 @@ def critical_failure_handler(signum, frame):
 signal.signal(signal.SIGUSR2, critical_failure_handler)
 
 
+_CLUSTER_SETUP_LOCK = threading.Lock()
+_CLUSTER_SETUP_RUNNING = threading.Event()
+
+
+def stop_cluster_setup() -> None:
+    """Set TestConfig.STOP_CLUSTER_SETUP if setUp is creating the clusters in cluster_setup_thread_pool().
+
+    Does nothing at any other time. A nemesis that adds or replaces a node also waits in wait_for_init, and stopping
+    it there would make its NodeSetupTimeout handler terminate the new node while tearDown stops the nemesis.
+    """
+    with _CLUSTER_SETUP_LOCK:
+        if _CLUSTER_SETUP_RUNNING.is_set():
+            TestConfig.STOP_CLUSTER_SETUP.set()
+
+
 @contextmanager
 def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
     """Thread pool in which setUp creates the clusters, and which stops cluster setup when the block fails.
@@ -456,15 +471,24 @@ def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
     sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, cancels the tasks
     that haven't started, and then waits for the running threads, so nothing runs next to them. Not waiting wouldn't
     end the process sooner: Python joins the executor's threads at exit.
+
+    The flag is cleared when the block ends, so it never stops a wait_for_init that runs after setUp.
     """
     executor = ThreadPoolExecutor(max_workers=max_workers)
+    with _CLUSTER_SETUP_LOCK:
+        _CLUSTER_SETUP_RUNNING.set()
     try:
         yield executor
     except BaseException:
         TestConfig.STOP_CLUSTER_SETUP.set()
         executor.shutdown(wait=True, cancel_futures=True)
         raise
-    executor.shutdown(wait=True)
+    else:
+        executor.shutdown(wait=True)
+    finally:
+        with _CLUSTER_SETUP_LOCK:
+            _CLUSTER_SETUP_RUNNING.clear()
+            TestConfig.STOP_CLUSTER_SETUP.clear()
 
 
 class SchemaVersion(NamedTuple):
@@ -1113,7 +1137,7 @@ class ClusterTester(unittest.TestCase):
 
     def kill_test(self, backtrace_with_reason):
         test_pid = os.getpid()
-        self.test_config.STOP_CLUSTER_SETUP.set()
+        stop_cluster_setup()
         self.result.addFailure(self.test_config.tester_obj(), backtrace_with_reason)
         os.kill(test_pid, signal.SIGUSR2)
 
@@ -1322,7 +1346,6 @@ class ClusterTester(unittest.TestCase):
         self.status = "RUNNING"
         self.start_time = time.time()
         self.teardown_started = False
-        self.test_config.STOP_CLUSTER_SETUP.clear()
         self._init_params()
         if is_minicloud_active(self.params):
             # before init_argus_run(), so the config stored in Argus holds the numbers

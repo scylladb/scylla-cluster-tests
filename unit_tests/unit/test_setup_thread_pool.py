@@ -35,7 +35,7 @@ def _fail_while_a_task_runs(exc: BaseException, task, futures: dict) -> None:
 
     def running_task():
         started.set()
-        task()
+        return task()
 
     with cluster_setup_thread_pool(max_workers=1) as executor:
         futures["running"] = executor.submit(running_task)
@@ -60,9 +60,9 @@ def test_a_failure_stops_cluster_setup_then_waits_for_the_running_task(exc):
         _fail_while_a_task_runs(exc, lambda: TestConfig.STOP_CLUSTER_SETUP.wait(TASK_BLOCK_SEC), futures)
 
     assert time.perf_counter() - start < TASK_BLOCK_SEC
-    assert futures["running"].done()
+    assert futures["running"].result() is True, "the running task wasn't stopped"
     assert futures["queued"].cancelled()
-    assert TestConfig.STOP_CLUSTER_SETUP.is_set()
+    assert not TestConfig.STOP_CLUSTER_SETUP.is_set(), "the flag outlived the pool"
 
 
 def test_a_successful_block_waits_for_its_tasks():
@@ -76,12 +76,29 @@ def test_a_successful_block_waits_for_its_tasks():
     assert not TestConfig.STOP_CLUSTER_SETUP.is_set()
 
 
-def test_kill_test_stops_cluster_setup(monkeypatch):
+def kill_test(monkeypatch) -> None:
+    """Run ClusterTester.kill_test() as the events analyzer does on a CRITICAL event, without sending SIGUSR2."""
     monkeypatch.setattr("sdcm.tester.os.kill", lambda pid, sig: None)
     cluster_tester = object.__new__(ClusterTester)
     cluster_tester.result = unittest.mock.Mock()
     cluster_tester.test_config = TestConfig()
-
     cluster_tester.kill_test(("TestFailure", None, None))
 
-    assert TestConfig.STOP_CLUSTER_SETUP.is_set()
+
+def test_kill_test_during_cluster_setup_stops_it(monkeypatch):
+    with cluster_setup_thread_pool(max_workers=1):
+        kill_test(monkeypatch)
+        stopped = TestConfig.STOP_CLUSTER_SETUP.is_set()
+
+    assert stopped
+    assert not TestConfig.STOP_CLUSTER_SETUP.is_set(), "the flag outlived the pool"
+
+
+def test_kill_test_after_cluster_setup_leaves_wait_for_init_alone(monkeypatch):
+    """A nemesis that adds a node waits in wait_for_init too; a CRITICAL event must not make it terminate the node."""
+    with cluster_setup_thread_pool(max_workers=1):
+        pass
+
+    kill_test(monkeypatch)
+
+    assert not TestConfig.STOP_CLUSTER_SETUP.is_set()
