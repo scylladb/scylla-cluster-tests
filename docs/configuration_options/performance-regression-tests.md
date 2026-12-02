@@ -5,7 +5,7 @@
 Throughput/latency measurement runs, including gradual-throughput steps and HDR histogram
 settings.
 
-**19 options.**
+**20 options.**
 
 
 <a id="max_deviation"></a>
@@ -90,6 +90,17 @@ Used for gradual performance test. Define throttle for load step in ops. Support
 ## **perf_gradual_write_preload_data** / SCT_PERF_GRADUAL_WRITE_PRELOAD_DATA
 
 If true, preload data (via [`prepare_write_cmd`](stress-commands-and-load-generation.md#prepare_write_cmd)) before test_write_gradual_increase_load. Needed for LWT conditional-update workloads (e.g. UPDATE ... IF <cond>) that require existing rows to have a chance of applying; not needed for INSERT-based write workloads on a fresh table.
+
+**default:** False
+
+**type:** bool
+
+
+<a id="perf_gradual_perf_stat"></a>
+
+## **perf_gradual_perf_stat** / SCT_PERF_GRADUAL_PERF_STAT
+
+If true, run `perf stat` on the scylla process of every DB node for 60 seconds in each step of the gradual performance test, and report to Argus its instructions, cycles and cache misses per local read/write, how far each node is from the median node, and a verdict ('slower host' or 'more work'). A node without `perf` or without the counters is skipped with a warning.
 
 **default:** False
 
