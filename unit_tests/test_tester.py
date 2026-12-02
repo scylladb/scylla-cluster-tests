@@ -533,11 +533,19 @@ class PerfCollectorStoppedAfterTheNemesisTest(ClusterTesterForTests):
 
 
 class PerfCollectorRestartedOnKeptClusterTest(ClusterTesterForTests):
-    """After log collection the collector is started again, but only where the nodes live on."""
+    """After log collection the collector is started again, but only where the post behavior keeps the nodes."""
 
-    cluster_kept = True
+    post_behavior = "keep"
+    critical_events = []
+    destroyed_in_teardown = False
+    restarted = True
+
+    @pytest.fixture(autouse=True)
+    def fake_critical_events(self, monkeypatch):
+        monkeypatch.setattr("sdcm.tester.get_testrun_status", lambda *_, **__: self.critical_events)
 
     def test(self):
+        self.params["post_behavior_db_nodes"] = self.post_behavior
         self.perf_node = MagicMock()
         self.perf_node.name = "perf-collector-node-1"
         self.perf_node.is_kubernetes.return_value = False
@@ -557,7 +565,7 @@ class PerfCollectorRestartedOnKeptClusterTest(ClusterTesterForTests):
         def clean_resources():
             # the collector must not be started again before the logs are collected
             self.start_service_calls_before_clean_resources = self.perf_node.start_service.call_count
-            if not self.cluster_kept:
+            if self.destroyed_in_teardown:
                 self.db_cluster = None
 
         self.clean_resources = clean_resources
@@ -568,8 +576,26 @@ class PerfCollectorRestartedOnKeptClusterTest(ClusterTesterForTests):
 
         assert self.start_service_calls_before_clean_resources == 0
         self.perf_node.stop_service.assert_called_once()
-        assert self.perf_node.start_service.called == self.cluster_kept
+        assert self.perf_node.start_service.called == self.restarted
+
+
+class PerfCollectorRestartedOnKeepOnFailureFailedTest(PerfCollectorRestartedOnKeptClusterTest):
+    post_behavior = "keep-on-failure"
+    critical_events = ["CRITICAL event"]
+
+
+class PerfCollectorNotRestartedOnKeepOnFailurePassedTest(PerfCollectorRestartedOnKeptClusterTest):
+    post_behavior = "keep-on-failure"
+    restarted = False
+
+
+class PerfCollectorNotRestartedBeforeThePipelineDestroysTest(PerfCollectorRestartedOnKeptClusterTest):
+    # execute_post_behavior off, the default: the nodes are still up, and the pipeline destroys them later
+    post_behavior = "destroy"
+    restarted = False
 
 
 class PerfCollectorNotRestartedOnDestroyedClusterTest(PerfCollectorRestartedOnKeptClusterTest):
-    cluster_kept = False
+    post_behavior = "destroy"
+    destroyed_in_teardown = True
+    restarted = False
