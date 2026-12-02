@@ -680,3 +680,33 @@ def test_reliable_replication_factor(tablets_enabled, append_scylla_yaml, n_db_n
         tablets_enabled=tablets_enabled,
     )
     assert rf == expected_rf
+
+
+# hints_sending_in_progress: the rate of sent hints in the last minute only
+
+
+@pytest.mark.parametrize(
+    "rate, in_progress",
+    [
+        pytest.param("0", False, id="no-hints-sent"),
+        pytest.param("12.5", True, id="hints-sent"),
+    ],
+)
+def test_hints_sending_in_progress_checks_the_last_minute_only(rate, in_progress):
+    tester = MagicMock()
+    tester.prometheus_db.query.return_value = [{"metric": {}, "values": [[1.0, rate]]}]
+
+    assert ClusterTester.hints_sending_in_progress(tester) is in_progress
+
+    query_kwargs = tester.prometheus_db.query.call_args.kwargs
+    assert query_kwargs["query"] == "sum(rate(scylla_hints_manager_sent_total{}[1m]))"
+    # a range wider than one point adds its width to the 1m rate window
+    assert query_kwargs["start"] == query_kwargs["end"]
+
+
+def test_hints_sending_in_progress_fails_without_prometheus_results():
+    tester = MagicMock()
+    tester.prometheus_db.query.return_value = []
+
+    with patch("time.sleep"), pytest.raises(AssertionError, match="No results from Prometheus"):
+        ClusterTester.hints_sending_in_progress(tester)
