@@ -2451,8 +2451,20 @@ class NemesisRunner:
             text="Wait for target_node to be seen as UN by others",
         )
         self.actions_log.info("All other nodes see the target node as UN")
-        time.sleep(120)  # Wait to complete hints sending
-        assert self.tester.hints_sending_in_progress() is False, "Hints are sent too slow"
+        # The check reads a [1m] rate. Wait one full window, so that the hints sent after UN are in it.
+        time.sleep(60)
+        # wait_for retries every error for 600 s. Outside of it, an empty Prometheus answer fails in about 45 s.
+        if self.tester.hints_sending_in_progress():
+            try:
+                wait.wait_for(
+                    func=lambda: not self.tester.hints_sending_in_progress(),
+                    timeout=600,
+                    step=30,
+                    text="Wait for hints sending to finish",
+                    throw_exc=True,
+                )
+            except WaitForTimeoutError as exc:
+                raise AssertionError("Hints are sent too slow") from exc
         self.tester.verify_no_drops_and_errors(starting_from=start_time)
 
     def _validate_snapshot(self, nodetool_cmd: str, snapshot_content: namedtuple):
