@@ -33,7 +33,7 @@ of the same name. It never deletes an older version.
   defined tags with `CreatedBy=SCT`, which is what `clean_oci` reads.
 - A test longer than a week raises its builder's keep with the `builder_keep` longevity pipeline
   parameter (in hours), which `tagBuilder` writes at build start (on OCI into the `sct.keep` defined
-  tag, since that's the one `clean_oci` reads). `scale-450-500` does this.
+  tag, since that's the one `clean_oci` reads).
 - The CI jobs (`Jenkinsfile`, `triggerMatrixPipeline`, `qa/*`) run on
   `aws-sct-builders-eu-west-1-<VERSION>-CI`, which `AwsCiBuilder` creates with `AwsBuilder`'s
   `VERSION`, so they behave the same way.
