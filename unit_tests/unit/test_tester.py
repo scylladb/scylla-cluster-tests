@@ -932,6 +932,25 @@ def test_init_argus_run_config_excludes_internal_fields(tester_with_argus):
     assert "target_db_image_ids" not in parsed
 
 
+@pytest.mark.parametrize(
+    "runners",
+    [
+        pytest.param([], id="no-runner"),
+        pytest.param([{"SisyphusMonkey": {}}], id="one-runner"),
+        pytest.param([{"SisyphusMonkey": {"seed": 3}}, {"SisyphusMonkey": {"seed": 4}}], id="runners-with-own-seeds"),
+    ],
+)
+def test_init_argus_run_config_has_the_default_nemesis_seed(tester_with_argus, runners):
+    """The configuration submitted to Argus carries ``nemesis.seed``, even when every runner pins its own."""
+    tester, mock_argus_client = tester_with_argus
+    tester.params["nemesis"] = {"runners": runners}
+
+    tester.init_argus_run()
+
+    content = mock_argus_client.sct_submit_config.call_args.kwargs["content"]
+    assert json.loads(content)["nemesis"]["seed"] == tester.params.nemesis.seed
+
+
 # get_cluster_docker: the monitoring set follows 'n_monitor_nodes', as on every other backend
 
 

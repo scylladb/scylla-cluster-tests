@@ -129,9 +129,9 @@ The whole test must fit in the host's free RAM:
 
 where db guests are `n_db_nodes` plus the zero-token, vector-store and (for the mixed db types)
 oracle nodes, counted at their peak: `cluster_target_size` when the test grows the cluster, plus
-`nemesis_add_node_cnt` for each nemesis thread whose selection can hold a `disruptive` nemesis
+`nemesis.grow_shrink.add_node_cnt` for each nemesis runner whose selection can hold a `disruptive` nemesis
 (every nemesis that adds nodes is disruptive). A run whose nemeses add no node sets
-`nemesis_add_node_cnt: 0`. This count applies to fixed sizes too.
+`nemesis: {grow_shrink: {add_node_cnt: 0}}`. This count applies to fixed sizes too.
 
 `preflight_check(params=...)` enforces exactly this before the container starts and prints the
 arithmetic when it fails. Without the check, an oversized test dies mid-run as a cgroup OOM kill

@@ -55,8 +55,9 @@ from sdcm.sct_config.defaults import (
 from sdcm.sct_config.helpers import (
     DOCKER_RACK_ARG_MIN_VERSION,
     _load_docker_images_defaults_cached,
-    _nested_env_subkey,
     merge_dicts_append_strings,
+    nested_env_key_path,
+    set_nested_env_value,
     simulated_racks_enabled,
 )
 from sdcm.sct_config.mixins import CONFIG_GROUPS
@@ -1533,25 +1534,25 @@ class SCTConfiguration(*CONFIG_GROUPS):
                 # same sub-key, "__" deterministically wins (last-write-wins below) --
                 # independent of os.environ's iteration order.
                 nested_keys = [
-                    (key, sub_key)
+                    (key, path)
                     for sep in NESTED_ENV_SEPARATORS
                     for key in os.environ
-                    if (sub_key := _nested_env_subkey(key, field_env, sep)) is not None
+                    if (path := nested_env_key_path(key, field_env, sep)) is not None
                 ]
                 if nested_keys:
                     list_value = []
                     dict_value = {}
-                    for key, nest_key in nested_keys:
+                    for key, path in nested_keys:
                         nested_value = os.environ.get(key)
                         if isinstance(nested_value, str):
                             nested_value = nested_value.strip()
-                        if nest_key.isdigit():
-                            list_value.insert(int(nest_key), nested_value)
+                        if len(path) == 1 and path[0].isdigit():
+                            list_value.insert(int(path[0]), nested_value)
                         else:
-                            dict_value[nest_key] = nested_value
+                            set_nested_env_value(dict_value, path, nested_value, key)
                     current_value = environment_vars.get(field_name)
                     if current_value and isinstance(current_value, dict):
-                        current_value.update(dict_value)
+                        anyconfig.merge(current_value, dict_value, ac_merge=anyconfig.MS_DICTS)
                     else:
                         environment_vars[field_name] = list_value or dict_value
 
@@ -1722,16 +1723,6 @@ class SCTConfiguration(*CONFIG_GROUPS):
 
         param_value = self.get(field_name)
 
-        # Handle list-based validation (e.g. nemesis_selector when multiple nemesis classes)
-        if field_name == "nemesis_selector" and len(self.get("nemesis_class_name")) > 1:
-            for list_element in param_value:
-                try:
-                    from_env_func(list_element)
-                except Exception as ex:  # pylint: disable=broad-except  # noqa: BLE001
-                    raise ValueError(f"failed to validate {field_name}") from ex
-            return
-
-        # Regular single-value validation
         from_env_func(param_value)
 
     @staticmethod
@@ -1836,8 +1827,6 @@ class SCTConfiguration(*CONFIG_GROUPS):
             self._validate_seeds_number()
             self._validate_nemesis_can_run_on_non_seed()
             self._validate_number_of_db_nodes_divides_by_az_number()
-
-        self._validate_nemesis_parallel_config()
 
         if self.get("use_zero_nodes"):
             self._validate_zero_token_backend_support(backend)
@@ -2280,40 +2269,14 @@ class SCTConfiguration(*CONFIG_GROUPS):
         )
 
     def _validate_nemesis_can_run_on_non_seed(self) -> None:
-        if self.get("nemesis_filter_seeds") is False or self.get("nemesis_class_name") == ["NoOpMonkey"]:
-            return
+        """Fail when a runner targets non-seed nodes only, but every node of the cluster is a seed."""
         seeds_num = self.get("seeds_num")
         num_of_db_nodes = sum(self.get("n_db_nodes")) + self.get("add_node_cnt")
-        assert num_of_db_nodes > seeds_num, (
-            "Nemesis cannot run when 'nemesis_filter_seeds' is true and seeds number is equal to nodes number"
-        )
-
-    def _validate_nemesis_parallel_config(self) -> None:
-        """Validate that nemesis_selector and nemesis_seed list lengths match nemesis_class_name."""
-        class_names = self.get("nemesis_class_name")
-        if not class_names:
-            return
-        num_threads = len(class_names)
-
-        selectors = self.get("nemesis_selector")
-        if selectors and len(selectors) > 1 and len(selectors) != num_threads:
-            raise ValueError(
-                f"'nemesis_selector' has {len(selectors)} entries but 'nemesis_class_name' has "
-                f"{num_threads}. Either use a single selector (broadcast to all threads) or provide "
-                f"exactly one selector per class name.\n"
-                f"  nemesis_class_name: {class_names}\n"
-                f"  nemesis_selector:   {selectors}"
-            )
-
-        seeds = self.get("nemesis_seed")
-        if seeds is not None:
-            if len(seeds) > 1 and len(seeds) != num_threads:
-                raise ValueError(
-                    f"'nemesis_seed' has {len(seeds)} entries but 'nemesis_class_name' has "
-                    f"{num_threads}. Either use a single seed (broadcast to all threads) or provide "
-                    f"exactly one seed per class name.\n"
-                    f"  nemesis_class_name: {class_names}\n"
-                    f"  nemesis_seed:       {seeds}"
+        for runner_class, runner_config in self.nemesis.resolve_runners():
+            if runner_class.__name__ != "NoOpMonkey" and runner_config.filter_seeds:
+                assert num_of_db_nodes > seeds_num, (
+                    f"Nemesis runner {runner_class.__name__} cannot run when `filter_seeds` is true "
+                    "and seeds number is equal to nodes number"
                 )
 
     def _validate_number_of_db_nodes_divides_by_az_number(self):
@@ -2400,8 +2363,8 @@ class SCTConfiguration(*CONFIG_GROUPS):
                             f"is not supported in region '{region}'"
                         )
 
-        # Validate nemesis_grow_shrink_instance_type
-        if instance_type := self.get("nemesis_grow_shrink_instance_type"):
+        # Validate nemesis.grow_shrink.instance_type
+        if instance_type := self.nemesis.grow_shrink.instance_type:
             match backend:
                 case "aws":
                     for region in self.region_names:
@@ -2433,7 +2396,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
                                 f"Instance type [{instance_type}] not supported in region [{region}]"
                             )
                 case _:
-                    raise ValueError(f"Unsupported backend [{backend}] for using nemesis_grow_shrink_instance_type")
+                    raise ValueError(f"Unsupported backend [{backend}] for using nemesis.grow_shrink.instance_type")
 
     def _check_version_supplied(self, backend: str):
         options_must_exist = []

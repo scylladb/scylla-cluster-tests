@@ -22,6 +22,7 @@ from sdcm.utils.issues import SkipPerIssues
 
 # from sdcm.utils.operations_thread import ThreadParams
 from unit_tests.lib.fake_cluster import DummyDbCluster, DummyNode
+from unit_tests.unit.nemesis import nemesis_config, params_with_nemesis
 
 
 def mock_retrying_decorator(*args, **kwargs):
@@ -46,7 +47,7 @@ class DBCluster(DummyDbCluster):
     def __init__(self, connection_mock, nodes, params):
         super().__init__(nodes, params=params)
         self.connection_mock = connection_mock
-        self.params = {"nemesis_seed": [1]}
+        self.params = params_with_nemesis(nemesis_config(seed=1))
 
     def get_non_system_ks_cf_list(*args, **kwargs):
         return ["test", "a.b"]

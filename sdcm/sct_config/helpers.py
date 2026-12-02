@@ -53,16 +53,44 @@ def _nested_env_subkey(env_key: str, field_env: str, sep: str) -> str | None:
     convention) rather than relying on ".", whose case is passed through
     verbatim.
 
-    Only the first sub-key level is supported: a multi-level key like
-    SCT_STRESS_IMAGE__foo__bar resolves to sub-key "foo", silently dropping the
-    trailing "__bar" (same pre-existing limitation as the dot notation, e.g.
-    SCT_STRESS_IMAGE.foo.bar also resolves to "foo" -- not a regression from
-    adding "__" support, just previously undocumented).
+    Returns the first sub-key level only: SCT_STRESS_IMAGE__foo__bar resolves to
+    "foo". `nested_env_key_path` returns every "__" level.
     """
     sub_key = nested_env_subkey(env_key, field_env, sep)
     if sub_key is None:
         return None
     return sub_key.lower() if sep == "__" else sub_key
+
+
+def nested_env_key_path(env_key: str, field_env: str, sep: str) -> list[str] | None:
+    """Return the sub-key path of *env_key* below *field_env*, or None if it doesn't nest under it.
+
+    The "__" form nests to any depth, lower-cased: SCT_NEMESIS__GROW_SHRINK__INSTANCE_TYPE
+    gives ["grow_shrink", "instance_type"]. The "." form gives its first level only, case kept.
+    """
+    sub_key = _nested_env_subkey(env_key, field_env, sep)
+    if sub_key is None:
+        return None
+    if sep != "__":
+        return [sub_key]
+    return env_key[len(field_env) + len(sep) :].lower().split(sep)
+
+
+def set_nested_env_value(target: dict, path: list[str], value, env_key: str) -> None:
+    """Set *value* at *path* in *target*, creating the dicts on the way.
+
+    Raises ValueError when *env_key* sets a sub-option of a value another env var sets whole.
+    """
+    node = target
+    for depth, part in enumerate(path):
+        if depth == len(path) - 1:
+            if isinstance(node.get(part), dict):
+                raise ValueError(f"{env_key} sets `{part}` as a whole, which other env vars set sub-options of")
+            node[part] = value
+            return
+        node = node.setdefault(part, {})
+        if not isinstance(node, dict):
+            raise ValueError(f"{env_key} sets a sub-option of `{part}`, which another env var sets as a whole")
 
 
 def is_config_option_appendable(option_name: str, model: type[BaseModel]) -> bool:

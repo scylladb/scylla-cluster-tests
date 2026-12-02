@@ -96,7 +96,7 @@ class MarkdownPagesRenderer(Renderer[dict[str, str]]):
         appendable = " (appendable)" if option.appendable else ""
         # explicit anchor: GitHub slugs this heading as "<name>--sct_<name>", so the bare
         # "#<name>" used by the index and by every cross-link needs a target of its own
-        heading = f"## **{option.path}** / {option.env}" if option.env else f"## **{option.path}**"
+        heading = f"## **{option.path}** / {option.env}"
         text = (
             f'\n\n<a id="{option.path}"></a>\n\n'
             + dedent(f"""
@@ -109,8 +109,6 @@ class MarkdownPagesRenderer(Renderer[dict[str, str]]):
             **type:** {option.type}{appendable}
             """).strip()
         )
-        if option.env is None:
-            text += f"\n\n**env:** within the YAML/JSON of `{option.section_env}`"
         if option.depth and not option.is_section:
             text += "\n\n" + cls.yaml_example(option.path, option.default_text if option.has_default else "...")
         if option.backend_overrides:
@@ -146,8 +144,7 @@ class MarkdownPagesRenderer(Renderer[dict[str, str]]):
         by_path = sorted(((option, group) for group in groups for option in group.options), key=lambda kv: kv[0].path)
         for option, group in by_path:
             page = f"{docs_dir}/{self.slug(group.title)}.md"
-            env = f"`{option.env}`" if option.env else "within its section's variable"
-            index += f"| [`{option.path}`]({page}#{option.path}) | {env} | [{group.title}]({page}) |\n"
+            index += f"| [`{option.path}`]({page}#{option.path}) | `{option.env}` | [{group.title}]({page}) |\n"
         return index
 
     @staticmethod

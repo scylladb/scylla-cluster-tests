@@ -123,6 +123,10 @@ def test_markdown_documents_section_field_by_dotted_path(markdown_docs):
     assert "```yaml\nagent:\n  port: 16000\n```" in option_docs
 
 
+def test_markdown_names_env_var_of_nested_section_field(markdown_docs):
+    assert "## **nemesis.grow_shrink.add_node_cnt** / SCT_NEMESIS__GROW_SHRINK__ADD_NODE_CNT" in markdown_docs
+
+
 def test_markdown_index_lists_section_field_by_dotted_path(markdown_docs):
     assert (
         "| [`agent.port`](configuration_options/general-and-provisioning.md#agent.port) | `SCT_AGENT__PORT` |"

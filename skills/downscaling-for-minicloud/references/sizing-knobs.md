@@ -18,7 +18,7 @@ automatic `SCT_*` environment form (the code reads no bare `MINICLOUD_*` variabl
 | `n_vector_store_nodes` | 1 guest each | Vector-store tests |
 | `cluster_target_size` | 1 guest per node above `n_db_nodes` | **This**, not `n_db_nodes`, is what the memory gate budgets for a growing test |
 | `add_node_cnt` | none directly | How many nodes are added per step; smaller means more steps, longer run |
-| `nemesis_add_node_cnt` | 1 db guest each, per nemesis thread whose selection can hold a `disruptive` nemesis | The gate counts the nodes a nemesis can add. Set it to `0` for a run whose nemeses add no node |
+| `nemesis.grow_shrink.add_node_cnt` | 1 db guest each, per nemesis runner whose selection can hold a `disruptive` nemesis | The gate counts the nodes a nemesis can add. Set it to `0` for a run whose nemeses add no node |
 
 `GUEST_NODE_COUNT_PARAMS` and `ORACLE_GUEST_DB_TYPES` in `sdcm/utils/minicloud/preflight.py`
 are the authority if they ever diverge from this table.
@@ -218,10 +218,10 @@ Shrinking the workload without shrinking `test_duration` wastes wall-clock; shri
 
 | Param | Under minicloud |
 |---|---|
-| `nemesis_selector` | **Add** `not disruptive`, never replace. Terminate/reboot/stop exercise emulated lifecycle paths that are not all implemented, but a base selector usually protects something the test asserts on. The field takes a boolean expression: `'not disruptive and not ModifyTableCompactionMonkey'` |
-| `nemesis_class_name` | `SisyphusMonkey` is the house choice; the selector does the filtering |
-| `nemesis_interval` | 1-5 minutes, so a short run sees more than one disruption |
-| `nemesis_during_prepare` | `false` for grow tests — the nemesis starts after the cluster reaches its target size |
+| `nemesis.selector` | **Add** `not disruptive`, never replace. Terminate/reboot/stop exercise emulated lifecycle paths that are not all implemented, but a base selector usually protects something the test asserts on. The field takes a boolean expression: `'not disruptive and not ModifyTableCompactionMonkey'`. A single-runner test case usually sets `selector` on its runner entry, which ignores the section `selector`; then the overlay sets `runners` with the edited entry, copying the base entry's other options |
+| `nemesis.runners` | `[{SisyphusMonkey: {...}}]` is the house choice; the selector does the filtering |
+| `nemesis.interval` | 1-5 minutes, so a short run sees more than one disruption; like `selector`, set it on the runner entry when the base sets it there |
+| `nemesis.during_prepare` | `false` for grow tests — the nemesis starts after the cluster reaches its target size |
 
 ---
 

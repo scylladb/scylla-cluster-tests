@@ -27,6 +27,7 @@ import pytest
 
 from longevity_test import LongevityTest
 from sdcm.sct_events import Severity
+from unit_tests.unit.nemesis import nemesis_config, params_with_nemesis
 
 LongevityTest.__test__ = False
 
@@ -63,13 +64,13 @@ class _OrderRecordingLongevityTest(LongevityTest):
 
 
 def _params(**overrides):
-    params = {
-        "prepare_write_cmd": ["cassandra-stress write n=10"],
-        "stress_cmd": ["cassandra-stress write duration=1m"],
-        "keyspace_num": 1,
-        "cluster_target_size": [4],
-        "nemesis_during_prepare": False,
-    }
+    params = params_with_nemesis(
+        nemesis_config(during_prepare=False),
+        prepare_write_cmd=["cassandra-stress write n=10"],
+        stress_cmd=["cassandra-stress write duration=1m"],
+        keyspace_num=1,
+        cluster_target_size=[4],
+    )
     params.update(overrides)
     return params
 
