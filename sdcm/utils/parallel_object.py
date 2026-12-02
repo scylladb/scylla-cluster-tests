@@ -89,18 +89,22 @@ class ParallelObject:
             else:
                 futures.append((self._thread_pool.submit(func, obj), obj))
         time_out = self.timeout
-        for future, target_obj in futures:
-            try:
-                result = future.result(time_out)
-            except FuturesTimeoutError as exception:
-                results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
-                time_out = 0.001  # if there was a timeout on one of the futures there is no need to wait for all
-            except Exception as exception:  # noqa: BLE001
-                results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
-            else:
-                results.append(ParallelObjectResult(obj=target_obj, exc=None, result=result))
-
-        self.clean_up(futures)
+        try:
+            for future, target_obj in futures:
+                try:
+                    result = future.result(time_out)
+                except FuturesTimeoutError as exception:
+                    results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
+                    time_out = 0.001  # if there was a timeout on one of the futures there is no need to wait for all
+                except Exception as exception:  # noqa: BLE001
+                    results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
+                else:
+                    results.append(ParallelObjectResult(obj=target_obj, exc=None, result=result))
+        finally:
+            # Also when the wait itself is interrupted, as by the CriticalTestFailure raised in the main
+            # thread when a CRITICAL event kills the test: the objects that did not start must not run on
+            # after the test ends, and the interpreter waits for the pool's threads before it exits.
+            self.clean_up(futures)
 
         if ignore_exceptions:
             return results
