@@ -4771,11 +4771,11 @@ class ClusterTester(unittest.TestCase):
 
     @retrying(n=3, sleep_time=15, allowed_exceptions=(AssertionError,))
     def hints_sending_in_progress(self):
-        query = "sum(rate(scylla_hints_manager_sent{}[1m]))"
+        query = "sum(rate(scylla_hints_manager_sent_total{}[1m]))"
         now = time.time()
-        # check status of sending hints during last minute range
-        results = self.prometheus_db.query(query=query, start=now - 60, end=now)
-        self.log.debug("scylla_hints_manager_sent: %s", results)
+        # One point at now, so the [1m] rate window is the whole lookback.
+        results = self.prometheus_db.query(query=query, start=now, end=now)
+        self.log.debug("scylla_hints_manager_sent_total: %s", results)
         assert results, "No results from Prometheus"
         # if all are zeros the result will be False, otherwise we are still sending
         return any((float(v[1]) for v in results[0]["values"]))
