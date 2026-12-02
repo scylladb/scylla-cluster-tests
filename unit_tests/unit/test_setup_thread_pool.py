@@ -13,6 +13,7 @@
 
 """The thread pool in which setUp creates the clusters stops cluster setup when setUp fails (SCT-1734)."""
 
+import signal
 import threading
 import time
 import unittest.mock
@@ -55,14 +56,55 @@ def test_a_failure_stops_cluster_setup_then_waits_for_the_running_task(exc):
     """A failed setUp stops cluster setup, so the running task stops, and the pool waits for it (SCT-1734)."""
     futures = {}
 
+    def stopped_task():
+        stopped = TestConfig.STOP_CLUSTER_SETUP.wait(TASK_BLOCK_SEC)
+        # The pool sets the flag before it cancels the queued task; finishing first would let the worker run it
+        deadline = time.perf_counter() + TASK_BLOCK_SEC
+        while not futures["queued"].cancelled() and time.perf_counter() < deadline:
+            time.sleep(0.01)
+        return stopped
+
     start = time.perf_counter()
     with pytest.raises(type(exc)):
-        _fail_while_a_task_runs(exc, lambda: TestConfig.STOP_CLUSTER_SETUP.wait(TASK_BLOCK_SEC), futures)
+        _fail_while_a_task_runs(exc, stopped_task, futures)
 
     assert time.perf_counter() - start < TASK_BLOCK_SEC
     assert futures["running"].result() is True, "the running task wasn't stopped"
     assert futures["queued"].cancelled()
-    assert not TestConfig.STOP_CLUSTER_SETUP.is_set(), "the flag outlived the pool"
+
+
+class SecondCriticalEvent(BaseException):
+    """Like the CriticalTestFailure that a second CRITICAL event raises while the pool waits for its threads."""
+
+
+def test_a_second_critical_event_during_the_wait_keeps_cluster_setup_stopped():
+    """The flag must stay set while setup threads run, even when a second CRITICAL event interrupts the wait."""
+    release = threading.Event()
+    main_thread_id = threading.main_thread().ident
+
+    def task_that_outlives_the_wait():
+        TestConfig.STOP_CLUSTER_SETUP.wait(TASK_BLOCK_SEC)
+        signal.pthread_kill(main_thread_id, signal.SIGUSR1)  # interrupts the pool's executor.shutdown(wait=True)
+        release.wait(TASK_BLOCK_SEC)
+
+    def raise_second_critical_event(signum, frame):
+        raise SecondCriticalEvent
+
+    previous_handler = signal.signal(signal.SIGUSR1, raise_second_critical_event)
+    try:
+        with pytest.raises(SecondCriticalEvent):
+            _fail_while_a_task_runs(CriticalTestFailure("first"), task_that_outlives_the_wait, {})
+        assert TestConfig.STOP_CLUSTER_SETUP.is_set(), "the flag was cleared while a setup thread still runs"
+    finally:
+        signal.signal(signal.SIGUSR1, previous_handler)
+        release.set()
+
+
+def test_the_pool_starts_with_cluster_setup_not_stopped():
+    TestConfig.STOP_CLUSTER_SETUP.set()  # left set by an earlier failed setUp
+
+    with cluster_setup_thread_pool(max_workers=1):
+        assert not TestConfig.STOP_CLUSTER_SETUP.is_set()
 
 
 def test_a_successful_block_waits_for_its_tasks():
@@ -91,7 +133,6 @@ def test_kill_test_during_cluster_setup_stops_it(monkeypatch):
         stopped = TestConfig.STOP_CLUSTER_SETUP.is_set()
 
     assert stopped
-    assert not TestConfig.STOP_CLUSTER_SETUP.is_set(), "the flag outlived the pool"
 
 
 def test_kill_test_after_cluster_setup_leaves_wait_for_init_alone(monkeypatch):

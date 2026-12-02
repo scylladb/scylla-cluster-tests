@@ -70,8 +70,8 @@ class TestConfig(metaclass=Singleton):
     # plain dicts so the provisioning layer needs no Argus import.
     SPOT_PROVISION_OUTCOMES: list = []
 
-    # Only while setUp creates the clusters in tester.cluster_setup_thread_pool(): set when a CRITICAL event kills the
-    # test (ClusterTester.kill_test()) or the block fails, and cleared when the block ends. Cluster setup
+    # Set while setUp creates the clusters in tester.cluster_setup_thread_pool(), when a CRITICAL event kills the test
+    # (ClusterTester.kill_test()) or the block fails. The pool clears it when it starts. Cluster setup
     # (wait_for_init_wrap) checks it and stops waiting for its nodes, instead of starting them all first (SCT-1734).
     STOP_CLUSTER_SETUP = threading.Event()
 

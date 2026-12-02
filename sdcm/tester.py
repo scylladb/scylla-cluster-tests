@@ -469,13 +469,17 @@ def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
     A plain `with ThreadPoolExecutor()` block waits for its running threads without stopping them, which kept a test
     killed during setUp running until its cluster finished starting, up to an hour (SCT-1734). On a failure this one
     sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, cancels the tasks
-    that haven't started, and then waits for the running threads, so nothing runs next to them. Not waiting wouldn't
-    end the process sooner: Python joins the executor's threads at exit.
+    that haven't started, and then waits for the running pool threads, so none of them runs next to tearDown. The
+    per-node setup and startup threads that wait_for_init starts are not waited for, and may still run. Not waiting
+    wouldn't end the process sooner: Python joins the executor's threads at exit.
 
-    The flag is cleared when the block ends, so it never stops a wait_for_init that runs after setUp.
+    The flag is cleared when the pool starts, not when it ends: a second CRITICAL event can interrupt the wait for the
+    running threads, and those threads must still see the flag. After a failed setUp nothing calls wait_for_init, and
+    a CRITICAL event after setUp doesn't set the flag (see stop_cluster_setup()), so one left set is harmless.
     """
     executor = ThreadPoolExecutor(max_workers=max_workers)
     with _CLUSTER_SETUP_LOCK:
+        TestConfig.STOP_CLUSTER_SETUP.clear()
         _CLUSTER_SETUP_RUNNING.set()
     try:
         yield executor
@@ -488,7 +492,6 @@ def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
     finally:
         with _CLUSTER_SETUP_LOCK:
             _CLUSTER_SETUP_RUNNING.clear()
-            TestConfig.STOP_CLUSTER_SETUP.clear()
 
 
 class SchemaVersion(NamedTuple):
