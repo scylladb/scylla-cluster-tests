@@ -46,11 +46,14 @@ class _Runner:
         self.operation_log.extend({"operation": "SomeNemesis", "subtype": status.value} for status in statuses)
 
 
-def _stress_thread(failed: bool = False) -> SimpleNamespace:
-    """A stress thread that already ended."""
+def _stress_thread(failed: bool = False, ended: bool = True, results_timeout: float = 10) -> SimpleNamespace:
+    """A stress thread: one that already ended, unless `ended` is False."""
     future = Future()
-    future.set_result(None)
-    return SimpleNamespace(results_futures=[future], failed=failed)
+    if ended:
+        future.set_result(None)
+    return SimpleNamespace(
+        results_futures=[future], failed=failed, results_timeout=results_timeout, stress_cmd="cassandra-stress write"
+    )
 
 
 class _RoundsLongevityTest(LongevityTest):
@@ -270,6 +273,18 @@ def test_a_round_that_failed_is_not_run_again_for_the_minimum(info_event, framew
     assert len(info_event.call_args_list) == 1  # no "running stress_cmd again" for the round that was not run
 
 
+def test_a_round_that_does_not_end_is_not_waited_for_longer_than_its_results(info_event):
+    # reading the results of a stress thread waits `results_timeout` seconds for its tasks, and so does the round
+    test = _RoundsLongevityTest(minimum=5)
+    stuck = _stress_thread(ended=False, results_timeout=0.05)
+
+    with pytest.raises(TimeoutError, match="1 of the 1 stress tasks of 'cassandra-stress write' are still running"):
+        test.rerun(first_round=[stuck])
+
+    assert test.rounds == 0
+    info_event.assert_not_called()
+
+
 def test_without_a_stress_round_nothing_is_run_for_the_minimum():
     test = _RoundsLongevityTest(minimum=5)
 
@@ -277,17 +292,21 @@ def test_without_a_stress_round_nothing_is_run_for_the_minimum():
     assert test.rounds == 0
 
 
-def _round_that_ends_after(event: threading.Event) -> list:
-    """A stress round that ends shortly after `event` is set, so that what the event reports is done by then."""
-    future = Future()
+def _round_that_ends_with_the_growth(test: _RoundsLongevityTest) -> list:
+    """A stress round of `test` that ends when its growth is done, and not before.
 
-    def end():
-        event.wait(timeout=10)
-        threading.Event().wait(0.3)
-        future.set_result(None)
+    The growth is a Future that `_grow_cluster_under_stress` creates and hands to `_rerun_stress_cmd`. The round
+    ends in a done callback of that Future, so the growth is done for whoever sees that the round ended.
+    """
+    thread = _stress_thread(ended=False)
+    rerun_stress_cmd = test._rerun_stress_cmd
 
-    threading.Thread(target=end, daemon=True).start()
-    return [SimpleNamespace(results_futures=[future], failed=False)]
+    def rerun_stress_cmd_with_the_round(stress_queue, stress_round, keyspace_num, growth):
+        growth.add_done_callback(lambda _: thread.results_futures[0].set_result(None))
+        rerun_stress_cmd(stress_queue, stress_round, keyspace_num, growth)
+
+    test._rerun_stress_cmd = rerun_stress_cmd_with_the_round
+    return [thread]
 
 
 def test_after_the_growth_stress_is_run_again_until_the_minimum_is_reached(info_event):
@@ -295,9 +314,7 @@ def test_after_the_growth_stress_is_run_again_until_the_minimum_is_reached(info_
     test = _RoundsLongevityTest(
         minimum=2, during_round=lambda number: test.runner.finish(*[NemesisStatus.SUCCEEDED] * (number - 1))
     )
-    growth_returned = threading.Event()
-    test._grow_cluster_to_target_size = lambda **_: growth_returned.set()
-    first_round = _round_that_ends_after(growth_returned)
+    first_round = _round_that_ends_with_the_growth(test)
 
     test._grow_cluster_under_stress(list(first_round), first_round, keyspace_num=1)
 
@@ -314,9 +331,7 @@ def test_after_the_growth_stress_is_run_again_until_the_minimum_is_reached(info_
 def test_the_round_on_the_full_size_cluster_runs_even_when_the_minimum_is_reached_before_it(info_event):
     test = _RoundsLongevityTest(minimum=2)
     test.runner.finish(NemesisStatus.SUCCEEDED, NemesisStatus.SUCCEEDED)  # during the growth
-    growth_returned = threading.Event()
-    test._grow_cluster_to_target_size = lambda **_: growth_returned.set()
-    first_round = _round_that_ends_after(growth_returned)
+    first_round = _round_that_ends_with_the_growth(test)
 
     test._grow_cluster_under_stress(list(first_round), first_round, keyspace_num=1)
 
@@ -329,14 +344,12 @@ def test_the_round_on_the_full_size_cluster_runs_even_when_the_minimum_is_reache
 
 def test_a_growth_failure_is_raised_and_no_round_is_run_for_the_minimum(info_event):
     test = _RoundsLongevityTest(minimum=2)
-    growth_returned = threading.Event()
 
     def grow(**_):
-        growth_returned.set()
         raise RuntimeError("add_nodes failed")
 
     test._grow_cluster_to_target_size = grow
-    first_round = _round_that_ends_after(growth_returned)
+    first_round = _round_that_ends_with_the_growth(test)
 
     with pytest.raises(RuntimeError, match="add_nodes failed"):
         test._grow_cluster_under_stress(list(first_round), first_round, keyspace_num=1)

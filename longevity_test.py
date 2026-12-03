@@ -373,12 +373,21 @@ class LongevityTest(ClusterTester, loader_utils.LoaderUtilsMixin):
 
     @staticmethod
     def _wait_for_stress_round(stress_round: list) -> None:
-        """Wait for every stress thread of the round to end, without reading its results."""
+        """Wait for every stress thread of the round to end, without reading its results.
+
+        A stress thread is waited for as long as reading its results would wait, see `results_timeout`. One
+        that is still running then is stuck, and it raises a TimeoutError as reading its results would.
+        """
         for thread in stress_round:
             if isinstance(thread, threading.Thread):  # a python_thread command is a plain thread, with no futures
                 thread.join()
-            else:
-                concurrent.futures.wait(thread.results_futures)
+                continue
+            _, running = concurrent.futures.wait(thread.results_futures, timeout=thread.results_timeout)
+            if running:
+                raise TimeoutError(
+                    f"{len(running)} of the {len(thread.results_futures)} stress tasks of '{thread.stress_cmd}'"
+                    f" are still running after {thread.results_timeout} seconds"
+                )
 
     def _reason_to_rerun_stress_cmd_for_nemesis(self, round_duration: float) -> str | None:
         """Tell why stress_cmd is to run again for `minimum_nemesis_to_execute`, or None when it is not.

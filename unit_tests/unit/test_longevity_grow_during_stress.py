@@ -191,7 +191,9 @@ def _stress_thread(done: bool = True, failed: bool = False) -> SimpleNamespace:
     future = Future()
     if done:
         future.set_result(None)
-    return SimpleNamespace(results_futures=[future], failed=failed)
+    return SimpleNamespace(
+        results_futures=[future], failed=failed, results_timeout=10, stress_cmd="cassandra-stress write"
+    )
 
 
 def _finish_shortly_after(thread: SimpleNamespace, event: threading.Event) -> None:
