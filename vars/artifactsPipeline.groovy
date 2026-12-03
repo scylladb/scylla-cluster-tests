@@ -326,8 +326,15 @@ def call(Map pipelineParams) {
                                             }
                                         }
                                         stage("Send email with result ${instance_type}") {
+<<<<<<< HEAD
                                             def email_recipients = groovy.json.JsonOutput.toJson(params.email_recipients)
                                             catchError(stageResult: 'FAILURE') {
+||||||| parent of 6bd367646 (fix(artifacts): keep a failed email report from failing the build)
+                                            catchError(stageResult: 'FAILURE') {
+=======
+                                            // A failed report marks only this stage: the test result decides the build.
+                                            catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+>>>>>>> 6bd367646 (fix(artifacts): keep a failed email report from failing the build)
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
                                                         timeout(time: 10, unit: 'MINUTES') {
