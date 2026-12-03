@@ -1,0 +1,13 @@
+# GCE overlay of the 10gb-3h sanity test on minicloud. Layer it after
+# configurations/minicloud/sanity-10gb-3h.yaml, before configurations/minicloud.yaml.
+
+# minicloud has no GCE instances.reset or stop/start, which the hard-reboot, restart
+# and streaming-error nemeses use. SCT does not set up the Manager backup bucket on minicloud, so
+# Manager backup and restore fail. This replaces the selector of sanity.yaml, so
+# AddRemoveDcNemesis is repeated.
+# TODO: revise the exclusion once minicloud gets missing APIs implemented
+nemesis_selector: >-
+  not (AddRemoveDcNemesis
+  or HardRebootNodeMonkey or MultipleHardRebootNodeMonkey or RestartThenRepairNodeMonkey
+  or DecommissionStreamingErrMonkey or RepairStreamingErrMonkey or RebuildStreamingErrMonkey
+  or MgmtBackup or MgmtBackupSpecificKeyspaces or MgmtRestore)

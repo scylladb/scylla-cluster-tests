@@ -2,6 +2,7 @@
 
 import logging
 import os
+from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
@@ -141,8 +142,12 @@ def validate_minicloud_params(params) -> None:
     so on those backends the IO properties file is what shows that the overlay is missing.
     """
     problems = []
-    if MINICLOUD_IO_PROPERTIES not in (params.get("scylla_d_overrides_files") or []):
-        problems.append(f"scylla_d_overrides_files lacks {MINICLOUD_IO_PROPERTIES} (no iotune, so Scylla won't start)")
+    # a host overlay may list its own io_properties.yaml instead of the shared one
+    if not any(Path(path).name == "io_properties.yaml" for path in params.get("scylla_d_overrides_files") or []):
+        problems.append(
+            f"scylla_d_overrides_files has no io_properties.yaml such as {MINICLOUD_IO_PROPERTIES} "
+            "(no iotune, so Scylla won't start)"
+        )
     if params.get("ip_ssh_connections") != "private":
         problems.append(f"ip_ssh_connections={params.get('ip_ssh_connections')!r} (need 'private')")
     if not params.get("enterprise_disable_kms") and params.get("cluster_backend") not in ("aws", "gce", "azure"):

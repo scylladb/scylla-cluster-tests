@@ -1,0 +1,26 @@
+#!groovy
+
+// lab copy of longevity/longevity-100gb-4h-test for master: scylla-pkg starts it after
+// each nightly AMI. It runs on minicloud on mini-spider1, shrunk to fit one host by the
+// configurations/minicloud/sanity*.yaml overlays. configurations/minicloud/mini-spider1.yaml
+// gives the db nodes the disk figures of that host. A build waits in the queue for a free host.
+
+def lib = library identifier: 'sct@snapshot', retriever: legacySCM(scm)
+
+longevityPipeline(
+    backend: 'aws',
+    region: 'us-east-1',
+    test_name: 'longevity_test.LongevityTest.test_custom_time',
+    test_config: '''["test-cases/longevity/longevity-100gb-4h-cql-stress.yaml", "configurations/minicloud/sanity.yaml", "configurations/minicloud/sanity-100gb-4h.yaml", "configurations/minicloud.yaml", "configurations/minicloud/mini-spider1.yaml"]''',
+    minicloud: true,
+    local_agent: true,
+    jenkins_label: 'minicloud-kvm-builders-spider1',
+    minicloud_lightweight_vcpus: 'auto',
+    minicloud_lightweight_memory: 'auto',
+    extra_environment_variables: '''SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_LOADER=auto
+SCT_MINICLOUD_LIGHTWEIGHT_MEMORY_LOADER=auto''',
+    provision_type: 'on_demand',
+    post_behavior_db_nodes: 'destroy',
+    post_behavior_loader_nodes: 'destroy',
+    post_behavior_monitor_nodes: 'destroy',
+)

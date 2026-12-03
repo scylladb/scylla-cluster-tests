@@ -1,0 +1,17 @@
+# Host-drive figures of mini-spider1 (Kingston FURY Renegade 2 TB), for the lab jobs that run only
+# there (configurations/minicloud/mini-spider1.yaml). SCT scales them per db guest at node setup,
+# as it scales configurations/minicloud/scylla.d/io_properties.yaml.
+#
+# Measured with lab-shell disk-bench #77 (2026-12-02): 3 sequential direct-IO writes of 30 GB
+# averaged 1679 MB/s. iotune after each of them gave write_iops 481585-495476, read_iops
+# 675515-710146 and read_bandwidth 7.50 GB/s. The read figures are the lowest iotune figures.
+#
+# The write figures are about 57% of the measured ones on purpose: each of 6 db nodes gets
+# ~150 MB/s, about 6 times what the 100gb-4h stress writes need. The write caps of a test, not
+# these figures, set how much it writes to the drive.
+disks:
+  - mountpoint: /var/lib/scylla
+    read_iops: 675515
+    read_bandwidth: 7496953856
+    write_iops: 272000
+    write_bandwidth: 950000000

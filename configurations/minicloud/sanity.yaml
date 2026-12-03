@@ -1,0 +1,35 @@
+# Shared overlay of the three minicloud sanity tests on the lab hosts
+# (jenkins-pipelines/oss/longevity/minicloud/*.jenkinsfile). Layer it after the test-case yaml,
+# before the per-test and per-backend overlays, for example:
+#
+#   test-cases/longevity/longevity-10gb-3h.yaml
+#   configurations/minicloud/sanity.yaml
+#   configurations/minicloud/sanity-10gb-3h.yaml
+#   configurations/minicloud.yaml
+#
+# The topology stays as in the cloud: 6 db nodes in 3 racks, RF=3.
+
+# A grow nemesis adds 1 node instead of 3: the lab hosts have room for only 1 more db guest;
+# the SCT preflight memory check counts this value.
+nemesis_add_node_cnt: 1
+
+# Tablet streaming on the guests runs at a few MB/s, so these timeouts are 4 times longer.
+# A refresh first waits for the tablet migrations to end.
+adaptive_timeout_multipliers:
+  tablet_migration: 4
+  # A decommission drains its node at 2-4 MB/s on the guests: about 35 min for a node with 4 GB.
+  decommission: 5
+  refresh: 4
+  # A major compaction on the guests runs at a few MB/s per node, not the 50 MB/s that SCT expects.
+  major_compact: 3
+  # A cleanup of all nodes at once takes up to 130s on the guests; the default timeout is 120 s.
+  cleanup: 2
+
+# The 2 vCPU db guests hit oversized allocations (scylladb#24214) most nights.
+max_events_severities:
+  - "DatabaseLogEvent.OVERSIZED_ALLOCATION=WARNING"
+
+# At the 1% default, the tablet balancer keeps moving tablets between the nodes of a rack as their
+# sizes change. Moves are slow on minicloud guests.
+append_scylla_yaml:
+  size_based_balance_threshold_percentage: 5

@@ -673,6 +673,67 @@ becomes `duration=5m`) and YCSB (`maxexecutiontime=300`) can be limited by time.
 run once, and so does a cassandra-stress command with `n=` but no `-pop`: there `n=` also sets
 the key range, which `duration=` would change.
 
+### Sanity longevities
+
+On master the daily sanity longevities run on minicloud on the lab hosts. scylla-pkg starts
+the lab jobs after each nightly image, the same way as it starts the cloud jobs. The jobs
+are under `jenkins-pipelines/oss/longevity/minicloud/`:
+
+| job | copy of | host label | hosts |
+|---|---|---|---|
+| `longevity-100gb-4h-minicloud` | `longevity-100gb-4h` (AWS AMI) | `minicloud-kvm-builders-spider1` | mini-spider1 |
+| `longevity-10gb-3h-gce-minicloud` | `longevity-10gb-3h-gce` (GCE image) | `minicloud-kvm-builders-sanity` | minipc3, minipc4 |
+| `longevity-10gb-3h-azure-minicloud` | `longevity-10gb-3h-azure` (Azure image) | `minicloud-kvm-builders-sanity` | minipc3, minipc4 |
+
+The cloud tests need about 12 guests and 60 GiB, which no lab host has. The overlays in
+`configurations/minicloud/` shrink them and keep what the tests are for:
+
+- Kept: 6 db nodes in 3 racks, RF=3, TLS, the random nemesis seed, hinted handoff, the stress
+  tools (cql-stress for 100gb-4h, Java cassandra-stress for 10gb-3h).
+- `sanity.yaml` (all three): a grow nemesis adds 1 node, not 3. An `OVERSIZED_ALLOCATION` event is
+  a WARNING (scylladb#24214 on the 2 vCPU guests). The tablet migration and refresh timeouts are 4
+  times longer, and the decommission timeout 5 times, because SCT computes them from a disk size
+  and a stream throughput that the guests do not have. The major compaction timeout is 3 times
+  longer, because the guests compact slower than SCT expects, and the cleanup timeout is 2 times
+  longer, because it stays at the 120s minimum of SCT. The tablet balancer treats a rack as
+  balanced within 5%, not 1%. This stops most of the moves of tablets back and forth, which held
+  back the drain of a decommission.
+- `sanity-100gb-4h.yaml`: about 25 GB of data instead of 100 GB, with the same row shape, and 2
+  loaders. The prepare is capped at the measured disk rate of mini-spider1. The stress writes are
+  capped lower, by drive wear: about 3 TB written to the SSD a night.
+- `mini-spider1.yaml` (AWS, after `configurations/minicloud.yaml`): the disk figures of
+  mini-spider1, in `scylla.d/mini-spider1/io_properties.yaml`. Its SSD is about 17 times faster than
+  the minipc disk of the shared `io_properties.yaml`, which gives each db node only 15 MB/s of
+  writes. With its own figures each db node gets about 150 MB/s, below the measured rate on purpose.
+- `sanity-10gb-3h.yaml` (GCE and Azure): 1 loader and a write rate cap at about half of the
+  measured disk budget of minipc3/minipc4, so that tablet streaming and repair have room.
+- Each job sets its own `nemesis_selector` in its per-test or per-backend overlay. Every selector
+  excludes `AddRemoveDcNemesis`, because the preflight memory check does not count the data center
+  that it adds. A new job overlay that sets a selector must exclude it too. The selectors also
+  exclude the nemeses that need what minicloud does not provide yet. Remove such an exclusion when
+  minicloud gets that function:
+  - AWS (`sanity-100gb-4h.yaml`): `RestartThenRepairNodeMonkey` (EC2 stop/start) and `MgmtRestore`
+    (the permanent snapshot buckets).
+  - GCE (`sanity-gce.yaml`): the hard-reboot nemeses, `RestartThenRepairNodeMonkey` and the
+    streaming-error nemeses (`instances.reset`), and the Manager backup and restore nemeses
+    (SCT does not set up the backup bucket on minicloud).
+  - Azure (`sanity-azure.yaml`): the Manager backup and restore nemeses (no Blob storage in
+    minicloud: the agents would write to the real Azure storage account).
+
+A lab run puts much less load on Scylla than a cloud run: 2 vCPUs per db node and a disk shared by
+all guests. Bugs that show only under high load can show only in the cloud runs.
+
+There is no wait limit: a build waits in the queue until its host is free.
+
+Abort build #1 of each new lab job by hand. The job generation starts build #1 only to load the
+parameters. On that build the agent label is not the job label yet, but the default minicloud
+label `minicloud-kvm-builders-v1`, and no node serves it. So build #1 waits in the queue for ever,
+and `disableConcurrentBuilds()` holds every later build of the job behind it. This also applies to
+a staging copy of a lab job.
+
+To go back to the cloud for one test, remove the lab job from the scylla-pkg
+`scripts/jenkins-pipelines/triggers_file.yaml` and put `master` back on the cloud job entry.
+
 ### Guest memory locking
 
 Guest RAM swapped out on the host freezes every guest at once, and Scylla reads that as a
