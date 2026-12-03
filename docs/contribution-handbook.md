@@ -401,17 +401,16 @@ What the author sees at each hop:
 - If a hop is closed without being merged, the chain stops. Backport the
   remaining versions by hand.
 
-> **Caveat: hydra image commits.** On a PR that changes the hydra image inputs
-> (`Dockerfile`, `docker/env/build_n_push.sh`, `uv.lock`, `pyproject.toml`), the
+> **Hydra image commits.** On a PR that changes the hydra image inputs
+> (`Dockerfile`, `docker/env/build_n_push.sh`, `uv.lock`, `pyproject.toml`), each
+> hop after the first picks the previous release branch's own
+> `chore(hydra): create image` commit. The
 > [`backport-hydra-fixup`](../.github/workflows/backport-hydra-fixup.yaml)
-> workflow drops the `chore(hydra): create image` commit from each backport PR.
-> It drops only a commit with a `cherry picked from commit` line. A cascade hop
-> picks the previous release branch's own image commit, which has no such line,
-> so that commit stays in the PR. It points the branch at the other branch's
-> image, and it makes the image build skip as "already built". Until the fixup handles this (scylla-dtest fixed the same bug in
-> [scylladb/scylla-dtest#7956](https://github.com/scylladb/scylla-dtest/pull/7956)),
-> on every hop after the first: drop that commit by hand, force-push, then remove
-> and add the `New Hydra Version` label to build an image for this branch.
+> workflow drops it, as it drops `master`'s image commit, because its subject is
+> already on a release branch. It then adds `New Hydra Version` to build an image
+> for the hop's branch. Check its comment on the hop PR. If the fixup could not
+> run, drop that commit by hand, force-push, then remove and add
+> `New Hydra Version`.
 
 > **Note:** the previous in-repo automation
 > ([`add-label-when-promoted`](../.github/workflows/add-label-when-promoted.yaml)

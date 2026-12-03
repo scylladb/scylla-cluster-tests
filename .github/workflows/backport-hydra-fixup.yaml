@@ -1,6 +1,7 @@
 name: Fix hydra image on backport PRs
 # Backport PRs that touch the hydra image inputs arrive with master's
-# `chore(hydra): create image` commit and with master's uv.lock hunks.
+# `chore(hydra): create image` commit (or, on a cascade backport, the previous
+# release branch's) and with master's uv.lock hunks.
 # After the backport bot's run finishes, this drops that commit, re-locks
 # uv.lock from the release branch inside each backported commit, and adds
 # `New Hydra Version` so build-docker-image.yaml builds an image for the
