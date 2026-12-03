@@ -13,7 +13,13 @@ def call(Map params, RunWrapper currentBuild) {
     export SCT_CLUSTER_BACKEND="${params.backend}"
     export SCT_CONFIG_FILES=${test_config}
 
-    ./docker/env/hydra.sh finish-argus-test-run --jenkins-status "${test_status}"
+    RUNNER_IP=\$(cat sct_runner_ip||echo "")
+    if [[ -n "\${RUNNER_IP}" ]] ; then
+        ./docker/env/hydra.sh --execute-on-runner \${RUNNER_IP} finish-argus-test-run --jenkins-status "${test_status}" || \\
+        ./docker/env/hydra.sh finish-argus-test-run --jenkins-status "${test_status}" --logdir "`pwd`"
+    else
+        ./docker/env/hydra.sh finish-argus-test-run --jenkins-status "${test_status}" --logdir "`pwd`"
+    fi
 
     echo " Argus test run finished."
     """
