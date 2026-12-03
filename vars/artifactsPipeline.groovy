@@ -507,7 +507,8 @@ def call(Map pipelineParams) {
                                             return [error: testError, retryable: retryable && !abortedInCleanup]
                                         }
                                         stage("Send email with result ${instance_type}") {
-                                            catchError(stageResult: 'FAILURE') {
+                                            // A failed report marks only this stage: the test result decides the build.
+                                            catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
                                                         timeout(time: 10, unit: 'MINUTES') {
