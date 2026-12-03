@@ -82,6 +82,50 @@ def test_policy_skipped_for_unsupported_backends(backend):
     assert config.get("instance_provision") == "on_demand"
 
 
+@pytest.mark.parametrize(
+    "provision",
+    [pytest.param("spot", id="spot"), pytest.param("spot_fleet", id="spot_fleet")],
+)
+def test_kept_default_is_not_logged_as_the_run_decision(provision, caplog):
+    """SCT-1770: steps that don't export SCT_INSTANCE_PROVISION (Argus run, SCT runner) keep the defaults/ value.
+
+    An INFO "keeping instance_provision='spot'" there made an on_demand perf job look like a spot run, so the
+    kept default is logged only at DEBUG and says it comes from defaults/.
+    """
+    config = _make_config(instance_provision=provision, test_duration=90)
+    with caplog.at_level(logging.DEBUG):
+        config._apply_duration_based_provision_policy()
+    assert config.get("instance_provision") == provision
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (
+            logging.DEBUG,
+            f"Duration-based provision policy: keeping instance_provision='{provision}' from defaults/, not set by "
+            "the test or job (test_duration=90 min, threshold=720 min)",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "explicit, provision, source",
+    [
+        pytest.param(None, "spot", " from defaults/, not set by the test or job,", id="default"),
+        pytest.param({"instance_provision"}, "auto", "", id="auto"),
+    ],
+)
+def test_switch_log_says_where_the_value_came_from(explicit, provision, source, caplog):
+    """SCT-1770: a switch away from a defaults/ value must not read as overriding the job's choice."""
+    config = _make_config(explicit=explicit, instance_provision=provision, test_duration=7200)
+    with caplog.at_level(logging.DEBUG):
+        config._apply_duration_based_provision_policy()
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (
+            logging.INFO,
+            f"Duration-based provision policy: instance_provision '{provision}'{source} -> 'on_demand' "
+            "(effective duration=7200 min > threshold=720 min). Set instance_provision explicitly to override.",
+        )
+    ]
+
+
 def test_policy_disabled_when_threshold_is_zero():
     config = _make_config(spot_max_test_duration=0, instance_provision="spot", test_duration=99999)
     config._apply_duration_based_provision_policy()
