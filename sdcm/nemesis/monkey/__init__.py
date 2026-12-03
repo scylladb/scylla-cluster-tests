@@ -582,6 +582,7 @@ class CDCStressorMonkey(NemesisBaseClass):
         self.runner.disrupt_run_cdcstressor_tool()
 
 
+<<<<<<< HEAD
 class DecommissionStreamingErrMonkey(NemesisBaseClass):
     """Start a decommission, hard reboot the node once unbootstrapping starts, then rebuild or re-add the node."""
 
@@ -625,6 +626,40 @@ class CorruptThenScrubMonkey(NemesisBaseClass):
         self.runner.disrupt_corrupt_then_scrub()
 
 
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+class DecommissionStreamingErrMonkey(NemesisBaseClass):
+    """Start a decommission, hard reboot the node once unbootstrapping starts, then rebuild or re-add the node."""
+
+    disruptive = True
+    topology_changes = True
+
+    def disrupt(self):
+        """Decommission with a streaming error."""
+        self.runner.disrupt_decommission_streaming_err()
+
+
+class RebuildStreamingErrMonkey(NemesisBaseClass):
+    """Delete sstables on the target node, start nodetool rebuild, hard reboot it mid-stream and rebuild again."""
+
+    disruptive = True
+
+    def disrupt(self):
+        """Rebuild with a streaming error."""
+        self.runner.disrupt_rebuild_streaming_err()
+
+
+class RepairStreamingErrMonkey(NemesisBaseClass):
+    """Delete sstables on the target node, start nodetool repair, hard reboot it mid-stream and rebuild or repair it."""
+
+    disruptive = True
+
+    def disrupt(self):
+        """Repair with a streaming error."""
+        self.runner.disrupt_repair_streaming_err()
+
+
+=======
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
 @target_all_nodes
 class MemoryStressMonkey(NemesisBaseClass):
     """Run stress-ng on the target node to allocate 90% of its memory and push Scylla into swapping."""
@@ -700,6 +735,7 @@ class ToggleAuditNemesisSyslog(NemesisBaseClass):
         self.runner.disrupt_toggle_audit_syslog()
 
 
+<<<<<<< HEAD
 @target_data_nodes
 class BootstrapStreamingErrorNemesis(NemesisBaseClass):
     """Add a node, abort its bootstrap mid-streaming, clean group0, re-bootstrap it and decommission it."""
@@ -712,6 +748,49 @@ class BootstrapStreamingErrorNemesis(NemesisBaseClass):
         self.runner.disrupt_bootstrap_streaming_error()
 
 
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+class ToggleAuditRulesNemesisSyslog(NemesisBaseClass):
+    """Enable audit logging to syslog via audit_rules, verify it, narrow the categories and verify DDL logs."""
+
+    disruptive = True
+    schema_changes = True
+    config_changes = True
+    free_tier_set = True
+    additional_configs = ["configurations/toggle-audit-rules-nemesis.yaml"]
+
+    def disrupt(self):
+        """Toggle syslog audit rules."""
+        self.runner.disrupt_toggle_audit_rules_syslog()
+
+
+@target_data_nodes
+class BootstrapStreamingErrorNemesis(NemesisBaseClass):
+    """Add a node, abort its bootstrap mid-streaming, clean group0, re-bootstrap it and decommission it."""
+
+    disruptive = True
+    topology_changes = True
+
+    def disrupt(self):
+        """Bootstrap with a streaming error."""
+        self.runner.disrupt_bootstrap_streaming_error()
+
+
+=======
+class ToggleAuditRulesNemesisSyslog(NemesisBaseClass):
+    """Enable audit logging to syslog via audit_rules, verify it, narrow the categories and verify DDL logs."""
+
+    disruptive = True
+    schema_changes = True
+    config_changes = True
+    free_tier_set = True
+    additional_configs = ["configurations/toggle-audit-rules-nemesis.yaml"]
+
+    def disrupt(self):
+        """Toggle syslog audit rules."""
+        self.runner.disrupt_toggle_audit_rules_syslog()
+
+
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
 class DisableBinaryGossipExecuteMajorCompaction(NemesisBaseClass):
     """Disable binary and gossip on the target node, run a major compaction, enable both back and verify CQL works."""
 
