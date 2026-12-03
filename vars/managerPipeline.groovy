@@ -545,20 +545,6 @@ def call(Map pipelineParams) {
                     }
                 }
             }
-            stage('Clean SCT Runners') {
-                steps {
-                    catchError(stageResult: 'FAILURE') {
-                        script {
-                            wrap([$class: 'BuildUser']) {
-                                dir('scylla-cluster-tests') {
-                                    cleanSctRunners(params, currentBuild)
-                                    completed_stages['clean_sct_runner'] = true
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             stage('Finish Argus Test Run') {
                 steps {
                     catchError(stageResult: 'FAILURE') {
@@ -569,6 +555,20 @@ def call(Map pipelineParams) {
                                         finishArgusTestRun(params, currentBuild)
                                         completed_stages['report_to_argus'] = true
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            stage('Clean SCT Runners') {
+                steps {
+                    catchError(stageResult: 'FAILURE') {
+                        script {
+                            wrap([$class: 'BuildUser']) {
+                                dir('scylla-cluster-tests') {
+                                    cleanSctRunners(params, currentBuild)
+                                    completed_stages['clean_sct_runner'] = true
                                 }
                             }
                         }
