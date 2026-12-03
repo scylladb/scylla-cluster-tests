@@ -58,7 +58,9 @@ sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
   memory: '>=32'
 
 nemesis_class_name: ['SisyphusMonkey', 'SisyphusMonkey']
-nemesis_selector: ["topology_changes", "schema_changes and not disruptive"]
+# These two nemeses replace the compaction options of a random table, which drops the
+# space_amplification_goal of keyspace1.standard1 and lets overwrites fill the disk again
+nemesis_selector: ["topology_changes", "schema_changes and not disruptive and not ModifyTableCompactionMonkey and not ToggleTableIcsMonkey"]
 nemesis_interval: 10
 nemesis_during_prepare: false
 
