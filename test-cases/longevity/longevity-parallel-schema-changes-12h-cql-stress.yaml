@@ -18,7 +18,8 @@ test_metadata:
   features: []
   team_ownership: storage-qa
 
-test_duration: 800
+# prepare ~50 + stress 720 + other teardown ~30 + scrub validator up to ~160 (timeout + waits) + margin ~30
+test_duration: 990
 
 prepare_write_cmd:  [
                      "cql-stress-cassandra-stress write cl=QUORUM n=220200960 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode cql3 native -rate threads=80  -pop seq=1..220200960 -col 'n=FIXED(10) size=FIXED(256)' -log interval=10",
@@ -56,3 +57,5 @@ seeds_num: 3
 teardown_validators:
   scrub:
     enabled: true
+    # full scrub: ~30 min on a 330 GB node, ~2h on a 700 GB removenode/decommission drain target
+    timeout: 9000
