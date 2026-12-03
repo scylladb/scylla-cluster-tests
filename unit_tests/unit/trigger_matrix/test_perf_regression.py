@@ -317,7 +317,15 @@ def test_master_keeps_the_vnodes_jobs(production_perf_config):
         )
     }
     assert "scylla-enterprise-perf-regression-predefined-throughput-steps-i8g-vnodes" in selected
-    assert "scylla-enterprise-perf-regression-latency-650gb-with-nemesis-i8g-vnodes" in selected
+    # TEMPORARY (SCT-1669): the nemesis i8g-vnodes entry is paused. When it is re-enabled,
+    # check again that it is in `selected`.
+    nemesis_vnodes = [
+        job
+        for job in production_perf_config.jobs
+        if job.job_name.endswith("-latency-650gb-with-nemesis-i8g-vnodes") and "master-monthly" in job.labels
+    ]
+    assert nemesis_vnodes, "the master nemesis i8g-vnodes entry must stay in the matrix"
+    assert all(job.disabled for job in nemesis_vnodes)
 
 
 def test_rolling_upgrade_jobs_resolve_new_scylla_repo(perf_config):
