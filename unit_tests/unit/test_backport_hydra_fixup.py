@@ -156,6 +156,37 @@ def test_fix_branch_drops_conflicted_hydra_commit(tmp_path, monkeypatch):
     assert (repo / "docker/env/version").read_text() == "1.131-PR1-abc\n"
 
 
+def test_fix_branch_drops_image_commit_carried_by_cascade_backport(tmp_path, monkeypatch):
+    """A cascade hop picks the previous release branch's image commit, without -x."""
+    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(var, "t@t")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "branch-2026.1")
+    commit(repo, "release tip", **{"docker/env/version": "1.131-PR1-abc\n", "pyproject.toml": "deps = []\n"})
+    git(repo, "checkout", "-q", "-b", "branch-2026.2")
+    commit(
+        repo, "chore(hydra): create image 1.146-PR17449-51b2d1e", **{"docker/env/version": "1.146-PR17449-51b2d1e\n"}
+    )
+    git(repo, "update-ref", "refs/remotes/origin/branch-2026.2", "HEAD")
+    git(repo, "checkout", "-q", "-b", "backport/17449/to-2026.1", "branch-2026.1")
+    commit(
+        repo,
+        "fix(deps): update scylla-driver\n\n(cherry picked from commit 1234567)",
+        **{"pyproject.toml": "deps = ['scylla-driver']\n"},
+    )
+    commit(
+        repo, "chore(hydra): create image 1.146-PR17449-51b2d1e", **{"docker/env/version": "1.146-PR17449-51b2d1e\n"}
+    )
+
+    _, dropped, failures, markers = fixup.fix_branch(str(repo), "branch-2026.1")
+
+    assert [d.split(" ", 1)[1] for d in dropped] == ["chore(hydra): create image 1.146-PR17449-51b2d1e"]
+    assert (failures, markers) == ([], [])
+    assert git(repo, "log", "--format=%s", "branch-2026.1..HEAD").splitlines() == ["fix(deps): update scylla-driver"]
+    assert (repo / "docker/env/version").read_text() == "1.131-PR1-abc\n"
+
+
 def test_fix_branch_reports_lock_added_to_branch_without_one(tmp_path, monkeypatch):
     """The #16383 shape: branch-2025.1 has no uv.lock, and the backported commit adds one."""
     for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
@@ -200,6 +231,19 @@ def test_fix_branch_rerun_keeps_the_image_built_for_the_branch(tmp_path, monkeyp
         **{"pyproject.toml": "deps = ['scylla-driver']\n"},
     )
     commit(repo, "chore(hydra): create image 1.134-PR14318-def", **{"docker/env/version": "1.134-PR14318-def\n"})
+    # a stale fetch of the PR branch, from before an earlier run rewrote it: same subject, another commit
+    stale = git(
+        repo,
+        "commit-tree",
+        "HEAD^{tree}",
+        "-p",
+        "HEAD~1",
+        "-m",
+        "chore(hydra): create image 1.134-PR14318-def",
+        "-m",
+        "old",
+    )
+    git(repo, "update-ref", "refs/remotes/scylladbbot/backport/14318/to-2026.1", stale.strip())
 
     _, dropped, failures, markers = fixup.fix_branch(str(repo), "branch-2026.1")
 

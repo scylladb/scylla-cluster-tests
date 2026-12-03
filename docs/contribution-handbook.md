@@ -331,7 +331,8 @@ for you. After the expansion you can remove the label of a single branch.
 Multiple backport labels can be applied to a single PR when a fix needs to land
 on several branches. By default the backports are created in parallel, one PR per
 target branch; adding the `cascade_backport` label switches to chained
-(highest-to-lowest) backports instead.
+(highest-to-lowest) backports instead. See
+[Cascade backports](#cascade-backports) in section 3.3.
 
 ### 3.3 Automated Backport Workflow
 
@@ -349,6 +350,67 @@ which handles all three target-branch families above:
 4. A Jira backport sub-task is created under the issue referenced in the PR body
    (`Fixes: SCT-123`) and assigned to the original author; PRs with no Jira
    reference still get their backports
+
+SCT is on the opt-out list of the shared workflow's AI conflict resolver, so a
+conflicted backport stays a draft until a person resolves it (section 3.4).
+
+#### Cascade backports
+
+By default all backport PRs are created at once, each one cherry-picked from the
+`master` commits. With the `cascade_backport` label on the original PR, the
+backports are chained instead, from the highest target to the lowest:
+
+1. When the original PR is merged, only the backport PR for the highest version
+   is created, cherry-picked from `master` with `-x`. The Jira backport sub-tasks
+   are created for every version at this point.
+2. The labels of the lower versions move to that backport PR as `backport/X.Y`.
+   On the original PR they become `backport/X.Y-pending`.
+3. When the backport PR is merged, the next one is created for the next lower
+   version. It cherry-picks the commits of the merged backport PR from its
+   release branch, without `-x`, so the commits keep the `cherry picked from`
+   line that points at `master`. Its body says it is a backport of the previous
+   backport PR, and its branch is `backport/<previous PR>/to-<version>`.
+4. Each merged hop turns its label on the original PR into `backport/X.Y-done`.
+   The chain ends when no `backport/X.Y` label is left.
+
+Choose `cascade_backport` when the lower branches are closer to the higher
+release branch than to `master`. Example: `master` was refactored, so the fix
+conflicts on every release branch. With cascade, you resolve the conflicts once
+on the highest branch, and each lower hop starts from that resolved version.
+For a change that applies cleanly everywhere, keep the default: it is faster,
+and one slow review does not hold back the other branches.
+
+How to apply the label:
+
+- Before merging (recommended): add `cascade_backport` together with the
+  `backport/X.Y` labels. The backports start when the PR lands on `master`.
+- After merging: add `cascade_backport` first, then all the `backport/X.Y`
+  labels at once. The label event waits 30 seconds for more labels and then reads
+  all the labels on the PR. `cascade_backport` alone starts nothing.
+- Adding `cascade_backport` after the parallel backport PRs exist changes
+  nothing. Those PRs stay as they are.
+
+What the author sees at each hop:
+
+- One open backport PR at a time, titled `[Backport X.Y] <original title>` and
+  assigned to the original author. The lower versions show as `backport/X.Y`
+  labels on it.
+- On a conflict the hop opens as a draft with the `conflicts` label and a comment
+  that mentions the author. Resolve it as in section 3.4. The next hop is created
+  only after this one is merged, and it includes your resolution.
+- If a hop is closed without being merged, the chain stops. Backport the
+  remaining versions by hand.
+
+> **Hydra image commits.** On a PR that changes the hydra image inputs
+> (`Dockerfile`, `docker/env/build_n_push.sh`, `uv.lock`, `pyproject.toml`), each
+> hop after the first picks the previous release branch's own
+> `chore(hydra): create image` commit. The
+> [`backport-hydra-fixup`](../.github/workflows/backport-hydra-fixup.yaml)
+> workflow drops it, as it drops `master`'s image commit, because its subject is
+> already on a release branch. It then adds `New Hydra Version` to build an image
+> for the hop's branch. Check its comment on the hop PR. If the fixup could not
+> run, drop that commit by hand, force-push, then remove and add
+> `New Hydra Version`.
 
 > **Note:** the previous in-repo automation
 > ([`add-label-when-promoted`](../.github/workflows/add-label-when-promoted.yaml)
