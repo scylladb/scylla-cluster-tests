@@ -9,6 +9,21 @@ logdir. Read them before theorising about SCT.
 
 ---
 
+## The host was not ready
+
+`uv run sct.py minicloud preflight` reports these in one pass, before anything boots. Run it
+first when a run fails in the first minutes, or when guests boot but stay unreachable.
+
+| Preflight says | Cause | Fix |
+|---|---|---|
+| `/dev/kvm is not writable by <user> (groups: ...)` | The user is not in `kvm`, or was added after this session (or Jenkins agent) started | `sudo usermod -aG kvm $USER`, then a new login session; restart a Jenkins agent process |
+| `rootless docker with a memlock hard limit of ...` | `minicloud_lock_guest_memory` needs an unlimited memlock limit, which rootless docker cannot raise | `<user> hard memlock unlimited` in `/etc/security/limits.conf` and log in again, or `minicloud_lock_guest_memory: false` |
+| `minicloud0 is in '<zone>', not the 'trusted' zone` | A `firewall-cmd --reload` dropped the runtime binding; guests boot but never fetch their SSH key | `scripts/minicloud-firewalld-zone.sh` (asks for sudo at a terminal) |
+| `port 5000 is in use but no container named 'minicloud' runs` | Another service owns the port | Find it with `ss -ltnp` and stop it |
+| `only <n>GiB free in $HOME` | The image cache needs room | `uv run sct.py minicloud reclaim --dry-run`, then without `--dry-run` |
+
+---
+
 ## The test was too big
 
 | Symptom | Cause | Fix |
@@ -78,7 +93,7 @@ logdir. Read them before theorising about SCT.
 | `SnapshotNotFound` from the AMI disk build | A dev AMI (`master:latest`) whose snapshot is not shared with the QA account | Use a released version on the AWS path; the GCE path is unaffected |
 | `InvalidAMIID.NotFound` on launch | The AMI is not cached and lives in a different region than the emulator's | Keep the run in the region the images live in |
 | Guests boot and get DHCP, then SSH fails with an authentication error | Host firewall blocked the guests' metadata requests, so no SSH key was injected | Host setup, not the downscale — see docs/minicloud.md |
-| `Error: No such option: -c` from `collect-logs` or `clean-resources`, after the test passed | Only `start-minicloud` and `run-test` take a `-c` list; the other two read `SCT_CONFIG_FILES` from the environment | Export `SCT_CONFIG_FILES` for every phase, as `vars/runCollectLogs.groovy` and `vars/runCleanupResource.groovy` do |
+| `Error: No such option: -c` from `collect-logs` or `clean-resources`, after the test passed | Only the `minicloud` commands and `run-test` take a `-c` list; the other two read `SCT_CONFIG_FILES` from the environment | Export `SCT_CONFIG_FILES` for every phase, as `vars/runCollectLogs.groovy` and `vars/runCleanupResource.groovy` do |
 | `ValueError: update_sct_runner_tags requires either the test_runner_ip or test_id argument` | `collect-logs` was given `--logdir` but no `--test-id`, so `collector.test_id` is `None`. A local run has no sct-runner to tag, but the call happens anyway | Add `--test-id`. The guests are still up at this point, so just re-run collection — nothing is lost |
 | `clean-resources` fails with `test_id not found ... /latest/test_id: No such file` | Its `--logdir` means the **parent** results dir, not the run dir — the opposite of `collect-logs` | Use `--test-id` instead; unambiguous for both commands |
 | `clean-resources` refuses to run | The container died; cleanup against a fresh emulator would only pretend to succeed | Collect `docker logs minicloud` first, then clean up manually |

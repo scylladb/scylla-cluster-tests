@@ -18,7 +18,7 @@ already handles the config list, the endpoint and the firewalld zone.
 **Export `SCT_MINICLOUD_ENDPOINT_URL` for every `sct.py` invocation, and assert it before
 provisioning.**
 
-Each `sct.py` call is a separate process. `start-minicloud` sets the endpoint *inside its own
+Each `sct.py` call is a separate process. `minicloud up` sets the endpoint *inside its own
 environment*; that does not reach `run-test`. Without the variable exported,
 `is_minicloud_active()` returns false and boto3 provisions against **real AWS** — real
 instances, real money — and the log looks almost identical to a local run.
@@ -58,11 +58,12 @@ emulator is answering rather than something else on the port.
 
 | Phase | Rule |
 |---|---|
-| `check` | Resolve the config and print the budget. Boots nothing, costs nothing, catches most mistakes |
-| `start` | `sct.py start-minicloud`, then `scripts/minicloud-firewalld-zone.sh` — the zone binding is runtime-only and `firewall-cmd --reload` clears it, so it is re-applied on every start |
+| `check` | `sct.py minicloud preflight` with the same `-c` list: the host traps (kvm group, memlock, firewalld zone, port 5000, disk) and the test's memory budget, in one pass. Boots nothing, costs nothing, catches most mistakes |
+| `start` | `sct.py minicloud up`, then `scripts/minicloud-firewalld-zone.sh` — the zone binding is runtime-only and `firewall-cmd --reload` clears it, so it is re-applied on every start |
 | `test` | Assert the target first, then `sct.py run-test` |
 | `collect` | **Before teardown, always.** Removing the container kills every guest with it, and `collect-logs` will not restart a dead one — that would destroy the logs it came for |
-| `clean` | Last. `clean-resources` fails closed when the emulator is unreachable rather than cleaning against a fresh, empty one |
+| `clean` | `clean-resources` fails closed when the emulator is unreachable rather than cleaning against a fresh, empty one |
+| `down` | Last. `sct.py minicloud down` saves the container log and the guest serial logs, then removes the container and every guest with it |
 
 **Derive every phase's invocation from the pipeline, not from guesswork.** The Jenkins steps
 are the working reference for exactly these commands, on exactly this no-runner branch:
@@ -104,9 +105,9 @@ Check every phase against `sct.py <command> --help` **and** the matching `vars/*
 before the first real run. A runner that is wrong only in its last two phases looks correct
 until it has already cost you the hour.
 
-Every phase gets the **same config list**: `start-minicloud` sizes the container from the node
-counts the test will provision, so a phase that saw a different list would have the memory gate
-check a different test than the one that runs.
+Every phase gets the **same config list**: `minicloud preflight` budgets and `minicloud up` sizes
+the container from the node counts the test will provision, so a phase that saw a different list
+would have the memory gate check a different test than the one that runs.
 
 Make the phases individually runnable. Most iteration is re-running `test` against an emulator
 that is already up; forcing a full teardown and restart each time wastes ten minutes a cycle.
@@ -164,13 +165,11 @@ phase_check() {
     echo "    config resolves and validates"
     # Every role, not just the db one - an unpinned loader resolves arm64.
     uv run sct.py get-db-arch -b aws "$SCT_CONFIG_FILES" 2>/dev/null | tail -1
-    awk '/MemAvailable/ {printf "    MemAvailable: %.1f GiB\n", $2/1048576}' /proc/meminfo
-    # Deliberately no budget arithmetic here: start-minicloud's preflight computes it from the
-    # resolved config and fails with the exact numbers. Doing it again in bash means parsing
-    # minicloud_lightweight_memory by hand, and "3G" / "4096MiB" are both valid values that
-    # $(( )) cannot evaluate - while an unset default would abort the whole script under set -u.
+    # The host traps and the memory budget, computed from the resolved config - no budget
+    # arithmetic in bash: "3G" / "4096MiB" are both valid values that $(( )) cannot evaluate.
+    uv run sct.py minicloud preflight -b aws "${CONFIG_ARGS[@]}"
 }
-phase_start()   { uv run sct.py start-minicloud -b aws "${CONFIG_ARGS[@]}"; scripts/minicloud-firewalld-zone.sh; }
+phase_start()   { uv run sct.py minicloud up -b aws "${CONFIG_ARGS[@]}"; scripts/minicloud-firewalld-zone.sh; }
 phase_test()    { assert_minicloud_is_the_target; uv run sct.py run-test "$TEST" --backend aws "${CONFIG_ARGS[@]}"; }
 # NOTE: no -c on these two - see the flag traps above.
 phase_collect() {
@@ -185,14 +184,16 @@ phase_clean() {
     uv run sct.py clean-resources --post-behavior --test-id "$tid" -b aws
 }
 
+phase_down()    { uv run sct.py minicloud down --logs-dir minicloud-logs; }
+
 case "$PHASE" in
-    check|start|test|collect|clean) "phase_$PHASE" ;;
+    check|start|test|collect|clean|down) "phase_$PHASE" ;;
     all)
         phase_check; phase_start
         # The test's exit code is the result, but collection and teardown must happen either
         # way - capture it rather than letting `set -e` skip them.
         rc=0; phase_test || rc=$?
-        phase_collect; phase_clean
+        phase_collect; phase_clean; phase_down
         exit "$rc" ;;
     *) echo "unknown phase: $PHASE" >&2; exit 5 ;;
 esac
@@ -210,7 +211,8 @@ Enough to stop a bad run before it costs anything:
 
 - that the config resolves (`sct.py conf` exits 0)
 - the guest architecture (`sct.py get-db-arch`) — arm64 cannot boot under KVM on an x86_64 host
-- the arithmetic: each role's guests x its memory, summed, + 2 GiB, against `MemAvailable`
+- the `sct.py minicloud preflight` report: the host traps, and each role's guests x its memory,
+  summed, + 2 GiB, against `MemAvailable`
 
-The preflight gate does the memory arithmetic itself and fails with the numbers. Printing it in
-`check` means you see it before spending anything, not after the container is up.
+Running the preflight in `check` means you see a failure before spending anything, not after the
+container is up.

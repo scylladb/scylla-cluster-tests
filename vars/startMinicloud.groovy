@@ -161,7 +161,7 @@ def exportSizing(Map params, Map pipelineParams) {
 // Must run before any stage that calls the EC2/GCE API - in minicloud mode that is
 // localhost:5000, so nothing can be provisioned until the container answers.
 //
-// `hydra start-minicloud` is MinicloudManager.start() with keep_alive=True, which is the whole
+// `hydra minicloud up` is MinicloudManager.start() with keep_alive=True, which is the whole
 // point of doing it here rather than leaving it to the test process: 'Provision Resources',
 // 'Run SCT Test', 'Collect logs' and 'Clean resources' are separate hydra invocations, and they
 // all have to reach the same live endpoint. A container that died with the first of them would
@@ -194,9 +194,9 @@ def call(Map params, boolean localAgent = false) {
 
     RUNNER_IP="${runnerIp}"
     if [[ -n "\${RUNNER_IP}" ]] ; then
-        ./docker/env/hydra.sh --execute-on-runner \${RUNNER_IP} start-minicloud -b "${params.backend}"
+        ./docker/env/hydra.sh --execute-on-runner \${RUNNER_IP} minicloud up -b "${params.backend}"
     else
-        ./docker/env/hydra.sh start-minicloud -b "${params.backend}"
+        ./docker/env/hydra.sh minicloud up -b "${params.backend}"
         # local-agent only: hydra has no firewall-cmd, so assign minicloud0 to trusted zone on the host.
         ./scripts/minicloud-firewalld-zone.sh
     fi
