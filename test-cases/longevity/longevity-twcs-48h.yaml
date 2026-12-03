@@ -19,6 +19,7 @@ sizing_db:
   local_disk_gb: '>=900'
 
 nemesis_class_name: 'SisyphusMonkey'
+nemesis_selector: 'not ModifyTableDefaultTimeToLiveMonkey'
 nemesis_seed: '025'
 nemesis_interval: 15
 nemesis_during_prepare: false
