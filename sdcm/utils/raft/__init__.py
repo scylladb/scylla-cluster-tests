@@ -67,6 +67,7 @@ class LogPosition(Enum):
 
 class TopologyOperations(Enum):
     DECOMMISSION = "decommission"
+    DECOMMISSION_TABLETS = "decommission_tablets"
     BOOTSTRAP = "bootstrap"
 
 
@@ -96,6 +97,12 @@ ABORT_DECOMMISSION_LOG_PATTERNS: Iterable[MessagePosition] = [
     MessagePosition("raft_topology - streaming completed", LogPosition.END),
     MessagePosition("raft_topology - decommission: successfully removed from topology", LogPosition.END),
     MessagePosition("raft_topology - Decommission succeeded", LogPosition.END),
+]
+
+# The decommission request lines come before the first tablet stream, so on a large schema the
+# reboot lands before the drain starts. The leaving node logs this line during the drain.
+ABORT_DECOMMISSION_TABLETS_LOG_PATTERNS: Iterable[MessagePosition] = [
+    MessagePosition(r"stream_blob - stream_sstables\[[0-9a-f-]+\] Finished sending", LogPosition.BEGIN),
 ]
 
 ABORT_BOOTSTRAP_LOG_PATTERNS: Iterable[MessagePosition] = [
@@ -180,6 +187,7 @@ class RaftFeatureOperations(ABC):
 class RaftFeature(RaftFeatureOperations):
     TOPOLOGY_OPERATION_LOG_PATTERNS: dict[TopologyOperations, Iterable[MessagePosition]] = {
         TopologyOperations.DECOMMISSION: ABORT_DECOMMISSION_LOG_PATTERNS,
+        TopologyOperations.DECOMMISSION_TABLETS: ABORT_DECOMMISSION_TABLETS_LOG_PATTERNS,
         TopologyOperations.BOOTSTRAP: ABORT_BOOTSTRAP_LOG_PATTERNS,
     }
 

@@ -25,6 +25,7 @@ import os
 import pkgutil
 import random
 import re
+import threading
 import time
 import traceback
 from abc import ABC, abstractmethod
@@ -2833,12 +2834,13 @@ class NemesisRunner:
         sleep: int = 1,
         delay: int = 10,
         timeout: int = 600,
+        stop_event: threading.Event | None = None,
     ):
         """
         This method watches the target node logs for an expression
         with a <sleep> time step. Once the expression is found it
         will call the callable <disrupt_func> with <disrupt_func_kwargs> keyword
-        arguments after a <delay>.
+        arguments after a <delay>. It stops early when <stop_event> is set.
         """
         start_time = time.time()
 
@@ -2862,6 +2864,8 @@ class NemesisRunner:
                 if list(log_follower):
                     time.sleep(delay)
                     disrupt_func(**disrupt_func_kwargs)
+                    break
+                if stop_event and stop_event.is_set():
                     break
                 time.sleep(sleep)
 
@@ -2904,23 +2908,36 @@ class NemesisRunner:
                 self.cluster.update_seed_provider()
             return new_node
 
+        with_tablets = is_tablets_feature_enabled(self.target_node)
+        if with_tablets and self.cluster.get_non_system_ks_cf_with_tablets_list(db_node=self.target_node):
+            operation = TopologyOperations.DECOMMISSION_TABLETS
+        else:
+            operation = TopologyOperations.DECOMMISSION
         terminate_pattern = self.target_node.raft.get_random_log_message(
-            operation=TopologyOperations.DECOMMISSION, random_generator=self.random
+            operation=operation, random_generator=self.random
         )
         self.log.debug("Reboot node after log message: '%s'", terminate_pattern.log_message)
 
         nodetool_decommission_timeout = terminate_pattern.timeout + 600
 
+        if operation == TopologyOperations.DECOMMISSION_TABLETS:
+            # A load-balancing migration off the target also logs "Finished sending".
+            wait_tablets_balanced(self.target_node)
         log_follower = self.target_node.follow_system_log(patterns=[terminate_pattern.log_message])
 
-        trigger = partial(
-            self.target_node.run_nodetool,
-            sub_cmd="decommission",
-            timeout=nodetool_decommission_timeout,
-            warning_event_on_exception=(Exception,),
-            long_running=True,
-            retry=0,
-        )
+        decommission_finished = threading.Event()
+
+        def trigger():
+            try:
+                self.target_node.run_nodetool(
+                    sub_cmd="decommission",
+                    timeout=nodetool_decommission_timeout,
+                    warning_event_on_exception=(Exception,),
+                    long_running=True,
+                    retry=0,
+                )
+            finally:
+                decommission_finished.set()
 
         watcher = partial(
             self._call_disrupt_func_after_expression_logged,
@@ -2928,6 +2945,8 @@ class NemesisRunner:
             disrupt_func=self.reboot_node,
             disrupt_func_kwargs={"target_node": self.target_node, "hard": True, "verify_ssh": True},
             delay=0,
+            timeout=terminate_pattern.timeout,
+            stop_event=decommission_finished,
         )
         full_operations_timeout = nodetool_decommission_timeout + 3600
         with contextlib.ExitStack() as stack:
