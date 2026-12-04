@@ -4,6 +4,7 @@ import logging
 import multiprocessing
 import os
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Optional
@@ -68,6 +69,11 @@ class TestConfig(metaclass=Singleton):
     # provisioning layer appends payloads here and sct.py submits them once provisioning is done. Kept as
     # plain dicts so the provisioning layer needs no Argus import.
     SPOT_PROVISION_OUTCOMES: list = []
+
+    # Set while setUp creates the clusters in tester.cluster_setup_thread_pool(), when a CRITICAL event kills the test
+    # (ClusterTester.kill_test()) or the block fails. The pool clears it when it starts. Cluster setup
+    # (wait_for_init_wrap) checks it and stops waiting for its nodes, instead of starting them all first (SCT-1734).
+    STOP_CLUSTER_SETUP = threading.Event()
 
     _test_id = None
     _test_name = None
