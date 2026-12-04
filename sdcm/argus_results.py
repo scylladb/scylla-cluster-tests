@@ -124,6 +124,27 @@ class ReactorStallStatsResult(StaticGenericResultTable):
         ]
 
 
+class PerfStatResult(StaticGenericResultTable):
+    """`perf stat` counters of the scylla process, per request, one row per DB node."""
+
+    class Meta:
+        name = ""
+        description = ""
+        Columns = [
+            ColumnMetadata(name="requests", unit="count", type=ResultType.INTEGER),
+            ColumnMetadata(name="instructions", unit="per request", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="cycles", unit="per request", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="IPC", unit="", type=ResultType.FLOAT, higher_is_better=True),
+            ColumnMetadata(name="cache-misses", unit="per request", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="dTLB-load-misses", unit="per request", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="iTLB-load-misses", unit="per request", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="local ops", unit="count", type=ResultType.INTEGER),
+            ColumnMetadata(name="instructions / local op", unit="", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="cycles / local op", unit="", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="counted", unit="%", type=ResultType.FLOAT),
+        ]
+
+
 class ManagerRestoreBenchmarkResult(StaticGenericResultTable):
     class Meta:
         name = "Regular L&S restore benchmark"

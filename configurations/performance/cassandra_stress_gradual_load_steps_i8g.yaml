@@ -11,3 +11,5 @@ perf_gradual_threads: {"read": 620, "write": 400, "mixed": 1900, "read_disk_only
 ## max throughput for read_disk_only load with 620 threads is 450,000 ops
 perf_gradual_throttle_steps: {"read": ['500000', '900000', '1200000', '1500000', 'unthrottled'], "mixed": ['250000', '480000', '600000', '750000', 'unthrottled'], "write": ['350000', '600000', 'unthrottled'], "read_disk_only": ['110000', '220000', '330000', '400000', 'unthrottled']}  # where every value is in ops
 perf_gradual_step_duration: {"read": '30m', "write": None, "mixed": '30m', "read_disk_only": '30m'}
+# SCT-1750: hardware counters per request, to tell a slower host from more work per request
+perf_gradual_perf_stat: true

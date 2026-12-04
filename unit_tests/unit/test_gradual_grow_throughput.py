@@ -20,6 +20,7 @@ Tests import the production code directly to ensure we're validating real behavi
 
 import json
 import logging
+import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -339,3 +340,158 @@ def test_latency_decorator_finds_the_tags_run_step_returns():
     res = _run_step([["WRITE-st"], ["READ-st"]])
     kwargs = {"stress_cmds": ["stress-cmd-0", "stress-cmd-1"], "step_params": {}, "step_duration": None}
     assert _find_hdr_tags(kwargs, res, object()) == ["WRITE-st", "READ-st"]
+
+
+# ---------------------------------------------------------------------------
+# perf stat: hardware counters per request (SCT-1750)
+# ---------------------------------------------------------------------------
+
+# `perf stat -x,` of a non-hybrid guest that does not expose the TLB events
+PERF_STAT_GUEST = """\
+60000000000,,cycles,60001234567,100.00,,
+96000000000,,instructions,60001234567,100.00,1.60,insn per cycle
+300000000,,cache-misses,60001234567,100.00,,
+<not supported>,,dTLB-load-misses,0,100.00,,
+<not supported>,,iTLB-load-misses,0,100.00,,
+"""
+
+
+def test_parse_perf_stat_leaves_out_events_the_guest_does_not_count():
+    counters = gradual_grow_module.parse_perf_stat(PERF_STAT_GUEST)
+    assert counters == {
+        "cycles": (60e9, 100.0),
+        "instructions": (96e9, 100.0),
+        "cache-misses": (3e8, 100.0),
+    }
+
+
+def test_parse_metric_totals_sums_the_shards_of_each_metric():
+    metrics = (
+        'scylla_transport_requests_served{shard="0"} 1000\n'
+        'scylla_transport_requests_served{shard="1"} 2.5e3\n'
+        'scylla_database_total_reads{shard="0"} 7000\n'
+        "scylla_database_total_writes 10\n"
+    )
+    assert gradual_grow_module.parse_metric_totals(metrics) == {
+        "scylla_transport_requests_served": 3500,
+        "scylla_database_total_reads": 7000,
+        "scylla_database_total_writes": 10,
+    }
+
+
+def test_perf_stat_per_request():
+    counters = gradual_grow_module.parse_perf_stat(PERF_STAT_GUEST)
+    assert gradual_grow_module.perf_stat_per_request(counters, 2_000_000) == {
+        "requests": 2_000_000,
+        "cycles": 30000.0,
+        "instructions": 48000.0,
+        "cache-misses": 150.0,
+        "IPC": 1.6,
+        "counted": 100.0,
+    }
+
+
+def test_perf_stat_per_local_op_divides_by_the_node_own_reads_and_writes():
+    counters = gradual_grow_module.parse_perf_stat(PERF_STAT_GUEST)
+    result = gradual_grow_module.perf_stat_per_request(counters, 2_000_000, local_ops=4_000_000)
+    assert result["local ops"] == 4_000_000
+    assert result["instructions / local op"] == 24000.0
+    assert result["cycles / local op"] == 15000.0
+    assert "cache-misses / local op" not in result
+
+
+@pytest.mark.parametrize(
+    "counters,requests",
+    (pytest.param({}, 1000, id="no-counters"), pytest.param({"cycles": (1.0, 100.0)}, 0, id="no-requests")),
+)
+def test_perf_stat_per_request_has_nothing_to_divide(counters, requests):
+    assert gradual_grow_module.perf_stat_per_request(counters, requests) is None
+
+
+def _fake_db_node(perf_result, requests=("1000", "3000"), reads=("5000", "9000"), writes=("100", "300")):
+    snapshots = iter(zip(requests, reads, writes))
+
+    def run(cmd, **_):
+        if cmd.startswith("pgrep"):
+            return SimpleNamespace(stdout="4242\n")
+        served, read, written = next(snapshots)
+        return SimpleNamespace(
+            stdout=(
+                f'scylla_transport_requests_served{{shard="0"}} {served}\n'
+                f'scylla_database_total_reads{{shard="0"}} {read}\n'
+                f'scylla_database_total_writes{{shard="0"}} {written}\n'
+            )
+        )
+
+    sudo_calls = []
+
+    def sudo(cmd, **kwargs):
+        sudo_calls.append(cmd)
+        return perf_result
+
+    node = SimpleNamespace(name="perf-db-node-abcd-2", remoter=SimpleNamespace(run=run, sudo=sudo))
+    return node, sudo_calls
+
+
+def _perf_stat_on_node(node):
+    instance = SimpleNamespace(log=logging.getLogger(__name__))
+    return gradual_grow_module.PerformanceRegressionPredefinedStepsTest._perf_stat_on_node(instance, node)
+
+
+def test_perf_stat_on_node_divides_by_the_requests_of_the_same_window():
+    node, sudo_calls = _fake_db_node(SimpleNamespace(stdout="", stderr=PERF_STAT_GUEST, exit_status=0))
+    row, result = _perf_stat_on_node(node)
+    assert row == "node 2"
+    assert result["requests"] == 2000
+    assert result["instructions"] == 96e9 / 2000
+    assert result["local ops"] == 4000 + 200
+    assert result["instructions / local op"] == round(96e9 / 4200, 3)
+    assert sudo_calls == [
+        "perf stat -x, -e cycles,instructions,cache-misses,dTLB-load-misses,iTLB-load-misses -p 4242 -- sleep 60"
+    ]
+
+
+def test_perf_stat_on_node_skips_a_node_without_perf():
+    missing = SimpleNamespace(stdout="", stderr="sudo: perf: command not found\n", exit_status=1)
+    node, _ = _fake_db_node(missing)
+    assert _perf_stat_on_node(node) == ("node 2", None)
+
+
+def test_perf_stat_on_node_skips_a_node_it_cannot_reach():
+    def unreachable(cmd, **_):
+        raise ConnectionError("ssh down")
+
+    node = SimpleNamespace(name="perf-db-node-abcd-1", remoter=SimpleNamespace(run=unreachable, sudo=unreachable))
+    assert _perf_stat_on_node(node) == ("node 1", None)
+
+
+def test_collect_perf_stat_measures_nothing_when_the_step_ends_during_the_warm_up():
+    step_done = threading.Event()
+    step_done.set()
+    instance = SimpleNamespace(log=logging.getLogger(__name__), db_cluster=None)
+    assert gradual_grow_module.PerformanceRegressionPredefinedStepsTest._collect_perf_stat(instance, step_done) == {}
+
+
+def test_report_perf_stat_fills_one_argus_row_per_node():
+    counters = gradual_grow_module.parse_perf_stat(PERF_STAT_GUEST)
+    per_node = {
+        "node 1": gradual_grow_module.perf_stat_per_request(counters, 2_000_000, local_ops=4_000_000),
+        "node 2": gradual_grow_module.perf_stat_per_request(counters, 1_500_000),
+    }
+    instance = SimpleNamespace(
+        log=logging.getLogger(__name__), test_config=SimpleNamespace(argus_client=lambda: "client")
+    )
+    with patch.object(gradual_grow_module, "submit_results_to_argus") as submit:
+        gradual_grow_module.PerformanceRegressionPredefinedStepsTest._report_perf_stat(
+            instance, per_node, "read", "unthrottled"
+        )
+
+    client, table = submit.call_args.args
+    assert client == "client"
+    assert table.name == "read - unthrottled - perf stat"
+    cells = {(cell.row, cell.column): cell.value for cell in table.results}
+    assert cells[("node 1", "instructions")] == 48000.0
+    assert cells[("node 2", "requests")] == 1_500_000
+    assert cells[("node 1", "cycles / local op")] == 15000.0
+    assert ("node 2", "local ops") not in cells
+    assert ("node 1", "dTLB-load-misses") not in cells
