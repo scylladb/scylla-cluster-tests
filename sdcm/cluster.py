@@ -385,6 +385,8 @@ DNS_FAILURE_PATTERNS = (
     "Could not resolve",
     "Name or service not known",
 )
+# scylla_setup prints this when it adds kho=off and only a reboot applies it (SCYLLADB-6105)
+KHO_ENABLED_MESSAGE = "Kexec HandOver is enabled in the running kernel"
 
 
 def _dns_resolves(node: "BaseNode", dns_host: str) -> bool:
@@ -3636,7 +3638,7 @@ class BaseNode(AutoSshContainerMixin):
         remoter = self.remoter
         assert remoter is not None
         try:
-            remoter.run(setup_cmd)
+            return remoter.run(setup_cmd)
         except (Failure, UnexpectedExit, Libssh2_UnexpectedExit) as exc:
             error_output = _get_command_error_output(exc)
             if _is_dns_network_error(error_output):
@@ -3647,6 +3649,21 @@ class BaseNode(AutoSshContainerMixin):
                 self._refresh_package_cache_after_dns_error()
                 raise _ScyllaSetupDnsRetryError(exc) from exc
             raise _ScyllaSetupNonRetryableError(exc) from exc
+
+    def _reboot_to_disable_kho(self):
+        """Reboot so the kho=off that scylla_setup added takes effect, else scylla_prepare refuses to start Scylla."""
+        self.log.info("scylla_setup added kho=off to the kernel command line, rebooting the node to apply it")
+        # scylla_setup enabled scylla-server, but SCT must finish the node setup before the first start
+        self.remoter.run("sudo systemctl disable scylla-server.service")
+        self.reboot(hard=False)
+        cmdline = self.remoter.run("cat /proc/cmdline").stdout
+        if "kho=off" not in cmdline.split():
+            raise NodeSetupFailed(
+                node=self,
+                error_msg=f"Kexec HandOver is still enabled after the reboot, kernel command line: {cmdline.strip()}",
+            )
+        if self.parent_cluster.params.get("print_kernel_callstack"):
+            save_kallsyms_map(node=self)
 
     def _append_minicloud_no_io_setup(self, args: str) -> str:
         """Add --no-io-setup on minicloud: iotune on an emulated disk measures the host page cache."""
@@ -3680,7 +3697,7 @@ class BaseNode(AutoSshContainerMixin):
         disk_args = f"--disks {','.join(disks)} --setup-nic-and-disks" if disks else "--no-raid-setup"
         setup_cmd = f"sudo /usr/lib/scylla/scylla_setup --nic {devname} {disk_args} {extra_setup_args}"
         try:
-            self._run_scylla_setup_with_dns_retry(setup_cmd)
+            setup_result = self._run_scylla_setup_with_dns_retry(setup_cmd)
         except (_ScyllaSetupDnsRetryError, _ScyllaSetupNonRetryableError) as exc:
             raise exc.original_exception from exc
 
@@ -3690,6 +3707,9 @@ class BaseNode(AutoSshContainerMixin):
         remoter.run("sudo sync")
         self.log.info("io.conf right after setup")
         remoter.run("sudo cat /etc/scylla.d/io.conf")
+
+        if KHO_ENABLED_MESSAGE in f"{setup_result.stdout}\n{setup_result.stderr}":
+            self._reboot_to_disable_kho()
 
         remoter.run("sudo systemctl enable scylla-server.service")
         if self.is_service_exists(service_name="scylla-jmx"):
