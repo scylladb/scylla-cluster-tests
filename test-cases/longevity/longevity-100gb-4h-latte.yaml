@@ -1,0 +1,66 @@
+test_duration: 330
+argus_use_ssh_tunnel: true
+test_metadata:
+  description: >-
+    The daily longevity-100gb-4h sanity: the cql-stress-cassandra-stress workload of
+    longevity-100gb-4h-cql-stress.yaml as spresso commands on latte_cs_alike.rn, with the
+    driver of spresso_driver. It preloads 20M rows of 10 x 512-byte columns and runs 4 hours of
+    QUORUM writes and reads on a 6-node encrypted cluster with SisyphusMonkey.
+  test_type: longevity
+  tier: release
+  duration_class: short
+  supported_backends:
+    - aws
+  stress_tools:
+    - spresso
+
+n_db_nodes: 6
+n_loaders: 2
+seeds_num: 3
+simulated_racks: 3
+
+sizing_db:  # aligned with longevity-100gb-4h.yaml (i7i.2xlarge); arch pinned because this
+            # config backs the AWS sanity trigger job, whose AMI is supplied by id (x86_64)
+  vcpu: 8
+  memory: '>=64'
+  arch: x86_64
+
+nemesis_class_name: 'SisyphusMonkey'
+user_prefix: 'longevity-100gb-4h'
+space_node_threshold: 64424
+
+server_encrypt: true
+client_encrypt: true
+
+hinted_handoff: 'enabled'
+parallel_node_operations: true
+
+# 'latte schema' in the spresso image creates keyspace1.standard1 with the 10 blob columns of the commands below.
+latte_schema_parameters:
+  replication_factor: 3
+  column_count: 10
+
+# 80 requests in flight per command, as the 80 threads of cql-stress-cassandra-stress.
+prepare_write_cmd:
+  - >-
+    spresso run --function write --consistency QUORUM --duration 10485760
+    --threads 8 --concurrency 10 --sampling 5s
+    -P offset=0 -P row_count=10485760 -P column_count=10 -P column_size=512
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    spresso run --function write --consistency QUORUM --duration 10485760
+    --threads 8 --concurrency 10 --sampling 5s
+    -P offset=10485760 -P row_count=10485760 -P column_count=10 -P column_size=512
+    data_dir/latte/latte_cs_alike.rn
+
+stress_cmd:
+  - >-
+    spresso run --function write --consistency QUORUM --duration 240m
+    --threads 8 --concurrency 10 --sampling 5s
+    -P offset=0 -P row_count=20971520 -P column_count=10 -P column_size=512
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    spresso run --function read --consistency QUORUM --duration 240m
+    --threads 8 --concurrency 10 --sampling 5s
+    -P offset=0 -P row_count=20971520 -P column_count=10 -P column_size=512
+    data_dir/latte/latte_cs_alike.rn

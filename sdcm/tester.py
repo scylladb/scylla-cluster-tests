@@ -162,6 +162,7 @@ from sdcm.sct_events.system import (
 from sdcm.scylla_bench_thread import ScyllaBenchThread
 from sdcm.spark_migrator import build_spark4_bootstrap_actions
 from sdcm.stress.latte_thread import LatteStressThread
+from sdcm.stress.spresso_thread import SpressoStressThread
 from sdcm.stress_thread import (
     CassandraStressThread,
     apply_gemini_stress_duration,
@@ -3176,6 +3177,9 @@ class ClusterTester(unittest.TestCase):
         elif stress_cmd.startswith("latte"):
             params["stop_test_on_failure"] = stop_test_on_failure
             return self.run_latte_thread(**params)
+        elif stress_cmd.startswith("spresso"):
+            params["stop_test_on_failure"] = stop_test_on_failure
+            return self.run_spresso_thread(**params)
         elif stress_cmd.startswith("hydra-kcl"):
             return self.run_hydra_kcl_thread(**params)
         elif stress_cmd.startswith("nosqlbench"):
@@ -3387,6 +3391,38 @@ class ClusterTester(unittest.TestCase):
             extra_files_to_stage=extra_files_to_stage,
             record_hdr=record_hdr,
             loader=loader,
+        ).run()
+
+    def run_spresso_thread(
+        self,
+        stress_cmd,
+        duration=None,
+        stress_num=1,
+        round_robin=False,
+        stop_test_on_failure=True,
+        node_list=None,
+        **_,
+    ):
+        """Run a Latte workload on spresso, with the driver of 'spresso_driver'."""
+        if duration:
+            timeout = self.get_duration(duration)
+            stress_cmd = re.sub(LATTE_TIME_DURATION_RE, f" --duration {duration}m", stress_cmd)
+        elif self._stress_duration and (" --duration" in stress_cmd or " -d" in stress_cmd):
+            timeout = self.get_duration(self._stress_duration)
+            stress_cmd = re.sub(LATTE_TIME_DURATION_RE, f" --duration {self._stress_duration}m", stress_cmd)
+        else:
+            timeout = get_timeout_from_stress_cmd(stress_cmd) or self.get_duration(duration)
+
+        stop_test_on_failure = False if not self.params.get("stop_test_on_stress_failure") else stop_test_on_failure
+        return SpressoStressThread(
+            loader_set=self.loaders,
+            stress_cmd=stress_cmd,
+            timeout=timeout,
+            stress_num=stress_num,
+            node_list=node_list or self.db_cluster.nodes,
+            round_robin=round_robin,
+            stop_test_on_failure=stop_test_on_failure,
+            params=self.params,
         ).run()
 
     def run_hydra_kcl_thread(

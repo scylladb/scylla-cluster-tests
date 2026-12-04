@@ -8056,6 +8056,8 @@ class BaseMonitorSet:
     json_file_params_for_replace = {"$test_name": get_test_name()}
     # Parallel callers (e.g. parallel decommissions) race on the same targets files
     _reconfigure_lock = threading.Lock()
+    # Grafana starts in less than a minute. After this time, setup logs the dashboard as not registered and continues.
+    GRAFANA_DASHBOARD_REGISTER_TIMEOUT = 600
 
     def __init__(self, targets, params, monitor_id: str = None):
         self.targets = targets
@@ -8154,6 +8156,16 @@ class BaseMonitorSet:
                 update_params=self.json_file_params_for_replace, json_file=self._sct_dashboard_json_file
             )
         return self._sct_dashboard_json_file
+
+    @cached_property
+    def uses_spresso(self) -> bool:
+        return "spresso" in getattr(self.params, "list_of_stress_tools", ())
+
+    @cached_property
+    def spresso_dashboard_json_file(self):
+        if not self.uses_spresso:
+            return None
+        return get_data_dir_path("spresso-grafana-dashboard.json")
 
     @cached_property
     def gemini_dashboard_json_file(self):
@@ -8514,6 +8526,22 @@ class BaseMonitorSet:
                     )
                 )
 
+            if self.uses_spresso:
+                from sdcm.stress.spresso_thread import SPRESSO_METRICS_PORTS  # noqa: PLC0415 - circular dependency
+
+                spresso_targets = [
+                    f"{normalize_ipv6_url(node.ip_address)}:{port}"
+                    for node in self.targets["loaders"].nodes
+                    for port in SPRESSO_METRICS_PORTS
+                ]
+                scrape_configs.append(
+                    dict(
+                        job_name="spresso_metrics",
+                        honor_labels=True,
+                        static_configs=[dict(targets=spresso_targets)],
+                    )
+                )
+
             nosqlbench_cmds = self.params.get("stress_cmd")
             if nosqlbench_cmds and "nosqlbench" in nosqlbench_cmds[0]:
                 graphite_exporter_target_list = [f"{node.ip_address}:9108" for node in self.targets["loaders"].nodes]
@@ -8791,6 +8819,7 @@ class BaseMonitorSet:
         wait.wait_for(
             _register_grafana_json,
             step=10,
+            timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
             text="Waiting to register '%s'..." % self.sct_dashboard_json_file,
             json_filename=self.sct_dashboard_json_file,
             throw_exc=False,
@@ -8799,8 +8828,18 @@ class BaseMonitorSet:
             wait.wait_for(
                 _register_grafana_json,
                 step=10,
+                timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
                 text="Waiting to register '%s'..." % gemini_dashboard,
                 json_filename=gemini_dashboard,
+                throw_exc=False,
+            )
+        if spresso_dashboard := self.spresso_dashboard_json_file:
+            wait.wait_for(
+                _register_grafana_json,
+                step=10,
+                timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
+                text="Waiting to register '%s'..." % spresso_dashboard,
+                json_filename=spresso_dashboard,
                 throw_exc=False,
             )
 
@@ -8813,6 +8852,7 @@ class BaseMonitorSet:
                 wait.wait_for(
                     _register_grafana_json,
                     step=10,
+                    timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
                     text="Waiting to register Cassandra dashboard...",
                     json_filename=cassandra_dash,
                     throw_exc=False,
@@ -8825,6 +8865,8 @@ class BaseMonitorSet:
         node.remoter.send_files(src=self.sct_dashboard_json_file, dst=sct_monitoring_addons_dir)
         if gemini_dashboard := self.gemini_dashboard_json_file:
             node.remoter.send_files(src=gemini_dashboard, dst=sct_monitoring_addons_dir)
+        if spresso_dashboard := self.spresso_dashboard_json_file:
+            node.remoter.send_files(src=spresso_dashboard, dst=sct_monitoring_addons_dir)
 
         from sdcm.cluster_cassandra import BaseCassandraCluster  # noqa: PLC0415 - avoid circular import
 

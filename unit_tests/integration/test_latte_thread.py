@@ -18,11 +18,30 @@ import pytest
 import requests
 
 from sdcm.stress.latte_thread import LatteStressThread
+from sdcm.stress.spresso_thread import SpressoStressThread
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
 pytestmark = [
     pytest.mark.usefixtures("events"),
 ]
+
+
+def _spresso(params, stress_cmd, **kwargs):
+    """The same command as a 'spresso' command, run by the image of 'stress_image.spresso'."""
+    return SpressoStressThread(params=params, stress_cmd=stress_cmd.replace("latte", "spresso", 1), **kwargs)
+
+
+def _latte(params, **kwargs):
+    return LatteStressThread(params=params, **kwargs)
+
+
+STRESS_THREADS = pytest.mark.parametrize(
+    "stress_thread",
+    [
+        pytest.param(_latte, id="latte"),
+        pytest.param(_spresso, id="spresso"),
+    ],
+)
 
 COMPLEX_SCHEMA_SCRIPT = "data_dir/latte/complex_schema.rn"
 COMPLEX_ROW_COUNT = 500
@@ -37,13 +56,14 @@ COMPLEX_VERIFY_READ_CMD = (
 
 
 @pytest.mark.integration
-def test_01_latte_schema(request, docker_scylla, params):
+@STRESS_THREADS
+def test_01_latte_schema(stress_thread, request, docker_scylla, params):
     params["enable_argus"] = False
     loader_set = LocalLoaderSetDummy(params=params)
 
     cmd = "latte schema docker/latte/workloads/workload.rn"
 
-    latte_thread = LatteStressThread(loader_set, cmd, node_list=[docker_scylla], timeout=5, params=params)
+    latte_thread = stress_thread(params, loader_set=loader_set, stress_cmd=cmd, node_list=[docker_scylla], timeout=5)
 
     def cleanup_thread():
         latte_thread.kill()
@@ -56,13 +76,14 @@ def test_01_latte_schema(request, docker_scylla, params):
 
 
 @pytest.mark.integration
-def test_02_latte_load(request, docker_scylla, params):
+@STRESS_THREADS
+def test_02_latte_load(stress_thread, request, docker_scylla, params):
     params["enable_argus"] = False
     loader_set = LocalLoaderSetDummy(params=params)
 
     cmd = "latte load docker/latte/workloads/workload.rn"
 
-    latte_thread = LatteStressThread(loader_set, cmd, node_list=[docker_scylla], timeout=5, params=params)
+    latte_thread = stress_thread(params, loader_set=loader_set, stress_cmd=cmd, node_list=[docker_scylla], timeout=5)
 
     def cleanup_thread():
         latte_thread.kill()
@@ -75,13 +96,14 @@ def test_02_latte_load(request, docker_scylla, params):
 
 
 @pytest.mark.integration
-def test_03_latte_run(request, docker_scylla, prom_address, params):
+@STRESS_THREADS
+def test_03_latte_run(stress_thread, request, docker_scylla, prom_address, params):
     params["enable_argus"] = False
     loader_set = LocalLoaderSetDummy(params=params)
 
     cmd = "latte run --function run -d 10s docker/latte/workloads/workload.rn --generate-report"
 
-    latte_thread = LatteStressThread(loader_set, cmd, node_list=[docker_scylla], timeout=5, params=params)
+    latte_thread = stress_thread(params, loader_set=loader_set, stress_cmd=cmd, node_list=[docker_scylla], timeout=5)
 
     def cleanup_thread():
         latte_thread.kill()
@@ -128,7 +150,8 @@ def test_03_latte_run(request, docker_scylla, prom_address, params):
 
 @pytest.mark.integration
 @pytest.mark.docker_scylla_args(ssl=True)
-def test_04_latte_run_client_encrypt(request, docker_scylla, params):
+@STRESS_THREADS
+def test_04_latte_run_client_encrypt(stress_thread, request, docker_scylla, params):
     params["client_encrypt"] = True
     params["enable_argus"] = False
 
@@ -141,13 +164,7 @@ def test_04_latte_run_client_encrypt(request, docker_scylla, params):
 
     cmd = "latte run -d 10s docker/latte/workloads/workload.rn --generate-report"
 
-    latte_thread = LatteStressThread(
-        loader_set,
-        cmd,
-        node_list=[docker_scylla],
-        timeout=5,
-        params=params,
-    )
+    latte_thread = stress_thread(params, loader_set=loader_set, stress_cmd=cmd, node_list=[docker_scylla], timeout=5)
 
     def cleanup_thread():
         latte_thread.kill()
