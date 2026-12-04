@@ -12,10 +12,30 @@ DOCKER_REPO=scylladb/hydra
 DOCKER_REGISTRY=docker.io
 SCT_DIR=$(dirname "${DOCKER_ENV_DIR}")
 SCT_DIR=$(dirname "${SCT_DIR}")
-VERSION=v$(cat "${DOCKER_ENV_DIR}/version")
 HOST_NAME=SCT-CONTAINER
 USER_ID=$(id -u "${USER}"):$(id -g "${USER}")
 HOME_DIR=${HOME}
+
+# SCT-1496: the image tag is a hash of the files the image is built from: the Dockerfile and the
+# only two files it reads from the build context (.dockerignore keeps everything else out).
+# A dependency change gets a new tag without a version commit. If the tag is not on Docker Hub,
+# the image is built locally. HYDRA_IMAGE_TAG=version uses the old tag from docker/env/version.
+HYDRA_IMAGE_DIR=${SCT_DIR}  # SCT_DIR is changed to the runner's path below, the build context stays local
+HYDRA_VERSION_TAG=v$(cat "${DOCKER_ENV_DIR}/version")
+function hydra_image_hash () {
+    local sum="sha256sum"
+    command -v sha256sum >/dev/null || sum="shasum -a 256"  # macOS
+    (cd "${HYDRA_IMAGE_DIR}" && ${sum} Dockerfile uv.lock pyproject.toml) | ${sum} | cut -c1-12
+}
+if [[ "${HYDRA_IMAGE_TAG}" == "version" ]]; then
+    VERSION=${HYDRA_VERSION_TAG}
+else
+    VERSION=h-$(hydra_image_hash)
+fi
+if [[ "$1" == "--print-image" ]]; then
+    echo "${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}"
+    exit 0
+fi
 
 # Shell completion (utils/.bash_completion sets _HYDRA_COMPLETE): ask sct.py inside the image and print
 # nothing but its answer. --pull=never keeps a TAB press from hanging on a download; run hydra once first.
@@ -176,13 +196,6 @@ elif which podman >/dev/null 2>&1 ; then
   tool=${HYDRA_TOOL-podman}
 else
   die "Please make sure you install either podman or docker on this machine to run hydra"
-fi
-
-if [[  -n "$JENKINS_URL" || -n "$BUILD_TAG" || -n "$GITHUB_ACTIONS" || -z "`$tool images ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} -q`" ]]; then
-    echo "Pull version $VERSION from Docker Hub..."
-    $tool pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}
-else
-    echo "There is ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} in local cache, using it."
 fi
 
 if [ -z "$HYDRA_DRY_RUN" ]; then
@@ -533,6 +546,32 @@ if [[ -n "$RUNNER_IP" ]]; then
         USER_ID=1000:1000
     fi
     DOCKER_HOST="-H ssh://ubuntu@${RUNNER_SSH_HOST}"
+fi
+
+# Get the image on the docker host that runs it: this machine, or the runner through DOCKER_HOST.
+function hydra_image_present () {
+    [[ -n "$($tool ${DOCKER_HOST} images "${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}" -q)" ]]
+}
+function hydra_image_pull () {
+    echo "Pull version ${VERSION} from Docker Hub..."
+    $tool ${DOCKER_HOST} pull "${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}"
+}
+# A dry run only prints `docker run`, so it needs no image (and the runner in it is not real).
+if [[ -n "$HYDRA_DRY_RUN" ]]; then
+    echo "Dry run: not getting ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}"
+elif [[ -z "$JENKINS_URL" && -z "$BUILD_TAG" && -z "$GITHUB_ACTIONS" ]] && hydra_image_present; then
+    echo "There is ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} in local cache, using it."
+elif hydra_image_pull || hydra_image_present; then
+    :
+elif [[ "${VERSION}" == h-* ]]; then
+    echo "${VERSION} is not on Docker Hub, building it from ${HYDRA_IMAGE_DIR}..."
+    if ! $tool ${DOCKER_HOST} build --network=host -t "${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}" "${HYDRA_IMAGE_DIR}"; then
+        echo "WARNING: building ${VERSION} failed, falling back to ${HYDRA_VERSION_TAG} from docker/env/version." 1>&2
+        VERSION=${HYDRA_VERSION_TAG}
+        hydra_image_pull || die "Can't get the hydra image"
+    fi
+else
+    die "Can't pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}"
 fi
 
 if [ -z "${DOCKER_GROUP_ARGS[@]}" ]; then
