@@ -57,6 +57,8 @@ seeds_num: 1
 
 instance_provision: "spot"
 instance_provision_fallback_on_demand: false
+instance_provision_loader: null
+instance_provision_monitor: null
 
 minicloud_endpoint_url: ""
 

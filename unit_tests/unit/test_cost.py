@@ -257,6 +257,29 @@ def test_spot_run_is_priced_at_spot_and_carries_an_on_demand_ceiling(monkeypatch
     assert spot.on_demand_total == pytest.approx(on_demand.total)
 
 
+@pytest.mark.parametrize("role", ["loader", "monitor"])
+@pytest.mark.parametrize(
+    ("instance_provision", "role_provision", "db_spot", "role_spot"),
+    [
+        pytest.param("spot_fleet", "on_demand", True, False, id="on-demand-role-on-a-spot-run"),
+        pytest.param("on_demand", "spot", False, True, id="spot-role-on-an-on-demand-run"),
+        pytest.param("spot", None, True, True, id="unset-follows-instance-provision"),
+    ],
+)
+def test_loaders_and_monitor_are_priced_by_their_own_instance_provision(
+    monkeypatch, role, instance_provision, role_provision, db_spot, role_spot
+):
+    monkeypatch.setattr(
+        "sdcm.utils.cloud_catalog.cost.resolve_spot_rates",
+        lambda backend, region, types: {t: InstanceRate(price_per_hour=0.25, is_spot=True) for t in types},
+    )
+    est = estimate_run_cost(
+        _aws_params(**{"instance_provision": instance_provision, f"instance_provision_{role}": role_provision})
+    )
+    rates = {r.role: r.rate.is_spot for r in est.roles}
+    assert (rates["db"], rates[role]) == (db_spot, role_spot)
+
+
 def test_backend_without_pricing_yields_an_unknown_total():
     est = estimate_run_cost(_config(cluster_backend="docker", test_duration=60))
     assert est.total is None
@@ -597,6 +620,22 @@ def test_ceiling_is_hypothetical_when_fallback_is_disabled(monkeypatch):
 
 def test_an_on_demand_run_never_claims_it_may_fall_back():
     assert estimate_run_cost(_aws_params(instance_provision="on_demand")).may_fall_back is False
+
+
+@pytest.mark.parametrize("role", ["loader", "monitor"])
+def test_an_on_demand_run_with_a_spot_role_may_fall_back(monkeypatch, role):
+    monkeypatch.setattr(
+        "sdcm.utils.cloud_catalog.cost.resolve_spot_rates",
+        lambda backend, region, types: {t: InstanceRate(price_per_hour=0.25, is_spot=True) for t in types},
+    )
+    estimate = estimate_run_cost(
+        _aws_params(
+            instance_provision="on_demand",
+            instance_provision_fallback_on_demand=True,
+            **{f"instance_provision_{role}": "spot"},
+        )
+    )
+    assert (estimate.is_spot, estimate.may_fall_back) == (True, True)
 
 
 def test_fallback_flag_is_carried_into_the_json(monkeypatch):

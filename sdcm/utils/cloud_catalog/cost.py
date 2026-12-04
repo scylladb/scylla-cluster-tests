@@ -198,6 +198,13 @@ _ROLE_PARAMS: dict[str, dict[str, tuple[str, str]]] = {
     for cloud, roles in SIZING_ROLE_PARAMS.items()
 }
 
+#: The options that override `instance_provision` for one role's nodes. AWS only: the other clouds
+#: provision every node type with one pricing model.
+_AWS_ROLE_INSTANCE_PROVISION_PARAMS: dict[str, str] = {
+    "loader": "instance_provision_loader",
+    "monitor": "instance_provision_monitor",
+}
+
 #: Roles that Scylla Cloud runs for an xcloud backend. It never runs them on spot (`CloudNode.is_spot`
 #: is always False), so `instance_provision` - which xcloud inherits from the provider's defaults,
 #: where it is spot - only reaches the loaders and monitor SCT provisions itself.
@@ -362,6 +369,9 @@ def estimate_run_cost(config: "SCTConfiguration", duration_minutes: float | None
         # cannot have, so SCT's GCE provisioning always requests them on-demand.
         if cloud == "gce" and is_bundled_local_ssd_family(instance_type):
             return False
+        role_param = _AWS_ROLE_INSTANCE_PROVISION_PARAMS.get(role) if cloud == "aws" else None
+        if role_param and (role_provision := config.get(role_param)):
+            return "spot" in role_provision
         return is_spot
 
     planned: list[tuple[str, str, int]] = []
@@ -427,7 +437,9 @@ def estimate_run_cost(config: "SCTConfiguration", duration_minutes: float | None
     return RunCostEstimate(
         total=sum(priced) if priced else None,
         duration_hours=duration_hours,
-        is_spot=is_spot,
+        # A role on spot through its own option (instance_provision_loader/_monitor) can fall back
+        # to on-demand too, also on an otherwise on-demand run.
+        is_spot=is_spot or any(r.rate.is_spot for r in roles),
         roles=tuple(roles),
         partial=any(not r.known for r in roles) or not roles,
         on_demand_total=sum(known_ceilings) if known_ceilings else None,

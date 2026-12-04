@@ -134,6 +134,25 @@ def test_request_includes_instance_type_db_target(params):
 
 
 @pytest.mark.parametrize(
+    ("instance_provision_loader", "reserved_loaders"),
+    [
+        pytest.param(None, 1, id="loaders-follow-instance-provision"),
+        pytest.param("on_demand", 1, id="on-demand-loaders"),
+        pytest.param("spot", 0, id="spot-loaders"),
+        pytest.param("spot_fleet", 0, id="spot-fleet-loaders"),
+    ],
+)
+def test_reserves_capacity_only_for_on_demand_loaders(params, instance_provision_loader, reserved_loaders):
+    """Spot instances never launch into a reservation, so loaders put on spot by their own option get none."""
+    params.update(instance_provision_loader=instance_provision_loader)
+
+    request, _ = SCTCapacityReservation._get_cr_request_based_on_sct_config(params)
+
+    assert request.get("t3.small", 0) == reserved_loaders
+    assert request["i4i.large"] == 1
+
+
+@pytest.mark.parametrize(
     "db_type, expected_present",
     [
         ("mixed_scylla", True),

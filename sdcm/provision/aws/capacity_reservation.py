@@ -68,7 +68,9 @@ class SCTCapacityReservation:
             "mixed_cassandra",
         ):
             instance_counts[instance_type_db_oracle] += _to_int_sum(params.get("n_test_oracle_db_nodes"))
-        instance_counts[params.get("instance_type_loader")] += sum(params.get("n_loaders"))
+        # Only on-demand instances launch into a reservation, so spot loaders (instance_provision_loader) get none
+        if (params.get("instance_provision_loader") or params.get("instance_provision")) == "on_demand":
+            instance_counts[params.get("instance_type_loader")] += sum(params.get("n_loaders"))
         # don't reserve capacity for monitor - as usually it's not a problem to spin it
         duration = params.get("test_duration")
         instance_counts = {k: v for k, v in instance_counts.items() if v > 0}  # remove 0 values
