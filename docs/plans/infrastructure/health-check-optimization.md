@@ -24,8 +24,8 @@ arithmetic on the measured retry budget shows that most of that two hours went
 with them.
 
 **The remaining cost is waiting, not working — but only when the gate fails.**
-A node that disagrees with the cluster is re-checked up to ten times with a
-fixed delay between attempts, and the checked state is *cluster-wide*: every
+A node that disagrees with the cluster is re-checked up to twelve times, waiting
+up to two minutes in total, and the checked state is *cluster-wide*: every
 node reports on every other node. So a single condition — one node held down by
 a nemesis, one node lagging in gossip — is detected independently by every node
 in the cluster, and every node then pays the full retry budget waiting for it to
@@ -34,27 +34,30 @@ is only one thing wrong.
 
 **A healthy gate was never the problem.** Across 683 measured gates the retry
 path did not fire once, and the gate cost seconds: eight on six nodes, twenty-five
-on thirty, an extrapolated fifty on sixty. By the same arithmetic, parallel node
-checks (Phase 2) already cut the failing case from just under three hours to roughly thirty-five minutes.
-What is left to win is the remaining thirty-five minutes, and it is won by
-shrinking the retry budget rather than by making any check faster.
+on thirty, an extrapolated fifty on sixty. The Phase 8 fix then cut the six-node
+gate to 4.86 s. By the same arithmetic, parallel node checks (Phase 2) already
+cut the failing case from just under three hours to roughly thirty-five minutes,
+and the backoff and the cheaper check bring it to about thirty. That remaining half hour is
+almost all sleep, paid once per node for the same condition.
 
 This produces three distinct pain points:
 
 1. **Fixed delays dominate.** A node that will never agree within the gate
    burns its entire retry budget in `time.sleep`. Multiplied across nodes, this
-   accounts for essentially all of the reported two hours.
-2. **Transient lag is charged at the full rate.** The retry delay is flat, with
+   accounts for essentially all of the reported two hours. *Still open*: the
+   short-circuit in Phase 4.
+2. **Transient lag is charged at the full rate.** The retry delay was flat, with
    no shorter first attempt. Gossip propagates schema roughly once a second, so
    a disagreement that resolves almost immediately still costs a full delay.
    Measured on a rolling-upgrade run, this consumed roughly half of an entire
    test phase, with every single occurrence resolving on the first retry
-   ([SCT-808](https://scylladb.atlassian.net/browse/SCT-808)).
+   ([SCT-808](https://scylladb.atlassian.net/browse/SCT-808)). *Fixed*: the
+   backoff in Phase 4 makes such a retry cost about a second.
 3. **Nodes that are *supposed* to be down still trip the gate.** A node under
    an active nemesis is legitimately unavailable, but every other node reports
    it as down and retries over it. The framework's current answer is to disable
    health checks entirely whenever more than one nemesis runs, which trades the
-   cost for a complete loss of the safety gate.
+   cost for a complete loss of the safety gate. *Still open*: Phase 5.
 
 ## Current State
 
@@ -106,6 +109,24 @@ now checks the nodes concurrently, and so does
   did. Landed in
   [#17028](https://github.com/scylladb/scylla-cluster-tests/pull/17028). Its
   gain is not measured on a real cluster yet.
+- **Peers schema lag tolerated when gossip agrees** — a node whose
+  `system.peers` lags behind gossip on the schema version no longer fails the
+  check. Landed in
+  [#15869](https://github.com/scylladb/scylla-cluster-tests/pull/15869).
+- **No second gather in the group0/token-ring check** — the check compares the
+  membership the gate already gathered, and takes the expensive path only when
+  it differs. The six-node gate fell from 8.00 s to 4.86 s on the same staging
+  configuration as the baseline. Landed in
+  [#16651](https://github.com/scylladb/scylla-cluster-tests/pull/16651)
+  (Phase 8 fix).
+- **A failed group0 read is reported** — an empty group0 list against a
+  non-empty token ring raises a warning instead of passing silently. Landed in
+  [#16728](https://github.com/scylladb/scylla-cluster-tests/pull/16728)
+  ([SCT-1387](https://scylladb.atlassian.net/browse/SCT-1387)).
+- **Backoff between retries** — both retrying paths wait 1, 2, 4 and 8 s, then
+  15 s, over twelve attempts, instead of a flat 15 s over ten. Landed in
+  [#16966](https://github.com/scylladb/scylla-cluster-tests/pull/16966)
+  (Phase 4, first half).
 
 Parallelism reduced wall-clock by roughly the worker count but did not remove
 the underlying waiting — the sleeps are now paid five at a time instead of one
@@ -165,9 +186,27 @@ questions were blocking review of the rest.
 
 ## Implementation Phases
 
-Phases 1, 2, 3 and 8 are complete; Phase 8's fix is tracked separately. Phases
-4 to 7 are the remaining work, ordered by dependency: measure, then fix what measurement confirms, then add
-configurability.
+Phases 1, 2, 3 and 8 are complete, and so is Phase 8's fix. Phase 4 is half
+done: the backoff shipped, the short-circuit did not.
+
+**Order of the remaining work.** The healthy gate is now cheap, so the largest
+remaining gap is not cost but coverage: tests with more than one nemesis run
+with no gate at all.
+
+1. **Phase 5** — exclude nodes under nemesis and restore the gate under
+   parallel nemesis. Its dependency on Phase 4 is met: the backoff makes a
+   transient disagreement cheap, and excluding the disrupted nodes removes the
+   main expected source of a persistent one.
+2. **Phase 4, short-circuit** — only matters when the gate is already failing,
+   and the retry path has not fired in 6,679 samples. Decide after Phase 5
+   runs: build it only if parallel-nemesis gates show retries.
+3. **Phase 6** — first measure the gate after the Phase 8 fix on 20 to 30
+   nodes, and with more workers. The worker count is already an option; build
+   the modes only if a higher count does not make large-cluster gates cheap
+   enough.
+4. **Phase 7** — after Phase 5, and after Phase 6 if it is built.
+5. **Sampling** ([SCT-1315](https://scylladb.atlassian.net/browse/SCT-1315)) —
+   its own plan, last.
 
 ---
 
@@ -331,61 +370,67 @@ removes one connection but leaves the second gather, about 0.7 s per node
 (group0 0.231 s plus token ring 0.503 s), so the same gate only reaches about
 30 seconds. A pooled session saves connection setup but not the SSH call.
 
+**Shipped** in [#16651](https://github.com/scylladb/scylla-cluster-tests/pull/16651).
+On the same staging configuration as the six-node baseline the gate fell from
+8.00 s to 4.86 s, about 2.4 s per node. By the wave model a healthy 60-node
+gate is now about 30 seconds rather than the 22 predicted; only six nodes were
+measured.
+
 ---
 
-### Phase 4: Backoff and cluster-level short-circuit
+### Phase 4: Backoff and cluster-level short-circuit — BACKOFF COMPLETE
 
-**Importance**: Critical
+**Importance**: Important
 **Dependencies**: Phase 3
 **Tracked as**: [SCT-1310](https://scylladb.atlassian.net/browse/SCT-1310)
+(closed with the backoff); the short-circuit is
+[SCT-1779](https://scylladb.atlassian.net/browse/SCT-1779)
 
-Measurement changed the ordering here. The retry path never fired in 6,679
-samples, so nothing in this phase affects a healthy run at all. It governs only
-what a failing gate costs — and there the budget is large. A node that never
-agrees spends ten attempts and nine fifteen-second sleeps, about 177 s. Because
-the checked state is cluster-wide, every node pays it for the same condition, so
-a 60-node gate costs roughly 35 minutes before it gives up. Sequentially, as the
-gate ran before Phase 2, the same arithmetic gives just under three hours, which
-is where the original report came from.
+The retry path never fired in 6,679 samples, so nothing in this phase affects a
+healthy run. It governs only what a failing gate costs. Before this phase a node
+that never agreed spent ten attempts and nine fifteen-second sleeps, about 177 s.
+Because the checked state is cluster-wide, every node pays it for the same
+condition, so a 60-node gate cost roughly 35 minutes before it gave up.
+Sequentially, as the gate ran before Phase 2, the same arithmetic gives just
+under three hours, which is where the original report came from.
 
-**Budget.** Reduce the number of attempts. This is the largest single
-improvement available, needs no further measurement to justify, and is simpler
-than either change below. Five attempts with one-, two-, four- and eight-second
-delays leaves a fifteen-second tolerance for transient lag and cuts the worst
-case roughly fivefold. The trade-off is
-deliberate: a disagreement taking longer than the new ceiling fails the gate
-where today it would pass, which is the intended behaviour for a run that is
-already in trouble.
+**Backoff — shipped** in
+[#16966](https://github.com/scylladb/scylla-cluster-tests/pull/16966). The delay
+starts short and grows: 1, 2, 4 and 8 s, then 15 s, over twelve attempts. A
+disagreement that clears at once — every occurrence SCT-808 observed — costs
+about a second instead of fifteen. Both retrying paths share the delays, and the
+flat ten-by-fifteen-second constants are gone, which delivers the fix
+[SCT-808](https://scylladb.atlassian.net/browse/SCT-808) asked for.
 
-**Backoff.** Make the delay start short and grow rather than staying flat, so a
-disagreement that resolves immediately — every occurrence SCT-808 observed —
-costs about a second instead of the full delay. This applies to both retrying
-call paths, which share the same constants. Together with the smaller budget it
-delivers the fix [SCT-808](https://scylladb.atlassian.net/browse/SCT-808) asked
-for: that ticket is closed, but the flat ten-by-fifteen-second constants it
-reported are still in place.
+**Budget — kept, not cut.** An earlier revision of this plan proposed five
+attempts, a fifteen-second ceiling. The shipped change keeps the ceiling close
+to the old one instead: 120 s of waiting per node, against 135 s. Every measured
+lag was single-DC and the multi-DC case is untested, so a short ceiling could
+turn real cross-DC lag into false failures. A failing 60-node gate now costs
+about 30 minutes rather than 35. Cutting the budget stays a one-constant change
+if that is ever worth the risk.
 
 The schema-agreement path is parallel since
 [#17028](https://github.com/scylladb/scylla-cluster-tests/pull/17028): the nodes
 that retry wait at the same time, up to 50 of them. There the backoff shortens
-one wait per group of nodes, not one wait per node, so its gain on that path
-has to be measured again.
+one wait per group of nodes, not one wait per node. Its gain on that path is
+not measured.
 
-**Short-circuit.** Stop every node independently paying the retry budget for
-the same cluster-wide condition. When the disagreement is about a node's
-membership state rather than about the reporting node, the gate should reach
-that conclusion once for the cluster instead of once per node. This is the
-largest change of the three and the least urgent once the budget shrinks.
+**Short-circuit — not started.** Stop every node independently paying the retry
+budget for the same cluster-wide condition. When the disagreement is about a
+node's membership state rather than about the reporting node, the gate should
+reach that conclusion once for the cluster instead of once per node. It is the
+only change left that shortens a failing gate much. It is deferred until Phase 5
+shows whether parallel-nemesis gates retry at all.
 
 **Definition of Done**:
-- [ ] Attempt count reduced; the new worst-case gate cost is documented per
-      node count alongside the old one
-- [ ] Retry delay starts short and grows; worst-case ceiling is documented
-- [ ] Both retrying call paths use the shared backoff
+- [x] Retry delay starts short and grows; worst-case ceiling is documented
+- [x] Both retrying call paths use the shared backoff
+- [x] The flat ten-by-fifteen-second retry constants are gone from both paths
+- [x] Unit tests cover the attempt count and the backoff timing
 - [ ] A cluster-wide condition costs one retry budget, not one per node
 - [ ] Gate still fails for conditions that do not clear, with the same events
-- [ ] Unit tests cover the attempt count, backoff timing and the short-circuit
-- [ ] The flat ten-by-fifteen-second retry constants are gone from both paths
+- [ ] Unit tests cover the short-circuit
 
 ---
 
@@ -393,10 +438,10 @@ largest change of the three and the least urgent once the budget shrinks.
 
 **Importance**: Critical
 **Tracked as**: [SCT-1311](https://scylladb.atlassian.net/browse/SCT-1311)
-**Dependencies**: Phase 4 — not a technical dependency. Restoring the gate for
+**Dependencies**: Phase 4's backoff, now shipped. Restoring the gate for
 parallel-nemesis tests adds gate invocations to exactly the tests that have none
-today, so the retries those gates perform should be cheap before that happens.
-Reordering is possible if Phase 4 stalls, at the cost of a slower rollout.
+today, so the retries those gates perform had to be cheap first. The
+short-circuit is not needed before this phase.
 
 A node under an active disruption is expected to be unavailable. Today the gate
 neither excludes it nor tolerates it, so it disables itself entirely whenever
@@ -434,8 +479,15 @@ cluster_health_check_exclude_running_nemesis: true  # default: true
 ### Phase 6: Configurable check operations
 
 **Importance**: Important
-**Dependencies**: Phase 5
+**Dependencies**: Phase 5, and a measurement that shows it is still needed
 **Tracked as**: [SCT-1312](https://scylladb.atlassian.net/browse/SCT-1312)
+
+**Measure before building.** This phase was sized when a node cost 4.2 s, 2.3 s
+of it in one check. After the Phase 8 fix a node costs about 2.4 s, so a 60-node gate
+is about 30 s with five workers. First measure the gate on 20 to 30 nodes, and
+again with a higher `cluster_health_check_parallel_workers`. That option already
+exists. Build the modes only if a higher worker count does not make
+large-cluster gates cheap enough.
 
 Let operators trade validation depth for speed. `full` keeps today's behaviour
 and remains the default; `basic` keeps membership and Raft consistency;
@@ -467,7 +519,7 @@ cluster_health_check_operations: ['status', 'raft']
 ### Phase 7: Documentation and rollout
 
 **Importance**: Important
-**Dependencies**: Phase 6
+**Dependencies**: Phase 5, and Phase 6 if it is built
 **Tracked as**: [SCT-1313](https://scylladb.atlassian.net/browse/SCT-1313)
 
 **Definition of Done**:
@@ -494,8 +546,8 @@ the gate executing and excluding only the disrupted nodes. For Phase 6, a run
 per mode must show that unselected operations are never issued.
 
 **Performance.** Phase 3 establishes the baseline. A healthy run never retries,
-so Phase 4 documents its new worst-case cost per node count from the retry
-budget, next to today's. Phase 5 reports its measured cost against the baseline
+so Phase 4 documents its worst-case cost from the retry budget, next to the
+old one. Phase 5 reports its measured cost against the baseline
 on the same cluster shape. Measure at least: total gate wall-clock,
 per-operation time, retry counts, and the waiting-versus-working split.
 
@@ -506,7 +558,7 @@ membership must still be detected in `full` and `basic` modes.
 ## Success Criteria
 
 1. A measured baseline exists in this document. Phase 4 documents its
-   worst-case cost next to today's; Phase 5 reports its measured cost against
+   worst-case cost next to the old one; Phase 5 reports its measured cost against
    the baseline.
 2. A disagreement that clears immediately costs roughly a second rather than a
    full retry delay.
@@ -526,7 +578,7 @@ membership must still be detected in `full` and `basic` modes.
 
 | Risk | Impact | Probability | Mitigation |
 |------|--------|-------------|------------|
-| Shorter retries turn transient lag into false failures | High | Medium | The ~5x cut is deliberate. A fifteen-second tolerance covers every lag measured so far, all single-DC; the multi-DC case is untested, so the attempt count stays one constant that is easy to raise if multi-DC runs fail on it |
+| Shorter retries turn transient lag into false failures | High | Low | The backoff keeps the ceiling close to the old one (120 s against 135 s), so a lag that passed before still passes. The multi-DC case is untested; the attempt count stays one constant |
 | Short-circuiting hides a genuine per-node problem | High | Low | Short-circuit only where the disagreement is about another node's membership, never where it is about the reporting node |
 | Excluding nemesis nodes masks damage the nemesis caused | Medium | Medium | Exclusion is scoped to the disruption's duration; the node is checked on the next gate, once released |
 | Restoring the gate under parallel nemesis destabilises those tests | Medium | Medium | Parameter defaults preserve exclusion; roll out on a limited set of parallel-nemesis jobs first |
