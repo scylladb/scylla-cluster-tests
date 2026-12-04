@@ -1774,7 +1774,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
                 if not stress_cmd:
                     continue
                 cmd = stress_cmd.strip(" ")
-                if cmd.startswith("latte"):
+                if cmd.startswith(("latte", "spresso")):
                     script_name_regx = re.compile(r"([/\w-]*\.rn)")
                     script_name = script_name_regx.search(cmd).group(1)
                     if script_name.startswith("scylla-qa-internal"):

@@ -66,6 +66,7 @@ stress_tools:
     - scylla-bench
     - ycsb
     - latte
+    - spresso
     - gemini
     - nosqlbench
     - cdcreader

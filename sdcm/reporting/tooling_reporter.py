@@ -160,10 +160,11 @@ class CqlStressCassandraStressVersionReporter(ToolReporterBase):
 
 class LatteVersionReporter(ToolReporterBase):
     TOOL_NAME = "latte"
+    DRIVER_TOOL_NAME = "latte-rust-driver"
 
     def _collect_version_info(self) -> None:
-        output = self.runner.run(f"{self.command_prefix} {self.TOOL_NAME} version -j")
-        LOGGER.debug("%s: Collected latte version output:\n%s", self, output.stdout)
+        output = self.runner.run(f"{self.command_prefix} latte version -j")
+        LOGGER.debug("%s: Collected %s version output:\n%s", self, self.TOOL_NAME, output.stdout)
         result = json.loads(output.stdout)
         LOGGER.debug("Result:\n%s", result)
         latte_details = result.get("latte", {})
@@ -171,11 +172,12 @@ class LatteVersionReporter(ToolReporterBase):
         self.date = latte_details.get("commit_date")
         self.revision_id = latte_details.get("commit_sha")
         if driver_details := result.get("scylla-driver", {}):
-            LatteRustDriverVersionReporter(
+            LatteDriverVersionReporter(
                 driver_version=driver_details.get("version"),
                 date=driver_details.get("commit_date"),
                 revision_id=driver_details.get("commit_sha"),
                 argus_client=self.argus_client,
+                tool_name=self.DRIVER_TOOL_NAME,
             ).report()
 
 
@@ -217,17 +219,41 @@ class CqlStressRustDriverVersionReporter(ToolReporterBase):
         pass
 
 
-class LatteRustDriverVersionReporter(ToolReporterBase):
+class LatteDriverVersionReporter(ToolReporterBase):
     TOOL_NAME = "latte-rust-driver"
 
-    def __init__(self, driver_version: str, date: str, revision_id: str, argus_client: ArgusSCTClient = None) -> None:
+    def __init__(
+        self,
+        driver_version: str,
+        date: str,
+        revision_id: str,
+        argus_client: ArgusSCTClient = None,
+        tool_name: str = TOOL_NAME,
+    ) -> None:
         super().__init__(None, "", argus_client)
+        self.TOOL_NAME = tool_name
         self.version = driver_version
         self.date = date
         self.revision_id = revision_id
 
     def _collect_version_info(self) -> None:
         pass
+
+
+class SpressoVersionReporter(LatteVersionReporter):
+    """Reports the spresso version and the driver of its image.
+
+    Spresso answers 'latte version -j' in the format of Latte, with the spresso release after
+    '+spresso.' in the Latte version.
+    """
+
+    TOOL_NAME = "spresso"
+
+    def __init__(
+        self, driver: str, runner: CommandRunner, command_prefix: str = None, argus_client: ArgusSCTClient = None
+    ) -> None:
+        super().__init__(runner, command_prefix, argus_client)
+        self.DRIVER_TOOL_NAME = f"spresso-{driver}-driver"
 
 
 class ScyllaBenchVersionReporter(ToolReporterBase):

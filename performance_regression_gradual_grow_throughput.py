@@ -55,17 +55,17 @@ class Workload:
 
 
 def is_latte_command(stress_cmd: Union[str, list]) -> bool:
-    """Check if stress command(s) use latte tool.
+    """Check if stress command(s) take the Latte command line: latte or spresso.
 
     Args:
         stress_cmd: Single command string or list of command strings
 
     Returns:
-        True if any command contains 'latte ' and ' run ', False otherwise
+        True if any command contains 'latte ' or 'spresso ', and ' run ', False otherwise
     """
     if isinstance(stress_cmd, str):
         stress_cmd = [stress_cmd]
-    return any("latte " in cmd and " run " in cmd for cmd in stress_cmd)
+    return any(("latte " in cmd or "spresso " in cmd) and " run " in cmd for cmd in stress_cmd)
 
 
 class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
