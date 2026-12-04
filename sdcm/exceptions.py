@@ -105,4 +105,18 @@ class DatacenterNotResolvedError(Exception):
 
 
 class TestFailedByEvents(Exception):
+<<<<<<< HEAD
     """Exception raised when a test fails due to events."""
+||||||| parent of b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)
+    """
+    Exception raised when a test fails due to events.
+    """
+=======
+    """
+    Exception raised when a test fails due to events.
+    """
+
+
+class FirewallNotDisabled(Exception):
+    """Raise when a node still has firewall rules which can block the traffic to it"""
+>>>>>>> b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)

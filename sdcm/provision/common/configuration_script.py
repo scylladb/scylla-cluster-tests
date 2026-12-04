@@ -19,6 +19,7 @@ from sdcm.provision.common.builders import AttrBuilder
 from sdcm.provision.common.utils import (
     apply_cve_2026_98432_mitigation,
     configure_sshd_script,
+    disable_firewall,
     restart_sshd_service,
     configure_backoff_timeout,
     update_repo_cache,
@@ -50,6 +51,8 @@ class ConfigurationScriptBuilder(AttrBuilder, metaclass=abc.ABCMeta):
     params: Any | None = None
     install_docker: bool = False
     install_agent: bool = False
+    # off by default: the callers which build a boot script decide, from the backend
+    disable_guest_firewall: bool = False
 
     def to_string(self) -> str:
         script = self._start_script()
@@ -119,9 +122,18 @@ class ConfigurationScriptBuilder(AttrBuilder, metaclass=abc.ABCMeta):
         # 5. Make sure that whenever you use "cat <<EOF >>/file", make sure that EOF has no spaces in front of it
         script = ""
 
+<<<<<<< HEAD
         # before the re-run exits below: it has to run on every boot path
         script += apply_cve_2026_98432_mitigation()
 
+||||||| parent of b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)
+=======
+        if self.disable_guest_firewall:
+            # first thing on the node: an image whose firewall accepts nothing but SSH looks
+            # exactly like a broken network to everything that comes after (SCT-479)
+            script += disable_firewall()
+
+>>>>>>> b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)
         script += configure_backoff_timeout()
         if self.logs_transport == "syslog-ng":
             script += configure_syslogng_destination_conf(
