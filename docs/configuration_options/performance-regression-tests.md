@@ -5,7 +5,7 @@
 Throughput/latency measurement runs, including gradual-throughput steps and HDR histogram
 settings.
 
-**20 options.**
+**23 options.**
 
 
 <a id="max_deviation"></a>
@@ -105,6 +105,39 @@ If true, run `perf stat` on the scylla process of every DB node for 60 seconds i
 **default:** False
 
 **type:** bool
+
+
+<a id="perf_noise_slow_threshold"></a>
+
+## **perf_noise_slow_threshold** / SCT_PERF_NOISE_SLOW_THRESHOLD
+
+Gradual performance test: a DB node is 'slow' in a step when its mean request rate is more than this share below the fastest node's (0.10 = 10%).
+
+**default:** 0.1
+
+**type:** float
+
+
+<a id="perf_noise_wobble_threshold"></a>
+
+## **perf_noise_wobble_threshold** / SCT_PERF_NOISE_WOBBLE_THRESHOLD
+
+Gradual performance test: a DB node 'wobbles' in a step when the standard deviation of its request rate over the step is more than this share of its mean (0.03 = 3%).
+
+**default:** 0.03
+
+**type:** float
+
+
+<a id="perf_noise_stop_after_step"></a>
+
+## **perf_noise_stop_after_step** / SCT_PERF_NOISE_STOP_AFTER_STEP
+
+Gradual performance test: workload types (keys of [`perf_gradual_throttle_steps`](#perf_gradual_throttle_steps), e.g. ['read', 'read_disk_only']) whose test stops, with an error event, after a step whose per-node request rate is not clean (a slow or wobbling node). A node that is behind only in the first minutes of a step (slow-start) does not stop it. Every step is classified and reported whatever this option says.
+
+**default:** []
+
+**type:** str | list[str] → list[str] (appendable)
 
 
 <a id="perf_simple_query_extra_command"></a>

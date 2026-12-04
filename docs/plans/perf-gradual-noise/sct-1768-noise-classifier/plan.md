@@ -30,9 +30,9 @@ Stage 1 is tasks 1-4, one PR. Stage 2 is tasks 5-6, a second PR on top of it.
 `perf_noise_stop_after_step` (`StringOrList`). The validator rejects a stop-list name that is not a
 key of `perf_gradual_throttle_steps`.
 
-- [ ] Tests: the defaults; `0`, `1` and `1.5` rejected for each threshold; a share taken from
+- [x] Tests: the defaults; `0`, `1` and `1.5` rejected for each threshold; a share taken from
       the environment; `["read", "read_disk_only"]` accepted; `["reads"]` rejected with its name in the message.
-- [ ] Run `uv run sct.py update-conf-docs` and `uv run sct.py pre-commit`.
+- [x] Run `uv run sct.py update-conf-docs` and `uv run sct.py pre-commit`.
 
 ## Task 2 — classifier
 
@@ -44,13 +44,13 @@ key of `perf_gradual_throttle_steps`.
 and the constants `NOISE_RATE_QUERY`, `NOISE_SAMPLE_STEP` (30), `NOISE_EDGE` (120), `NOISE_MIN_SAMPLES` (4),
 `NOISE_HEAD_SAMPLES` (12, the 6-minute slow-start head).
 
-- [ ] Fixed-input tests: `clean`; `steady-slow` (one flat node 25% behind); `transient` (one node at
+- [x] Fixed-input tests: `clean`; `steady-slow` (one flat node 25% behind); `transient` (one node at
       cv 8%); `cluster-wide`; a `wobbly-slow` node makes the step `transient`; the thresholds passed
       through (the same input is clean at 0.30 and steady-slow at 0.10, and likewise for the
       wobble threshold); a zero-rate node is `steady-slow`; a single node can be `clean` or
       `cluster-wide`; `None` for no nodes, too few samples and zero load; `spread`, `max_cv` and
       `describe()` values.
-- [ ] Slow-start tests: a node behind only in the head is `slow-start` and the step is `slow-start`;
+- [x] Slow-start tests: a node behind only in the head is `slow-start` and the step is `slow-start`;
       next to a node that wobbles in the tail the step is `transient`; a node still behind in the
       tail keeps its tag; a window under 36 samples has no `slow-start`; every node `slow-start`
       gives `slow-start`.
@@ -80,20 +80,20 @@ the reason there is no classification) and adds `noise` and `argus_columns`
 maps the `instance` IP to `node-<index>` with `db_cluster.get_node_by_ip`, keeps an unknown IP
 as its name, and drops `NaN`. `_report_step_noise(workload_type, step, noise) -> (summary, stop)`.
 
-- [ ] The existing `run_step` tests compare `["hdr_tags"]`, not the whole dict. A new test checks
+- [x] The existing `run_step` tests compare `["hdr_tags"]`, not the whole dict. A new test checks
       that the load window is classified and the decorator finds the columns.
-- [ ] Reporter tests, with a `SimpleNamespace` tester and a fake `prometheus_db.query`:
+- [x] Reporter tests, with a `SimpleNamespace` tester and a fake `prometheus_db.query`:
       one NORMAL event for a steady-slow step; the query window trimmed 120 s at both ends with
       a 30 s step; WARNING `not-classified` when the query raises; `not-classified` for no
       monitor, a step too short, too few samples and a cluster node with no rate series (its
       name in the reason); a listed workload on a noisy step gives
       NORMAL then ERROR and "stop"; an unlisted workload, a clean step and a slow-start step do not stop.
-- [ ] Column tests: the noisy nodes with their tags, the gap and wobble values with their units;
+- [x] Column tests: the noisy nodes with their tags, the gap and wobble values with their units;
       `noise` and the reason in `noisy nodes` for a step that is not classified;
       `send_result_to_argus` adds them to the row.
-- [ ] Loop test (decorator patched to identity, three steps): no stop runs 3 steps; a stop at step 1
+- [x] Loop test (decorator patched to identity, three steps): no stop runs 3 steps; a stop at step 1
       runs 1, at step 2 runs 2; the summary has a `noise` key for each step that ran.
-- [ ] `uv run sct.py pre-commit`. Commit tasks 1-4 as the stage 1 PR.
+- [x] `uv run sct.py pre-commit`. Commit tasks 1-4 as the stage 1 PR.
 
 ## Task 5 — stage 2 option
 

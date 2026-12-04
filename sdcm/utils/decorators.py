@@ -190,6 +190,14 @@ def _find_hdr_tags(*args):
     raise ValueError("Failed to find 'hdr_tags'")
 
 
+def _find_argus_columns(res) -> dict:
+    """Extra columns the decorated call reports for its own Argus row, {name: (unit, value)}, or {}."""
+    for item in res if isinstance(res, tuple) else (res,):
+        if isinstance(item, dict) and "argus_columns" in item:
+            return item["argus_columns"]
+    return {}
+
+
 def latency_calculator_decorator(  # noqa: PLR0915
     original_function: Optional[Callable] = None,
     *,
@@ -318,6 +326,7 @@ def latency_calculator_decorator(  # noqa: PLR0915
                     hdr_throughput += values["throughput"]
                 LOGGER.debug("HDR throughput: %s", hdr_throughput)
                 result["cycle_hdr_throughput"] = round(hdr_throughput)
+                result["argus_columns"] = _find_argus_columns(res)
                 result["reactor_stalls_stats"] = reactor_stall_stats
                 LOGGER.debug("Reactor stalls stats: %s", reactor_stall_stats)
                 error_thresholds = tester.params.get("latency_decorator_error_thresholds")

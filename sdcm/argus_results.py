@@ -368,7 +368,15 @@ def send_result_to_argus(  # noqa: PLR0914
       when relevant SCT events occured (result['reactor_stalls_stats'])
       during the measured time range.
     """
-    result_table, result_table_summary = workload_to_table[workload](), workload_to_table[workload]()
+    # Extra columns the measured call reports for its own row, {name: (unit, value)}: the per-node
+    # noise of a gradual step. A table without them keeps exactly its Meta columns.
+    extra_columns = result.get("argus_columns") or {}
+    table_class = workload_to_table[workload]
+    columns = table_class.Meta.Columns + [
+        ColumnMetadata(name=column, unit=unit, type=ResultType.TEXT if isinstance(value, str) else ResultType.FLOAT)
+        for column, (unit, value) in extra_columns.items()
+    ]
+    result_table, result_table_summary = table_class(columns=columns), table_class(columns=columns)
     if type(cycle) is int:
         cycle = f"Cycle #{cycle}"
     result_table.name = f"{workload} - {name} - latencies"
@@ -429,6 +437,8 @@ def send_result_to_argus(  # noqa: PLR0914
             result_table.add_result(column="Overview", row=row_name, value=overview_screenshot[0], status=Status.UNSET)
         if qa_screenshot:
             result_table.add_result(column="QA dashboard", row=row_name, value=qa_screenshot[0], status=Status.UNSET)
+        for column, (_, value) in extra_columns.items():
+            result_table.add_result(column=column, row=row_name, value=value, status=Status.UNSET)
 
     if hdr_summary_len > 2:
         result_table_summary.add_result(
@@ -451,6 +461,8 @@ def send_result_to_argus(  # noqa: PLR0914
             result_table_summary.add_result(
                 column="QA dashboard", row=summary_row_name, value=qa_screenshot[0], status=Status.UNSET
             )
+        for column, (_, value) in extra_columns.items():
+            result_table_summary.add_result(column=column, row=summary_row_name, value=value, status=Status.UNSET)
         submit_results_to_argus(argus_client, result_table_summary)
     submit_results_to_argus(argus_client, result_table)
     for event in result["reactor_stalls_stats"]:  # each stall event has own table
