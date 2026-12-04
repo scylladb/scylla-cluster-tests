@@ -175,7 +175,13 @@ fi
 
 if [[ ${USER} == "jenkins" || ${USER} == "runner" || -z "`$tool images ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} -q`" ]]; then
     echo "Pull version $VERSION from Docker Hub..."
-    $tool pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}
+    # auth.docker.io has transient timeouts, and one of them must not fail the whole run.
+    for pull_attempt in 1 2 3; do
+        $tool pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} && break
+        [[ ${pull_attempt} -lt 3 ]] || die "Failed to pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} after 3 attempts"
+        echo "Pull attempt ${pull_attempt} failed, retrying in 10s..."
+        sleep 10
+    done
 else
     echo "There is ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} in local cache, using it."
 fi
