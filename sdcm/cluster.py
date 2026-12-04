@@ -8056,6 +8056,8 @@ class BaseMonitorSet:
     json_file_params_for_replace = {"$test_name": get_test_name()}
     # Parallel callers (e.g. parallel decommissions) race on the same targets files
     _reconfigure_lock = threading.Lock()
+    # Grafana starts in less than a minute. After this time, setup logs the dashboard as not registered and continues.
+    GRAFANA_DASHBOARD_REGISTER_TIMEOUT = 600
 
     def __init__(self, targets, params, monitor_id: str = None):
         self.targets = targets
@@ -8817,6 +8819,7 @@ class BaseMonitorSet:
         wait.wait_for(
             _register_grafana_json,
             step=10,
+            timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
             text="Waiting to register '%s'..." % self.sct_dashboard_json_file,
             json_filename=self.sct_dashboard_json_file,
             throw_exc=False,
@@ -8825,6 +8828,7 @@ class BaseMonitorSet:
             wait.wait_for(
                 _register_grafana_json,
                 step=10,
+                timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
                 text="Waiting to register '%s'..." % gemini_dashboard,
                 json_filename=gemini_dashboard,
                 throw_exc=False,
@@ -8833,6 +8837,7 @@ class BaseMonitorSet:
             wait.wait_for(
                 _register_grafana_json,
                 step=10,
+                timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
                 text="Waiting to register '%s'..." % spresso_dashboard,
                 json_filename=spresso_dashboard,
                 throw_exc=False,
@@ -8847,6 +8852,7 @@ class BaseMonitorSet:
                 wait.wait_for(
                     _register_grafana_json,
                     step=10,
+                    timeout=self.GRAFANA_DASHBOARD_REGISTER_TIMEOUT,
                     text="Waiting to register Cassandra dashboard...",
                     json_filename=cassandra_dash,
                     throw_exc=False,

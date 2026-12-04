@@ -28,6 +28,8 @@ from sdcm.utils.grafana_api import GRAFANA_ANNOTATIONS_API_PATH, upload_dashboar
 from sdcm.utils.session import create_retry_session
 
 LOGGER = logging.getLogger(name="monitoringstack")
+# The SCT nemesis dashboard. The restore uploads it first, and the other dashboards of the test after it.
+NEMESIS_DASHBOARD_PREFIX = "scylla-dash-per-server-nemesis"
 
 
 class ErrorUploadSCTDashboard(Exception):
@@ -126,7 +128,7 @@ def restore_monitoring_stack(test_id, date_time=None):  # noqa: PLR0911
         dashboard_file = get_nemesis_dashboard_file_for_cluster(
             base_dir=monitoring_stack_base_dir,
             archive=monitoring_arch,
-            file_name_for_search="scylla-dash-per-server-nemesis",
+            file_name_for_search=NEMESIS_DASHBOARD_PREFIX,
         )
         LOGGER.info("Nemesis dashboard file for the cluster %s is '%s'", monitoring_cluster, dashboard_file)
         status = restore_grafana_dashboards_and_annotations(
@@ -349,6 +351,7 @@ def restore_grafana_dashboards_and_annotations(monitoring_dockers_dir, grafana_d
         status.append(
             restore_sct_dashboards(grafana_docker_port=grafana_docker_port, sct_dashboard_file=sct_dashboard_file)
         )
+        restore_addon_dashboards(monitoring_dockers_dir, grafana_docker_port=grafana_docker_port)
         # annotations are optional: a missing, empty or malformed annotations file must not fail the
         # restore; real upload errors raise and are handled below
         restore_annotations_data(monitoring_dockers_dir, grafana_docker_port=grafana_docker_port)
@@ -394,6 +397,28 @@ def restore_sct_dashboards(grafana_docker_port, sct_dashboard_file):
     except Exception as details:
         LOGGER.error("Error uploading dashboard %s. Error message %s", sct_dashboard_file, details)
         raise
+
+
+def restore_addon_dashboards(monitoring_stack_dir, grafana_docker_port) -> list[Path]:
+    """Upload the dashboards of the stress tools that the test saved in 'sct_monitoring_addons'.
+
+    These are the gemini, spresso and Cassandra dashboards. They are optional: a dashboard that
+    fails to upload is logged, and the restore continues. Gives the dashboards that were uploaded.
+    """
+    addons_dir = Path(monitoring_stack_dir) / "sct_monitoring_addons"
+    if not addons_dir.is_dir():
+        return []
+    uploaded = []
+    for dashboard_file in sorted(addons_dir.glob("*.json")):
+        if dashboard_file.name == "annotations.json" or NEMESIS_DASHBOARD_PREFIX in dashboard_file.name:
+            continue
+        try:
+            restore_sct_dashboards(grafana_docker_port=grafana_docker_port, sct_dashboard_file=dashboard_file)
+        except Exception:  # noqa: BLE001
+            LOGGER.warning("Skip the dashboard %s, its upload failed", dashboard_file, exc_info=True)
+            continue
+        uploaded.append(dashboard_file)
+    return uploaded
 
 
 @retrying(n=3, sleep_time=20, message="Uploading annotations data")
