@@ -314,13 +314,12 @@ def test_count_reactor_stall(real_events, use_counter, count_condition_name):
         DatabaseLogEvent.REACTOR_STALLED, name=count_condition_name, _registry=real_events.events_processes_registry
     )
     assert counter._event_type == (DatabaseLogEvent.REACTOR_STALLED,)
-    with real_events.wait_for_n_events(real_events.get_events_counter(), count=4, timeout=5):
-        with use_counter(counter):
+    with use_counter(counter):
+        with real_events.wait_for_n_events(real_events.get_events_counter(), count=4, timeout=5):
             DatabaseLogEvent.REACTOR_STALLED().add_info("node4", "Reactor stalled for 13 ms", 111).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node1", "Reactor stalled for 33 ms", 111).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node2", "Reactor stalled for 6 ms", 111).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node3", "Reactor stalled for 33 ms", 111).publish()
-            time.sleep(1)
 
     statistics = counter.get_stats()
     assert len(statistics.keys()) == 1, "Number of events in statistics is wrong"
@@ -332,18 +331,16 @@ def test_count_reactor_stall(real_events, use_counter, count_condition_name):
 def test_count_reactor_stall_not_matched_by_regexp(real_events):
     """Reactor stalls whose line lacks a parsable ms value are counted in the 0 ms bucket."""
     count_condition_name = "test_method1"
-    statistics = {}
-    with real_events.wait_for_n_events(real_events.get_events_counter(), count=4, timeout=5):
-        with EventCounterContextManager(
-            DatabaseLogEvent.REACTOR_STALLED, name=count_condition_name, _registry=real_events.events_processes_registry
-        ) as counter_manager:
-            assert counter_manager._event_type == (DatabaseLogEvent.REACTOR_STALLED,)
+    with EventCounterContextManager(
+        DatabaseLogEvent.REACTOR_STALLED, name=count_condition_name, _registry=real_events.events_processes_registry
+    ) as counter_manager:
+        assert counter_manager._event_type == (DatabaseLogEvent.REACTOR_STALLED,)
+        with real_events.wait_for_n_events(real_events.get_events_counter(), count=4, timeout=5):
             DatabaseLogEvent.REACTOR_STALLED().add_info("node4", "Reactor stalled for 13ms", 111).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node1", "Reactor stalled for 33ms", 111).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node2", "Reactor stalled for 6ms", 111).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node3", "Reactor stalled for33000ms", 111).publish()
-            time.sleep(1)
-            statistics = counter_manager.get_stats().copy()
+        statistics = counter_manager.get_stats().copy()
     assert len(statistics.keys()) == 1, "Number of events in statistics is wrong"
     assert statistics["DatabaseLogEvent.REACTOR_STALLED"]["counter"] == 4
     assert statistics["DatabaseLogEvent.REACTOR_STALLED"]["ms"] == {0: 4}
@@ -352,24 +349,22 @@ def test_count_reactor_stall_not_matched_by_regexp(real_events):
 def test_count_several_events(real_events):
     """A counter for several event types keeps separate stats and stat dirs per type."""
     count_condition_name = "test_method2"
-    statistics = {}
-    with real_events.wait_for_n_events(real_events.get_events_counter(), count=4, timeout=5):
-        with EventCounterContextManager(
-            (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
-            name=count_condition_name,
-            _registry=real_events.events_processes_registry,
-        ) as counter_manager:
-            assert counter_manager._event_type == (
-                DatabaseLogEvent.REACTOR_STALLED,
-                DatabaseLogEvent.KERNEL_CALLSTACK,
-            )
+    with EventCounterContextManager(
+        (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
+        name=count_condition_name,
+        _registry=real_events.events_processes_registry,
+    ) as counter_manager:
+        assert counter_manager._event_type == (
+            DatabaseLogEvent.REACTOR_STALLED,
+            DatabaseLogEvent.KERNEL_CALLSTACK,
+        )
 
+        with real_events.wait_for_n_events(real_events.get_events_counter(), count=4, timeout=5):
             DatabaseLogEvent.REACTOR_STALLED().add_info("node1", "Reactor stalled for 33 ms", 111).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node2", "Reactor stalled for 25 ms", 111).publish()
             DatabaseLogEvent.KERNEL_CALLSTACK().add_info("node1", "Kernel Stack: some backtraces", 112).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node3", "Reactor stalled for 33 ms", 111).publish()
-            time.sleep(1)
-            statistics = counter_manager.get_stats().copy()
+        statistics = counter_manager.get_stats().copy()
 
     assert len(statistics.keys()) == 2, "Number of events in statistics is wrong"
     assert statistics["DatabaseLogEvent.REACTOR_STALLED"]["counter"] == 3
@@ -381,18 +376,17 @@ def test_count_several_events(real_events):
 def test_skip_not_required_count_required_events(real_events):
     """A counter counts only its configured event types and ignores others published alongside."""
     count_condition_name = "test_method3"
-    statistics = {}
-    with real_events.wait_for_n_events(real_events.get_events_counter(), count=6, timeout=5):
-        with EventCounterContextManager(
-            (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
-            name=count_condition_name,
-            _registry=real_events.events_processes_registry,
-        ) as counter_manager:
-            assert counter_manager._event_type == (
-                DatabaseLogEvent.REACTOR_STALLED,
-                DatabaseLogEvent.KERNEL_CALLSTACK,
-            )
+    with EventCounterContextManager(
+        (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
+        name=count_condition_name,
+        _registry=real_events.events_processes_registry,
+    ) as counter_manager:
+        assert counter_manager._event_type == (
+            DatabaseLogEvent.REACTOR_STALLED,
+            DatabaseLogEvent.KERNEL_CALLSTACK,
+        )
 
+        with real_events.wait_for_n_events(real_events.get_events_counter(), count=6, timeout=5):
             DatabaseLogEvent.REACTOR_STALLED().add_info("node1", "Reactor stalled for 33 ms", 111).publish()
             DatabaseLogEvent.BACKTRACE().add_info(node="node1", line_number=22, line=OTHER_BACKTRACE_LINE).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node2", "Reactor stalled for 2501 ms", 111).publish()
@@ -401,8 +395,7 @@ def test_skip_not_required_count_required_events(real_events):
                 "node2", "Kernel Stack: asdfasdf ms asdfjasdlfjas dfs", 112
             ).publish()
             DatabaseLogEvent.BACKTRACE().add_info(node="node3", line_number=22, line=OTHER_BACKTRACE_LINE).publish()
-            time.sleep(1)
-            statistics = counter_manager.get_stats().copy()
+        statistics = counter_manager.get_stats().copy()
 
     assert len(statistics.keys()) == 2, "Number of events in statistics is wrong"
     assert statistics["DatabaseLogEvent.REACTOR_STALLED"]["counter"] == 2
@@ -415,27 +408,25 @@ def test_count_with_several_count_managers(real_events):
     """Concurrent counters with overlapping event types each count all their matching events."""
     count_condition_name1 = "test_method4"
     count_condition_name2 = "test_method5"
-    statistics1 = {}
-    statistics2 = {}
-    with real_events.wait_for_n_events(real_events.get_events_counter(), count=6, timeout=5):
-        with (
-            EventCounterContextManager(
-                (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
-                name=count_condition_name1,
-                _registry=real_events.events_processes_registry,
-            ) as counter_manager1,
-            EventCounterContextManager(
-                (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.BACKTRACE),
-                name=count_condition_name2,
-                _registry=real_events.events_processes_registry,
-            ) as counter_manager2,
-        ):
-            assert counter_manager1._event_type == (
-                DatabaseLogEvent.REACTOR_STALLED,
-                DatabaseLogEvent.KERNEL_CALLSTACK,
-            )
-            assert counter_manager2._event_type == (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.BACKTRACE)
+    with (
+        EventCounterContextManager(
+            (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
+            name=count_condition_name1,
+            _registry=real_events.events_processes_registry,
+        ) as counter_manager1,
+        EventCounterContextManager(
+            (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.BACKTRACE),
+            name=count_condition_name2,
+            _registry=real_events.events_processes_registry,
+        ) as counter_manager2,
+    ):
+        assert counter_manager1._event_type == (
+            DatabaseLogEvent.REACTOR_STALLED,
+            DatabaseLogEvent.KERNEL_CALLSTACK,
+        )
+        assert counter_manager2._event_type == (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.BACKTRACE)
 
+        with real_events.wait_for_n_events(real_events.get_events_counter(), count=6, timeout=5):
             DatabaseLogEvent.REACTOR_STALLED().add_info("node1", "Reactor stalled for 33 ms", 111).publish()
             DatabaseLogEvent.BACKTRACE().add_info(node="node1", line_number=22, line=OTHER_BACKTRACE_LINE).publish()
             DatabaseLogEvent.REACTOR_STALLED().add_info("node2", "Reactor stalled for 150 ms", 111).publish()
@@ -444,9 +435,8 @@ def test_count_with_several_count_managers(real_events):
                 "node2", "Kernel Stack: asdfasdf ms asdfjasdlfjas dfs", 112
             ).publish()
             DatabaseLogEvent.BACKTRACE().add_info(node="node3", line_number=22, line=OTHER_BACKTRACE_LINE).publish()
-            time.sleep(1)
-            statistics1 = counter_manager1.get_stats().copy()
-            statistics2 = counter_manager2.get_stats().copy()
+        statistics1 = counter_manager1.get_stats().copy()
+        statistics2 = counter_manager2.get_stats().copy()
 
     assert len(statistics1.keys()) == 2, "Number of events in statistics is wrong"
     assert len(statistics2.keys()) == 2, "Number of events in statistics is wrong"
@@ -464,31 +454,30 @@ def test_count_with_several_nested_count_managers(real_events):
     """A nested counter counts only events published while it is active; the outer one counts all."""
     count_condition_name1 = "test_method6"
     count_condition_name2 = "test_method7"
-    statistics1 = {}
-    statistics2 = {}
-    with real_events.wait_for_n_events(real_events.get_events_counter(), count=6, timeout=5):
-        with EventCounterContextManager(
-            (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
-            name=count_condition_name1,
-            _registry=real_events.events_processes_registry,
-        ) as counter_manager1:
-            assert counter_manager1._event_type == (
-                DatabaseLogEvent.REACTOR_STALLED,
-                DatabaseLogEvent.KERNEL_CALLSTACK,
-            )
+    with EventCounterContextManager(
+        (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.KERNEL_CALLSTACK),
+        name=count_condition_name1,
+        _registry=real_events.events_processes_registry,
+    ) as counter_manager1:
+        assert counter_manager1._event_type == (
+            DatabaseLogEvent.REACTOR_STALLED,
+            DatabaseLogEvent.KERNEL_CALLSTACK,
+        )
+        # the second counter starts after these events are counted, so it does not see them
+        with real_events.wait_for_n_events(real_events.get_events_counter(), count=2, timeout=5):
             DatabaseLogEvent.REACTOR_STALLED().add_info("node1", "Reactor stalled for 33 ms", 111).publish()
             DatabaseLogEvent.BACKTRACE().add_info(node="node1", line_number=22, line=OTHER_BACKTRACE_LINE).publish()
-            time.sleep(1)
-            with EventCounterContextManager(
-                (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.BACKTRACE),
-                name=count_condition_name2,
-                _registry=real_events.events_processes_registry,
-            ) as counter_manager2:
-                assert counter_manager2._event_type == (
-                    DatabaseLogEvent.REACTOR_STALLED,
-                    DatabaseLogEvent.BACKTRACE,
-                )
+        with EventCounterContextManager(
+            (DatabaseLogEvent.REACTOR_STALLED, DatabaseLogEvent.BACKTRACE),
+            name=count_condition_name2,
+            _registry=real_events.events_processes_registry,
+        ) as counter_manager2:
+            assert counter_manager2._event_type == (
+                DatabaseLogEvent.REACTOR_STALLED,
+                DatabaseLogEvent.BACKTRACE,
+            )
 
+            with real_events.wait_for_n_events(real_events.get_events_counter(), count=4, timeout=5):
                 DatabaseLogEvent.REACTOR_STALLED().add_info("node2", "Reactor stalled for 499 ms", 111).publish()
                 DatabaseLogEvent.BACKTRACE().add_info(node="node2", line_number=22, line=OTHER_BACKTRACE_LINE).publish()
 
@@ -496,10 +485,9 @@ def test_count_with_several_nested_count_managers(real_events):
                     "node2", "Kernel Stack: asdfasdf ms asdfjasdlfjas dfs", 112
                 ).publish()
                 DatabaseLogEvent.BACKTRACE().add_info(node="node3", line_number=22, line=OTHER_BACKTRACE_LINE).publish()
-                time.sleep(1)
-                statistics2 = counter_manager2.get_stats().copy()
+            statistics2 = counter_manager2.get_stats().copy()
 
-            statistics1 = counter_manager1.get_stats().copy()
+        statistics1 = counter_manager1.get_stats().copy()
 
     assert len(statistics1.keys()) == 2, "Number of events in statistics is wrong"
     assert len(statistics2.keys()) == 2, "Number of events in statistics is wrong"
