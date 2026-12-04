@@ -689,6 +689,41 @@ class RestoreTask(ManagerTask):
         LOGGER.debug("Got restored keyspace sizes: %s", sizes)
         return sizes
 
+    def restore_methods(self) -> list[str]:
+        """Return the restore methods Manager used for the user keyspaces, e.g. ['tablet'] or ['tablet', 'rclone'].
+
+        Manager picks the method per table from the ones allowed by the `--method` flag, so the methods
+        in use can differ from the requested ones. It reports them in the 'Method' column of the
+        'Keyspace' table of sctool progress, starting from Manager 3.14:
+
+        ╭───────────────┬─────────────┬──────┬─────────┬────────────┬────────┬────────────────╮
+        │ Keyspace      │    Progress │ Size │ Success │ Downloaded │ Failed │ Method         │
+        ├───────────────┼─────────────┼──────┼─────────┼────────────┼────────┼────────────────┤
+        │ keyspace1     │ 100% | 100% │ 180B │    180B │       120B │     0B │ tablet, rclone │
+        │ system_traces │        100% │   0B │      0B │         0B │     0B │ -              │
+        ╰───────────────┴─────────────┴──────┴─────────┴────────────┴────────┴────────────────╯
+
+        The list is empty when Manager does not print the column.
+        """
+        res = self.progress_string()
+        header = next((row for row in res if row[0] == "Keyspace" and row[-1] == "Method"), None)
+        if not header:
+            return []
+
+        methods = []
+        for row in res[res.index(header) + 1 :]:
+            if len(row) < len(header):
+                break  # end of table
+            # The method is read as the last cell, because the "X% | Y%" progress is parsed as two cells
+            keyspace, method_cell = row[0], row[-1]
+            if is_system_keyspace(keyspace) or method_cell == "-":
+                continue
+            for method in method_cell.split(", "):
+                if method not in methods:
+                    methods.append(method)
+        LOGGER.debug("Got restore methods of the user keyspaces: %s", methods)
+        return methods
+
     def total_user_keyspaces_restored_size_bytes(self) -> int:
         ks_sizes = self.restored_keyspace_sizes()
         user_sizes_bytes = sum(size for ks, size in ks_sizes.items() if not is_system_keyspace(ks))
