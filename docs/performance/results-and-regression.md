@@ -99,6 +99,100 @@ issues two query families:
 > This whole block is **best-effort** — skipped entirely when there is no monitoring set. It
 > feeds the local JSON and the Argus screenshots, not the pass/fail decision.
 
+### 2.3 Per-step resource usage, disk usage and Scylla internals — `sdcm/utils/perf_step_metrics.py`
+
+The perf steps tests (`performance_regression_gradual_grow_throughput.py`, cassandra-stress and
+latte alike) add one column per metric to each step's latency table, `<workload> - <step> -
+latencies`, after its own columns: the step's CPU, disk usage and Scylla internals sit in its row,
+next to its P99 latency and throughput. Each value is the busiest node's, `<metric> max`: the
+highest of the nodes' averages over the step, not a single-sample spike. The busiest node is the
+one that caps a step. The resource columns tell a step capped by the loaders from one capped by
+Scylla:
+
+| Columns | Query, per node |
+|---|---|
+| `DB CPU max` | `100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[<window>s])))` on the DB nodes |
+| `DB reactor utilization max` | `avg by (instance) (avg_over_time(scylla_reactor_utilization[<window>s]))` |
+| `Loader CPU max` | the CPU query on the loaders (the monitor scrapes their node_exporter) |
+
+- Every query is evaluated once, at the end of the step's window, over the whole window, so it
+  gives each node's exact average whatever the scrape interval. A fixed short range would not
+  work: scylla-monitoring scrapes node_exporter only every minute, and `rate(...[1m])` is empty.
+- Nodes get their role from their addresses, so the monitor's own node_exporter is not counted.
+- The window leaves out the first `perf_steps_metrics_warmup_sec` (180 by default) of the step,
+  counted from its start, before the loaders launch, and its last 60 seconds, where the loaders
+  end at different moments. A step no longer than twice the warm-up plus 60 seconds is used
+  whole; 0 disables the cut. The window is in the test log, with the step's values.
+- `latency_calculator_decorator` takes the columns (`extra_columns`) and a callable for their
+  values (`extra_results`): the test's `step_resource_usage`. The decorator calls it right after the
+  step's load and sends the values in the step's latency table. The columns are always in the
+  table, also for a step without their values: Argus keeps one column list per table and test,
+  and the last list sent is the one it shows for every run. A step whose load failed has no HDR tags, so the decorator sends no
+  latency table for it: its values are only in the test log.
+- `step_resource_usage` is best-effort: a query with no data has no value, and any failure, a failed
+  query included, is a WARNING `TestFrameworkEvent`, never a failed test. A monitor that accepts
+  connections but doesn't answer holds one query about 11 minutes (30 seconds per attempt, 4
+  attempts by the session, 5 times by `PrometheusDBStats.request`), so no more queries are sent
+  after the first that can't reach the monitor, nor after 3 minutes (`STEP_METRICS_TIME_LIMIT_SEC`):
+  their columns have no values, with one event for all of them. A window shorter than two
+  node_exporter scrapes (about two minutes) has no CPU values. Values are sent with `Status.UNSET`
+  and have no validation rules.
+- Reading it: loader CPU near 100% with DB reactor utilization well below it means the step
+  measured the loaders. Reactor utilization near 100% means Scylla is the cap; more loaders
+  will not raise the throughput.
+- DB CPU is not a measure of Scylla's load: Seastar busy-polls on its idle shards, so the DB
+  nodes' CPU stays near 100% at any rate under load (97% on both steps of a write run, with
+  reactor utilization 70% and 94%). Use DB reactor utilization for Scylla's load.
+
+The disk columns have the DB nodes' Scylla data disk, from node_exporter's diskstats:
+
+| Columns | Query, per node, on the data device |
+|---|---|
+| `Disk read max` / `Disk write max` (MB/s) | `rate(node_disk_read_bytes_total[<window>s])` / `node_disk_written_bytes_total`, / 1e6 |
+| `Disk read IOPS max` / `Disk write IOPS max` | `rate(node_disk_reads_completed_total)` / `node_disk_writes_completed_total` |
+| `Disk queue depth max` | `rate(node_disk_io_time_weighted_seconds_total)`: the average number of requests in flight |
+| `Disk read latency max` / `Disk write latency max` (ms) | `1000 * rate(node_disk_read_time_seconds_total) / rate(node_disk_reads_completed_total)`, and the write counters: the average time of one request |
+
+- The data device is the one mounted at `/var/lib/scylla`
+  (`node_filesystem_size_bytes{mountpoint="/var/lib/scylla"}`): `nvme0n1` on a single-disk node,
+  `md0` on a RAID of several. Each disk query is joined to it on `instance` and `device`. A device
+  name can't pick it: on AWS the instance-store disk is `nvme0n1` on the DB nodes but the root disk
+  on the loaders, and the root filesystem is reported as `/dev/root`. The loaders and the monitor
+  have no such mount, so they are left out.
+- A node with no reads in the window has no read latency (0/0), and a backend whose nodes have no
+  data mount has no disk values.
+- Reading it: a latency and a queue depth that grow from step to step while the IOPS and the MB/s
+  stop growing mean the disk is the limit. For scale, a write run on 3 `i8g.4xlarge` gave
+  14.5K write IOPS, 1.8 GB/s, queue depth 2.9 and 0.1 ms at 350K op/s, and 20.3K, 2.5 GB/s, 3.9
+  and 0.13 ms unthrottled.
+
+The Scylla internals columns have where Scylla waits, on the DB nodes:
+
+| Columns | Query, per node |
+|---|---|
+| `I/O wait queries` / `commitlog` / `memtable` / `compaction` / `other` `max` (ms) | `1000 * rate(scylla_io_queue_total_delay_sec{mountpoint="/var/lib/scylla", class=~...}) / rate(scylla_io_queue_total_operations{...})`: the average time a request of those I/O classes waited in Scylla's I/O queue |
+| `Blocked writes max` | `increase(scylla_database_requests_blocked_memory)`: writes that waited for the memtables' dirty memory, over the window |
+| `Read timeouts max` / `Write timeouts max` | `scylla_storage_proxy_coordinator_read_timeouts` / `write_timeouts` at the window's end minus at its start (0 for a series not there yet) |
+| `Cache row hit rate max` (%) | `rate(scylla_cache_row_hits) / (rate(scylla_cache_row_hits) + rate(scylla_cache_row_misses))` |
+
+- The I/O classes are grouped so the columns stay the same whatever service levels a test
+  creates: `queries` is every service level (`sl:default`, `sl:driver`, `sl:<name>`),
+  `commitlog` includes `schema_commitlog`, and `other` is the rest (`main`, `streaming`,
+  `gossip`, ...). Only the data disk's I/O group counts: Scylla's other one has an empty
+  `mountpoint`. A group without I/O in the window has no value: a write workload does no
+  `queries` I/O.
+- Scylla exports the timeout counters only after the first timeout, so their series start above
+  0, and `increase()` would miss the first timeouts. The timeout queries take the counter's value
+  at the window's end minus its value at the start, counting a series not there yet from 0, and fall
+  back to 0 on a DB node without them. A counter reset in the window (a Scylla restart) counts 0.
+  `Blocked writes`, `Read timeouts` and `Write timeouts` are counts over the window, of the node
+  with the most.
+- The cache row hit rate is the node with the highest one: a node with fewer hits is not shown.
+- Reading it: a growing I/O wait of `memtable` or `compaction` means the flushes and compactions
+  wait for the disk, which ends in blocked writes. For scale, a write run on 3 `i8g.4xlarge` had
+  memtable/compaction waits of 24/17 ms at 350K op/s, while a mixed run stayed under 0.4 ms in
+  every class up to unthrottled.
+
 ---
 
 ## 3. The collection engine — `latency_calculator_decorator`
