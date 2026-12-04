@@ -7,6 +7,7 @@ RG_ID = "/subscriptions/s/resourceGroups/SCT-builders-eastus/providers/Microsoft
 
 
 def vm(name, **tags):
+    """Mock builder VM created 200 hours ago with the given tags."""
     created = datetime.now(timezone.utc) - timedelta(hours=200)
     v_m = MagicMock(tags={"creation_time": created.isoformat(sep=" ", timespec="seconds"), **tags})
     v_m.name = name
@@ -16,12 +17,14 @@ def vm(name, **tags):
 
 
 def group(name):
+    """Mock resource group tagged keep=alive."""
     resource_group = MagicMock(tags={"keep": "alive"})
     resource_group.name = name
     return resource_group
 
 
 def test_builders_group_loses_only_expired_builders_with_their_resources():
+    """Only expired builder VMs of the builders group are deleted, together with their NIC, public IP and OS disk."""
     groups = [group("SCT-builders-eastus"), group("SCT_IMAGES-eastus")]
     vms = {
         "SCT-builders-eastus": [
@@ -53,6 +56,7 @@ def test_builders_group_loses_only_expired_builders_with_their_resources():
 
 
 def test_dry_run_deletes_nothing():
+    """A dry run deletes no VM and no NIC."""
     with patch.object(clean_azure, "azure_service") as azure:
         compute, network = azure.compute, azure.network
         compute.virtual_machines.list.return_value = [vm("lost", NodeType="builder", keep="168")]
@@ -63,6 +67,7 @@ def test_dry_run_deletes_nothing():
 
 
 def test_failed_nic_lookup_does_not_stop_the_cleanup():
+    """A failed NIC lookup is handled without raising and the VM is kept."""
     with patch.object(clean_azure, "azure_service") as azure:
         azure.network.network_interfaces.get.side_effect = RuntimeError("NIC not found")
         clean_azure.delete_builder_vm("SCT-builders-eastus", vm("lost", NodeType="builder", keep="168"))

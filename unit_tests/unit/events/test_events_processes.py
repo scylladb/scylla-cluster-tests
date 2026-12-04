@@ -47,6 +47,7 @@ class FakeProcess:
         self.started = False
 
     def start(self):
+        """Record that the registry started this process."""
         self.started = True
 
 

@@ -51,6 +51,7 @@ OPTION_GROUP = {name: _module(mixin) for mixin in CONFIG_GROUPS for name in mixi
 
 
 def section_of(field) -> type[ConfigSection] | None:
+    """Return the ConfigSection subclass a field is annotated with, or None for a plain option."""
     annotation = field.annotation
     return annotation if isinstance(annotation, type) and issubclass(annotation, ConfigSection) else None
 

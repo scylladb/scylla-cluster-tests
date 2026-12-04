@@ -11,6 +11,7 @@ AZURE_CREDS = {"subscription_id": "sub", "client_id": "cid", "client_secret": "s
 
 @pytest.fixture(name="builder")
 def fixture_builder():
+    """AzureBuilder for eastus with mocked keystore and runner."""
     with patch("sdcm.utils.azure_builder.KeyStore"), patch("sdcm.utils.azure_builder.AzureSctRunner"):
         builder = AzureBuilder(AzureRegion(region_name="eastus", azure_service=MagicMock()))
     builder.jenkins_info = {"url": "https://jenkins", "username": "u", "password": "p"}
@@ -21,6 +22,7 @@ def fixture_builder():
 
 @pytest.fixture(name="keystore")
 def fixture_keystore():
+    """Mocked KeyStore that returns Azure credentials and an SSH key pair."""
     with patch("sdcm.utils.azure_builder.KeyStore") as keystore:
         keystore.return_value.get_azure_credentials.return_value = AZURE_CREDS
         keystore.return_value.get_ssh_key_pair.return_value = SSHKey(
@@ -30,17 +32,20 @@ def fixture_keystore():
 
 
 def test_names(builder):
+    """The builder name, Jenkins labels and resource group name are derived from the region."""
     assert builder.name == "azure-eastus-qa-builder-v1"
     assert builder.jenkins_labels == "azure-sct-builders-eastus-v1"
     assert builder.resource_group_name == "SCT-builders-eastus"
 
 
 def test_groovy_str_escapes_quotes_backslashes_newlines():
+    """groovy_str wraps the value in single quotes and escapes quotes, backslashes and newlines."""
     assert groovy_str("a'b\\c\nd$e") == "'a\\'b\\\\c\\nd$e'"
 
 
 @pytest.mark.usefixtures("keystore")
 def test_groovy_script_has_no_unquoted_values(builder):
+    """The generated groovy script carries every value as a quoted and escaped literal."""
     script = builder.groovy_script()
     assert "withGalleryImage('SCT_IMAGES', 'sct-runner', '1.21.0', true, 'sub', 'SCT_IMAGES-eastus')" in script
     assert "withExistingResourceGroupName('SCT-builders-eastus')" in script
@@ -67,6 +72,7 @@ def test_script_console_error_with_http_200_fails(builder):
 
 @pytest.mark.usefixtures("keystore")
 def test_script_console_success(builder):
+    """A successful script console response posts the script to the Jenkins scriptText URL."""
     response = MagicMock(status_code=200, text="Azure cloud configured programmatically: azure-eastus-qa-builder-v1")
     with patch("sdcm.utils.azure_builder.requests.post", return_value=response) as post:
         builder._add_cloud_configuration_to_jenkins()
@@ -82,6 +88,7 @@ def test_script_console_success(builder):
     ],
 )
 def test_check_plugin_fails(builder, plugins, error):
+    """check_plugin raises when the azure-vm-agents plugin is missing, inactive or too old."""
     response = MagicMock(json=MagicMock(return_value={"plugins": plugins}))
     with (
         patch("sdcm.utils.azure_builder.requests.get", return_value=response),
@@ -91,6 +98,7 @@ def test_check_plugin_fails(builder, plugins, error):
 
 
 def test_check_plugin_passes(builder):
+    """check_plugin accepts an active azure-vm-agents plugin of a supported version."""
     plugins = [{"shortName": "azure-vm-agents", "version": "1124.v89b_2f7a_76f35", "active": True}]
     response = MagicMock(json=MagicMock(return_value={"plugins": plugins}))
     with patch("sdcm.utils.azure_builder.requests.get", return_value=response):
@@ -106,6 +114,7 @@ def test_check_plugin_passes(builder):
     ],
 )
 def test_ensure_resource_group_sets_keep_alive(builder, exists, tags, expected):
+    """The builders resource group gets the keep=alive tag, and is written only when the tag is missing."""
     groups = builder.region.azure_service.resource.resource_groups
     groups.check_existence.return_value = exists
     groups.get.return_value = MagicMock(tags=tags)
@@ -117,6 +126,7 @@ def test_ensure_resource_group_sets_keep_alive(builder, exists, tags, expected):
 
 
 def test_ensure_runner_image_builds_missing_image(builder):
+    """A missing runner image is created."""
     builder.runner.image = None
     builder.runner.create_image.side_effect = lambda: setattr(builder.runner, "image", "img")
     builder._ensure_runner_image()
@@ -124,6 +134,7 @@ def test_ensure_runner_image_builds_missing_image(builder):
 
 
 def test_configure_in_all_region_fails_after_trying_every_region():
+    """configure_in_all_region configures every region and then raises with the regions that failed."""
     configured = []
 
     def fake_configure(self):
@@ -145,6 +156,7 @@ def test_configure_in_all_region_fails_after_trying_every_region():
 
 
 def test_ensure_builder_network_allows_ssh_only_from_sources():
+    """The builder network security group allows SSH only from the given sources and creates the builders subnet."""
     service = MagicMock()
     region = AzureRegion(region_name="eastus", azure_service=service)
     region.ensure_builder_network({"jenkins": ["10.1.0.0/16"], "vpn": ["192.0.2.0/24", "10.0.0.1/32"]})
@@ -163,6 +175,7 @@ def test_ensure_builder_network_allows_ssh_only_from_sources():
 
 
 def test_configure_adds_missing_tags_to_existing_resource_group():
+    """An existing resource group keeps its tags and gains the missing ones."""
     service = MagicMock()
     groups = service.resource.resource_groups
     groups.check_existence.return_value = True
