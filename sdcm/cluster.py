@@ -8198,6 +8198,16 @@ class BaseMonitorSet:
         return self._sct_dashboard_json_file
 
     @cached_property
+    def uses_spresso(self) -> bool:
+        return "spresso" in getattr(self.params, "list_of_stress_tools", ())
+
+    @cached_property
+    def spresso_dashboard_json_file(self):
+        if not self.uses_spresso:
+            return None
+        return get_data_dir_path("spresso-grafana-dashboard.json")
+
+    @cached_property
     def gemini_dashboard_json_file(self):
         if not self.params.get("gemini_cmd"):
             return None
@@ -8556,6 +8566,25 @@ class BaseMonitorSet:
                     )
                 )
 
+            if self.uses_spresso:
+                from sdcm.stress.spresso_thread import SPRESSO_METRICS_PORTS  # noqa: PLC0415 - circular dependency
+
+                # Loaders that share a host, such as the docker loaders, share its ports: one target per host and port.
+                spresso_targets = sorted(
+                    {
+                        f"{normalize_ipv6_url(node.ip_address)}:{port}"
+                        for node in self.targets["loaders"].nodes
+                        for port in SPRESSO_METRICS_PORTS
+                    }
+                )
+                scrape_configs.append(
+                    dict(
+                        job_name="spresso_metrics",
+                        honor_labels=True,
+                        static_configs=[dict(targets=spresso_targets)],
+                    )
+                )
+
             nosqlbench_cmds = self.params.get("stress_cmd")
             if nosqlbench_cmds and "nosqlbench" in nosqlbench_cmds[0]:
                 graphite_exporter_target_list = [f"{node.ip_address}:9108" for node in self.targets["loaders"].nodes]
@@ -8848,6 +8877,14 @@ class BaseMonitorSet:
                 json_filename=gemini_dashboard,
                 throw_exc=False,
             )
+        if spresso_dashboard := self.spresso_dashboard_json_file:
+            wait.wait_for(
+                _register_grafana_json,
+                step=10,
+                text="Waiting to register '%s'..." % spresso_dashboard,
+                json_filename=spresso_dashboard,
+                throw_exc=False,
+            )
 
         # Register Cassandra monitoring dashboard if a Cassandra cluster exists
         from sdcm.cluster_cassandra import BaseCassandraCluster  # noqa: PLC0415 - circular dependency
@@ -8870,6 +8907,8 @@ class BaseMonitorSet:
         node.remoter.send_files(src=self.sct_dashboard_json_file, dst=sct_monitoring_addons_dir)
         if gemini_dashboard := self.gemini_dashboard_json_file:
             node.remoter.send_files(src=gemini_dashboard, dst=sct_monitoring_addons_dir)
+        if spresso_dashboard := self.spresso_dashboard_json_file:
+            node.remoter.send_files(src=spresso_dashboard, dst=sct_monitoring_addons_dir)
 
         from sdcm.cluster_cassandra import BaseCassandraCluster  # noqa: PLC0415 - avoid circular import
 

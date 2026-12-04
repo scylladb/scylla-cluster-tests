@@ -109,6 +109,52 @@ def test_get_test_table_name_latte_perf_stress_params_take_priority():
 
 
 # ---------------------------------------------------------------------------
+# spresso: the Latte step options and the latte_schema_parameters fallback
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "cmd, expected",
+    [
+        pytest.param("spresso run -f write data_dir/latte/latte_cs_alike.rn", True, id="run"),
+        pytest.param(["latte run -f read x.rn", "spresso run -f write x.rn"], True, id="list"),
+        pytest.param("spresso schema data_dir/latte/latte_cs_alike.rn", False, id="schema"),
+        pytest.param("latte run -f write data_dir/latte/latte_cs_alike.rn", True, id="latte"),
+        pytest.param("latte schema data_dir/latte/latte_cs_alike.rn", False, id="latte-schema"),
+        pytest.param('cassandra-stress write -col "n=FIXED(1) spresso run"', False, id="spresso-in-another-tool"),
+    ],
+)
+def test_is_latte_command_finds_latte_and_spresso_runs(cmd, expected):
+    """Finds a latte or spresso 'run' command in a string or a list, and skips schema commands."""
+    assert gradual_grow_module.is_latte_command(cmd) is expected
+
+
+def test_get_test_table_name_spresso_from_schema_params():
+    """Reads the keyspace and table of a spresso command from latte_schema_parameters."""
+    keyspace, table = _get_test_table_name(
+        {"latte_schema_parameters": {"keyspace": "my_ks", "table": "my_tbl"}},
+        ["spresso run /some/script.rn -f write"],
+    )
+    assert (keyspace, table) == ("my_ks", "my_tbl")
+
+
+@pytest.mark.parametrize(
+    "cmd, expected",
+    [
+        pytest.param("spresso run -f write x.rn", "--rate=500", id="spresso"),
+        pytest.param("latte run -f write x.rn", "--rate=500", id="latte"),
+        pytest.param("scylla-bench -workload=sequential", "-max-rate=500", id="scylla-bench"),
+    ],
+)
+def test_current_throttle_uses_the_latte_rate_option_for_spresso(cmd, expected):
+    """Throttles a spresso command with the '--rate' option of latte."""
+    throttle = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.current_throttle(
+        {"rate": 2000}, num_loaders=2, stress_num=2, stress_cmd=cmd
+    )
+    assert throttle == expected
+
+
+# ---------------------------------------------------------------------------
 # latte: keyspace and table from latte_schema_parameters (fallback)
 # ---------------------------------------------------------------------------
 

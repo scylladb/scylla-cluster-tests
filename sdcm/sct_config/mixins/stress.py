@@ -33,13 +33,14 @@ class StressConfigMixin(BaseModel):
     *Tool-agnostic* -- every `stress_cmd*`, `prepare_*_cmd` and `stress_read_cmd` option is a
     command line, and **the tool is whatever the command's first word is**. SCT reads it straight
     off the string (see `SCTConfiguration.list_of_stress_tools`), so the same option runs
-    cassandra-stress, scylla-bench, gemini, latte, ycsb, cql-stress, nosqlbench,
+    cassandra-stress, scylla-bench, gemini, latte, spresso, ycsb, cql-stress, nosqlbench,
     cassandra-harry or hydra-kcl depending only on what you put there:
 
     ```yaml
     stress_cmd: "cassandra-stress write cl=QUORUM n=1000000 ..."     # cassandra-stress
     stress_cmd: "scylla-bench -workload=sequential -mode=write ..."  # scylla-bench
     stress_cmd: "latte run --duration 30m ..."                       # latte
+    stress_cmd: "spresso run --duration 30m ..."                     # spresso
     ```
 
     Their names describe the *role* in the test (write, read, mixed, prepare, verify), not the tool.
@@ -51,6 +52,7 @@ class StressConfigMixin(BaseModel):
     | cassandra-stress | cs_user_profiles, prepare_cs_user_profiles, cs_duration, cs_debug, cs_extra_jvm_opts, cs_docker_memory_limit_percent, cs_safepoint_logging, cs_populating_distribution, c_s_driver_version, user_profile_table_count, add_cs_user_profiles_extra_tables, stress_cmd_no_mv_profile |
     | gemini | gemini_cmd, gemini_seed, gemini_schema_url, gemini_table_options, gemini_log_cql_statements |
     | latte | latte_schema_parameters |
+    | spresso | latte_schema_parameters, spresso_driver, spresso_bpf |
     | cdc log reader | stress_cdclog_reader_cmd, stress_cdc_log_reader_batching_enable, store_cdclog_reader_stats_in_es |
 
     Everything else here is loader-side and applies whatever the tool: stress_image, bare_loaders,
@@ -195,6 +197,18 @@ class StressConfigMixin(BaseModel):
     )
     round_robin: Boolean = SctField(
         description="Enable or disable round robin selection of nodes for operations",
+    )
+    spresso_bpf: String = SctField(
+        description="""The eBPF probe groups of spresso, passed to its container as SPRESSO_BPF:
+        'off', 'default', 'all', or a comma-separated list of group names, such as 'default,usdt'.
+        Any value but 'off' runs the container with CAP_BPF, CAP_PERFMON and the host PID namespace.
+        The default is 'default', so the probes run unless a test sets 'off'.""",
+    )
+    spresso_driver: Literal["rust", "gocql", "java"] = SctField(
+        description="""The CQL driver that spresso runs the Latte workload on. SCT replaces '{driver}'
+        in 'stress_image.spresso' with this value: scylladb/spresso:rust-driver-<version>.
+        The images are on Docker Hub (https://hub.docker.com/r/scylladb/spresso), and the source is
+        on GitHub (https://github.com/scylladb/spresso).""",
     )
     stop_test_on_stress_failure: Boolean = SctField(
         description="""If set to True the test will be stopped immediately when stress command failed.

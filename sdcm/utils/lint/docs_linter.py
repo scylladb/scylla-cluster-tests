@@ -129,7 +129,9 @@ def cross_reference_config(config_path: Path) -> LintResult:
         "cassandra-stress": r"cassandra-stress",
         "scylla-bench": r"scylla-bench",
         "ycsb": r"ycsb",
-        "latte": r"latte",
+        # The subcommand keeps a rune path such as data_dir/latte/... of a spresso command out of the match.
+        "latte": r"\blatte (?:run|schema|load)\b",
+        "spresso": r"\bspresso (?:run|schema|load)\b",
         "gemini": r"gemini",
         "nosqlbench": r"nosqlbench",
     }

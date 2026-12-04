@@ -171,6 +171,7 @@ from sdcm.sct_events.system import (
 from sdcm.scylla_bench_thread import ScyllaBenchThread
 from sdcm.spark_migrator import build_spark4_bootstrap_actions
 from sdcm.stress.latte_thread import LatteStressThread
+from sdcm.stress.spresso_thread import SpressoStressThread
 from sdcm.stress_thread import (
     CassandraStressThread,
     apply_gemini_stress_duration,
@@ -3257,6 +3258,9 @@ class ClusterTester(unittest.TestCase):
         elif stress_cmd.startswith("latte"):
             params["stop_test_on_failure"] = stop_test_on_failure
             return self.run_latte_thread(**params)
+        elif stress_cmd.startswith("spresso"):
+            params["stop_test_on_failure"] = stop_test_on_failure
+            return self.run_latte_thread(thread_class=SpressoStressThread, **params)
         elif stress_cmd.startswith("hydra-kcl"):
             return self.run_hydra_kcl_thread(**params)
         elif stress_cmd.startswith("nosqlbench"):
@@ -3444,8 +3448,10 @@ class ClusterTester(unittest.TestCase):
         extra_files_to_stage=None,
         record_hdr=True,
         loader=None,
+        thread_class=None,
         **_,
     ):
+        """Run a Latte workload in the thread of *thread_class*, LatteStressThread when None or SpressoStressThread."""
         if duration:
             timeout = self.get_duration(duration)
             stress_cmd = re.sub(LATTE_TIME_DURATION_RE, f" --duration {duration}m", stress_cmd)
@@ -3456,7 +3462,7 @@ class ClusterTester(unittest.TestCase):
             timeout = get_timeout_from_stress_cmd(stress_cmd) or self.get_duration(duration)
 
         stop_test_on_failure = False if not self.params.get("stop_test_on_stress_failure") else stop_test_on_failure
-        return LatteStressThread(
+        return (thread_class or LatteStressThread)(
             loader_set=self.loaders,
             stress_cmd=stress_cmd,
             timeout=timeout,

@@ -1375,6 +1375,7 @@ class LoaderLogCollector(LogCollector):
         FileLog(name="hdrh-*.hdr", search_locally=True),
         FileLog(name="cs-safepoint-*.log", search_locally=True),
         FileLog(name="*latte*", search_locally=True),
+        FileLog(name="*spresso*", search_locally=True),
         FileLog(
             name="test.crt",
             command="test -f /etc/scylla/ssl_conf/{0} && cat /etc/scylla/ssl_conf/{0}".format("test.crt"),
