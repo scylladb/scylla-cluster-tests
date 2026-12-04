@@ -23,7 +23,10 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch, mock_open, sentinel
 from collections import namedtuple
+from invoke import Result
+from invoke.exceptions import UnexpectedExit
 
+from sdcm.remote import LocalCmdRunner
 from sdcm.utils.docker_utils import (
     _Name,
     ContainerManager,
@@ -34,6 +37,7 @@ from sdcm.utils.docker_utils import (
     NullResource,
     Retry,
     ContainerAlreadyRegistered,
+    docker_hub_login,
 )
 
 # Docker sends 101 upgrade headers, then multiplexed frames on the same connection.
@@ -781,3 +785,51 @@ def test_frame_buffered_with_the_headers_is_not_lost():
 
     assert stdout == b"/tmp/tmp.abcdef\n"
     assert stderr is None
+
+
+class FlakyDockerLoginConnection:
+    """Answers like a Docker host that is not logged in and whose first `failures` `docker login` calls time out."""
+
+    def __init__(self, failures):
+        self.failures = failures
+        self.login_attempts = 0
+        self.commands = []
+
+    def local(self, command, **_):
+        self.commands.append(command)
+        if command.startswith("docker login"):
+            self.login_attempts += 1
+            if self.login_attempts <= self.failures:
+                raise UnexpectedExit(
+                    Result(command=command, exited=1, stderr="Client.Timeout exceeded while awaiting headers")
+                )
+        stdout = {"docker version": "Docker Engine", "mktemp": "/tmp/tmp.password"}.get(command, "")
+        return Result(command=command, exited=0, stdout=stdout)
+
+
+@pytest.mark.parametrize(
+    "failures, expected_attempts, expectation",
+    [
+        pytest.param(1, 2, contextlib.nullcontext(), id="succeeds_on_retry"),
+        pytest.param(3, 3, pytest.raises(UnexpectedExit), id="fails_after_three_attempts"),
+    ],
+)
+def test_docker_hub_login_transient_login_failure_retries(monkeypatch, failures, expected_attempts, expectation):
+    monkeypatch.setenv("JENKINS_URL", "https://jenkins.example")
+    connection = FlakyDockerLoginConnection(failures)
+    runner = LocalCmdRunner()
+    runner._connection = connection
+
+    with (
+        patch(
+            "sdcm.utils.docker_utils.get_docker_hub_credentials",
+            return_value={"username": "user", "password": "secret"},
+        ),
+        patch("sdcm.utils.docker_utils.remote_file", return_value=contextlib.nullcontext(io.StringIO())),
+        patch("sdcm.utils.decorators.time.sleep"),
+        expectation,
+    ):
+        docker_hub_login(remoter=runner)
+
+    assert connection.login_attempts == expected_attempts
+    assert connection.commands[-1] == "rm -f '/tmp/tmp.password'"

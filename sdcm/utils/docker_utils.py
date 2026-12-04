@@ -640,5 +640,10 @@ def docker_hub_login(remoter: CommandRunner, use_sudo: bool = False) -> None:
     with remote_file(remoter=remoter, remote_path=password_file, sudo=use_sudo) as fobj:
         fobj.write(docker_hub_creds["password"])
     remoter.log.debug("Login to Docker Hub as `%s'", docker_hub_creds["username"])
-    remote_cmd(f"docker login --username {docker_hub_creds['username']} --password-stdin < '{password_file}'")
-    remote_cmd(f"rm '{password_file}'")
+    # auth.docker.io has transient timeouts, and one of them must not fail the whole run.
+    try:
+        remote_cmd(
+            f"docker login --username {docker_hub_creds['username']} --password-stdin < '{password_file}'", retry=3
+        )
+    finally:
+        remote_cmd(f"rm -f '{password_file}'", ignore_status=True)
