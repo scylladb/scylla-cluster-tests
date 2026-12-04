@@ -12,6 +12,8 @@
 # Copyright (c) 2021 ScyllaDB
 
 import abc
+import logging
+from collections.abc import Iterator
 from functools import cached_property
 from typing import List, Tuple
 
@@ -19,10 +21,14 @@ from botocore.exceptions import ClientError
 from pydantic import BaseModel, ConfigDict, PrivateAttr, computed_field
 
 from sdcm import cluster
+from sdcm.provision.aws.az_resolver import AZResolver, is_az_spill_over_enabled
 from sdcm.provision.aws.capacity_errors import ProvisioningCapacityExhausted, attach_failed_region
 from sdcm.provision.aws.instance_parameters import AWSInstanceParams
 from sdcm.provision.aws.provisioner import AWSInstanceProvisioner
-from sdcm.provision.aws.utils import create_cluster_placement_groups_aws
+from sdcm.provision.aws.utils import (
+    create_cluster_placement_groups_aws,
+    terminate_instances_by_id,
+)
 from sdcm.provision.common.provision_plan import ProvisionPlan
 from sdcm.provision.common.provision_plan_builder import ProvisionPlanBuilder
 from sdcm.provision.common.provisioner import TagsType
@@ -37,8 +43,9 @@ from sdcm.sct_provision.aws.instance_parameters_builder import (
     ScyllaZeroTokenParamsBuilder,
 )
 from sdcm.sct_provision.aws.user_data import AWSInstanceUserDataBuilder, ScyllaUserDataBuilder
-from sdcm.sct_provision.common.utils import INSTANCE_PROVISION_SPOT, INSTANCE_PROVISION_SPOT_FLEET
 from sdcm.test_config import TestConfig
+
+LOGGER = logging.getLogger(__name__)
 
 
 class ClusterNode(BaseModel):
@@ -68,6 +75,9 @@ class ClusterBase(BaseModel):
     _NODE_TYPE = None
     _NODE_PREFIX = None
     _INSTANCE_TYPE_PARAM_NAME = None
+    # Optional fleet-only param holding a list of interchangeable instance types offered to EC2 Fleet
+    # in addition to _INSTANCE_TYPE_PARAM_NAME. None means "no alternatives".
+    _INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME = None
     _NODE_NUM_PARAM_NAME = None
     _INSTANCE_PARAMS_BUILDER = None
     _USER_PARAM = None
@@ -155,8 +165,7 @@ class ClusterBase(BaseModel):
 
     @property
     def _instance_provision(self):
-        instance_provision = self.params.get("instance_provision")
-        return INSTANCE_PROVISION_SPOT if instance_provision == INSTANCE_PROVISION_SPOT_FLEET else instance_provision
+        return self.params.get("instance_provision")
 
     @property
     @abc.abstractmethod
@@ -198,10 +207,27 @@ class ClusterBase(BaseModel):
         return self.params.get(self._INSTANCE_TYPE_PARAM_NAME)
 
     @property
+    def _instance_types(self) -> List[str]:
+        """Instance types offered to EC2 Fleet, primary first.
+
+        The primary ``instance_type_*`` is always first. Clusters that define a
+        fleet-only alternatives param (currently only DB, via ``aws_fleet_db_alternative_types``)
+        append their interchangeable alternatives here, de-duplicated. Only the EC2 Fleet
+        provisioning path consumes entries beyond the first; every other code path uses
+        ``_instance_type``.
+        """
+        types = [self._instance_type]
+        if self._INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME:
+            for alt in self.params.get(self._INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME) or []:
+                if alt not in types:
+                    types.append(alt)
+        return types
+
+    @property
     def _test_duration(self) -> int:
         return self.params.get("test_duration")
 
-    def provision_plan(self, region_id: int, availability_zone: str) -> ProvisionPlan:
+    def provision_plan(self, region_id: int, availability_zone: str, spill_over: bool = False) -> ProvisionPlan:
         return ProvisionPlanBuilder(
             initial_provision_type=self._instance_provision,
             duration=self._test_duration,
@@ -209,19 +235,36 @@ class ClusterBase(BaseModel):
             region_name=self._region(region_id),
             availability_zone=availability_zone,
             provisioner=AWSInstanceProvisioner(),
+            spill_over=spill_over,
         ).provision_plan
 
-    def _instance_parameters(self, region_id: int, availability_zone: int = 0) -> AWSInstanceParams:
+    def _instance_parameters(
+        self, region_id: int, availability_zone: int = 0, spill_over_availability_zone: str | None = None
+    ) -> List[AWSInstanceParams]:
+        """Build one instance parameter set per configured instance type.
+
+        The builder resolves `InstanceType` to the preferred type, so the remaining configured types
+        are applied as copies. The list is ordered by preference and only the EC2 Fleet path uses
+        more than the first entry. `spill_over_availability_zone` targets an AZ letter outside the configured
+        ones instead of `availability_zone`.
+        """
         params_builder = self._INSTANCE_PARAMS_BUILDER(
             params=self.params,
             region_id=region_id,
             user_data_raw=self._user_data,
-            availability_zone=availability_zone,
+            availability_zone=0 if spill_over_availability_zone else availability_zone,
+            spill_over_availability_zone=spill_over_availability_zone,
             placement_group=self.placement_group_name,
         )
-        return AWSInstanceParams(
+        base_parameters = AWSInstanceParams(
             **params_builder.model_dump(exclude_none=True, exclude_unset=True, exclude_defaults=True)
         )
+        return [
+            base_parameters
+            if instance_type == base_parameters.InstanceType
+            else base_parameters.model_copy(update={"InstanceType": instance_type})
+            for instance_type in self._instance_types
+        ]
 
     def _provision_az_instances(self, region_id, az_id, instance_parameters, node_tags, node_names, node_count):
         """Provision one (region, az) batch and tag capacity errors with region/AZ for fallback."""
@@ -262,6 +305,7 @@ class DBCluster(ClusterBase):
     _NODE_TYPE = "scylla-db"
     _NODE_PREFIX = "db"
     _INSTANCE_TYPE_PARAM_NAME = "instance_type_db"
+    _INSTANCE_TYPE_ALTERNATIVES_PARAM_NAME = "aws_fleet_db_alternative_types"
     _NODE_NUM_PARAM_NAME = "n_db_nodes"
     _ZEROTOKEN_NODE_NUM_PARAM_NAME = "n_db_zero_token_nodes"
     _ZEROTOKEN_NODE_INSTANCE_TYPE_PARAM_NAME = "zero_token_instance_type_db"
@@ -292,7 +336,7 @@ class DBCluster(ClusterBase):
             install_agent=agent_config.installed,
         ).to_string()
 
-    def _zero_token_instance_parameters(self, region_id: int, availability_zone: int = 0) -> AWSInstanceParams:
+    def _zero_token_instance_parameters(self, region_id: int, availability_zone: int = 0) -> List[AWSInstanceParams]:
         params_builder = self._ZERO_TOKEN_INSTANCE_PARAMS_BUILDER(
             params=self.params,
             region_id=region_id,
@@ -300,9 +344,11 @@ class DBCluster(ClusterBase):
             availability_zone=availability_zone,
             placement_group=self.placement_group_name,
         )
-        return AWSInstanceParams(
+        base_parameters = AWSInstanceParams(
             **params_builder.model_dump(exclude_none=True, exclude_unset=True, exclude_defaults=True)
         )
+        # Zero-token nodes use the single zero_token_instance_type_db literal (no fleet alternatives).
+        return [base_parameters]
 
     def _az_nodes(self, region_id: int) -> Tuple[List[int], List[int]]:
         az_token_nodes = [0] * len(self._azs)
@@ -356,12 +402,15 @@ class DBCluster(ClusterBase):
                 node_count = az_nodes[az_id]
                 zero_node_count = az_zero_nodes[az_id]
                 if node_count:
-                    instance_parameters = self._instance_parameters(region_id=region_id, availability_zone=az_id)
                     node_tags = self._node_tags(region_id=region_id, az_id=az_id)[:node_count]
                     node_names = self._node_names(region_id=region_id, az_id=az_id)[:node_count]
-                    instances = self._provision_az_instances(
-                        region_id, az_id, instance_parameters, node_tags, node_names, node_count
-                    )
+                    if is_az_spill_over_enabled(self.params):
+                        instances = self._provision_with_spill_over(region_id, az_id, node_tags, node_names, node_count)
+                    else:
+                        instance_parameters = self._instance_parameters(region_id=region_id, availability_zone=az_id)
+                        instances = self._provision_az_instances(
+                            region_id, az_id, instance_parameters, node_tags, node_names, node_count
+                        )
                     self._provisioned_instances.extend(instances)
 
                 if zero_node_count:
@@ -377,6 +426,68 @@ class DBCluster(ClusterBase):
                     )
                     self._provisioned_instances.extend(instances)
         return list(self._provisioned_instances)
+
+    def _provision_with_spill_over(self, region_id, az_id, node_tags, node_names, node_count):
+        """Provision one AZ's DB nodes, moving what it can't take into the next AZ (spot_fleet, logical racks).
+
+        Each AZ keeps the nodes it launched, and the rest go to the next AZ, with the next nodes' tags. Only when no
+        AZ is left is everything this call launched terminated and the capacity error raised, for the
+        whole-cluster AZ and region fallback.
+        """
+        region = self._region(region_id)
+        configured = self._azs[az_id]
+        instances = []
+        previous = None
+        try:
+            for letter in self._spill_over_az_letters(region, configured):
+                remaining = node_count - len(instances)
+                if letter == configured:
+                    instance_parameters = self._instance_parameters(region_id=region_id, availability_zone=az_id)
+                else:
+                    LOGGER.warning(
+                        "%s%s has no spot capacity left for %d of %d DB nodes; launching them in %s%s",
+                        region,
+                        previous,
+                        remaining,
+                        node_count,
+                        region,
+                        letter,
+                    )
+                    instance_parameters = self._instance_parameters(
+                        region_id=region_id, spill_over_availability_zone=letter
+                    )
+                previous = letter
+                instances.extend(
+                    self.provision_plan(region_id, letter, spill_over=True).provision_instances(
+                        instance_parameters=instance_parameters,
+                        node_tags=node_tags[len(instances) :],
+                        node_names=node_names[len(instances) :],
+                        node_count=remaining,
+                    )
+                )
+                if len(instances) >= node_count:
+                    return instances
+            raise ProvisioningCapacityExhausted(
+                f"{region}: no availability zone has spot capacity left for {node_count - len(instances)} of "
+                f"{node_count} DB nodes"
+            )
+        except (ClientError, ProvisioningCapacityExhausted) as exc:
+            attach_failed_region(exc, region, configured)
+            self._terminate_instances(region, instances)
+            raise
+        except Exception:
+            self._terminate_instances(region, instances)
+            raise
+
+    def _spill_over_az_letters(self, region: str, configured: str) -> Iterator[str]:
+        """The configured AZ, then - looked up only when it runs out - the region's other AZs offering the DB type."""
+        yield configured
+        yield from AZResolver(self.params).spill_over_az_letters(region, self._instance_type)
+
+    @staticmethod
+    def _terminate_instances(region: str, instances: list) -> None:
+        if instances:
+            terminate_instances_by_id(region_name=region, instance_ids=[instance.instance_id for instance in instances])
 
 
 class OracleDBCluster(ClusterBase):

@@ -21,6 +21,7 @@ from sdcm.provision.aws.capacity_errors import ProvisioningCapacityExhausted, is
 from sdcm.provision.aws.spot_placement_score import get_scores, rank_az_letters_for_roles, rank_regions
 from sdcm.provision.common.fallback import is_spot_capacity_scoring_enabled
 from sdcm.sct_config import AWS_SUPPORTED_REGIONS
+from sdcm.sct_provision.common.utils import INSTANCE_PROVISION_SPOT_FLEET
 from sdcm.test_config import TestConfig
 from sdcm.utils.aws_peering import AwsVpcPeering
 from sdcm.utils.aws_region import AwsRegion
@@ -114,6 +115,22 @@ _INSTANCE_TYPE_PARAM_GATES: tuple[tuple[str, Callable[[object], bool]], ...] = (
     ("nemesis_grow_shrink_instance_type", _always),
     ("instance_type_vector_store", _has_vector_store),
 )
+
+
+def is_az_spill_over_enabled(params) -> bool:
+    """Return True when DB nodes may spill into another AZ once theirs runs out of spot capacity.
+
+    Only for `instance_provision: spot_fleet` with logical racks (`simulated_racks`): racks are then assigned by
+    node index, so nodes in another AZ keep the cluster's topology. When racks are AZs, a node in another AZ would
+    be in the wrong rack. AZ-bound features - placement groups, capacity reservations, dedicated hosts - turn it off.
+    """
+    return (
+        params.get("instance_provision") == INSTANCE_PROVISION_SPOT_FLEET
+        and (params.get("simulated_racks") or 0) > 0
+        and not params.get("use_placement_group")
+        and not params.get("use_capacity_reservation")
+        and not params.get("use_dedicated_host")
+    )
 
 
 class NoValidAvailabilityZoneError(Exception):
@@ -616,6 +633,20 @@ class AZResolver:
                 "Spot placement scores reordered AZ candidates in %s: %s -> %s", region_names[0], letters, ranked
             )
         return ranked
+
+    def spill_over_az_letters(self, region_name: str, instance_type: str) -> list[str]:
+        """AZ letters of `region_name` that DB nodes may spill into, in order: the configured ones excluded.
+
+        Keeps the AZs that offer `instance_type` and have an SCT subnet.
+        """
+        configured = self._configured_az_letters()
+        letters = self._common_supported_letters([region_name], configured, [instance_type])
+        aws_region = AwsRegion(region_name=region_name)
+        return [
+            letter
+            for letter in letters
+            if letter not in configured and aws_region.sct_subnet(region_az=f"{region_name}{letter}")
+        ]
 
     def _region_names(self) -> list[str]:
         if regions := getattr(self._params, "region_names", None):
