@@ -242,6 +242,21 @@ class CpuNotHighEnoughEvent(InformationalEvent):
         return super().msgfmt + ": message={0.message}"
 
 
+class PerfStepNoiseEvent(InformationalEvent):
+    """Per-node request-rate shape of one step of the gradual performance test (SCT-1768)."""
+
+    def __init__(self, step: str, shape: str, message: str, severity=Severity.NORMAL):
+        super().__init__(severity=severity)
+
+        self.step = step
+        self.shape = shape
+        self.message = message
+
+    @property
+    def msgfmt(self) -> str:
+        return super().msgfmt + ": step={0.step} shape={0.shape} {0.message}"
+
+
 class TestStepEvent(ContinuousEvent):
     def __init__(self, step, severity=Severity.NORMAL, publish_event=True):
         self.step = step

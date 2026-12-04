@@ -17,7 +17,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel
 
-from sdcm.sct_config.types import Boolean, DictOrStr, SctField, String
+from sdcm.sct_config.types import Boolean, DictOrStr, SctField, String, StringOrList
 
 
 class PerformanceConfigMixin(BaseModel):
@@ -66,6 +66,24 @@ class PerformanceConfigMixin(BaseModel):
         "workloads (e.g. UPDATE ... IF <cond>) that require existing rows to "
         "have a chance of applying; not needed for INSERT-based write "
         "workloads on a fresh table.",
+    )
+    perf_noise_slow_threshold: float = SctField(
+        gt=0,
+        lt=1,
+        description="Gradual performance test: a DB node is 'slow' in a step when its mean request rate "
+        "is more than this share below the fastest node's (0.10 = 10%).",
+    )
+    perf_noise_wobble_threshold: float = SctField(
+        gt=0,
+        lt=1,
+        description="Gradual performance test: a DB node 'wobbles' in a step when the standard deviation "
+        "of its request rate over the step is more than this share of its mean (0.03 = 3%).",
+    )
+    perf_noise_stop_after_step: StringOrList = SctField(
+        description="Gradual performance test: workload types (keys of perf_gradual_throttle_steps, e.g. "
+        "['read', 'read_disk_only']) whose test stops, with an error event, after a step whose per-node "
+        "request rate is not clean (a slow or wobbling node). Every step is classified and reported "
+        "whatever this option says.",
     )
     perf_simple_query_extra_command: String = SctField(
         description="Extra command line options to pass to perf_simple_query",

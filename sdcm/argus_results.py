@@ -124,6 +124,24 @@ class ReactorStallStatsResult(StaticGenericResultTable):
         ]
 
 
+class PerfStepNoiseResult(StaticGenericResultTable):
+    """Per-node request-rate shape of the steps of a gradual performance test, one row per step.
+
+    The columns are fixed, so a cluster of any size fits the same table.
+    """
+
+    class Meta:
+        name = ""  # set per workload by the test
+        description = "Per-node request-rate noise of each step: slow (behind the fastest node) or wobbling nodes"
+        Columns = [
+            ColumnMetadata(name="shape", unit="", type=ResultType.TEXT),
+            ColumnMetadata(name="slow nodes", unit="", type=ResultType.TEXT),
+            ColumnMetadata(name="wobbly nodes", unit="", type=ResultType.TEXT),
+            ColumnMetadata(name="spread", unit="%", type=ResultType.FLOAT, higher_is_better=False),
+            ColumnMetadata(name="max cv", unit="%", type=ResultType.FLOAT, higher_is_better=False),
+        ]
+
+
 class ManagerRestoreBenchmarkResult(StaticGenericResultTable):
     class Meta:
         name = "Regular L&S restore benchmark"

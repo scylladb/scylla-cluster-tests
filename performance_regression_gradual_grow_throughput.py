@@ -1,14 +1,17 @@
 import json
 import pathlib
+import statistics
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import List, Union
 
+from argus.client.generic_result import Status
 from performance_regression_test import PerformanceRegressionTest
+from sdcm.argus_results import PerfStepNoiseResult, submit_results_to_argus
 from sdcm.sct_events import Severity
-from sdcm.sct_events.system import TestFrameworkEvent
+from sdcm.sct_events.system import PerfStepNoiseEvent, TestFrameworkEvent
 from sdcm.utils.common import skip_optional_stage
 from sdcm.utils.decorators import latency_calculator_decorator
 from sdcm.utils.latency import analyze_hdr_percentiles, calculate_latency
@@ -66,6 +69,71 @@ def is_latte_command(stress_cmd: Union[str, list]) -> bool:
     if isinstance(stress_cmd, str):
         stress_cmd = [stress_cmd]
     return any("latte " in cmd and " run " in cmd for cmd in stress_cmd)
+
+
+# Per-node request rate of a step, as in the SCT-1768 scan of the archived i8g runs.
+NOISE_RATE_QUERY = "sum by(instance)(rate(scylla_transport_requests_served[1m]))"
+NOISE_SAMPLE_STEP = 30  # seconds between samples
+NOISE_EDGE = 120  # seconds trimmed at both ends of a step: ramp-up and ramp-down are not noise
+NOISE_MIN_SAMPLES = 4
+NOISE_TAGS = {(False, False): "ok", (True, False): "steady-slow", (False, True): "wobbly", (True, True): "wobbly-slow"}
+
+
+@dataclass
+class StepNoise:
+    shape: str  # clean | steady-slow | transient | cluster-wide
+    tags: dict[str, str]  # node -> ok | steady-slow | wobbly | wobbly-slow
+    means: dict[str, float]
+    cvs: dict[str, float]
+    spread: float  # (fastest - slowest) / fastest node mean
+    max_cv: float
+
+    def nodes_tagged(self, word: str) -> list[str]:
+        return sorted(node for node, tag in self.tags.items() if word in tag)
+
+    def describe(self) -> str:
+        best = max(self.means.values())
+        return " ".join(
+            f"{node}={self.tags[node]}({self.means[node] / best - 1:+.1%}, cv {self.cvs[node]:.1%})"
+            for node in sorted(self.tags)
+        )
+
+
+def classify_step_noise(
+    rates: dict[str, list[float]], slow_threshold: float, wobble_threshold: float
+) -> StepNoise | None:
+    """Name the shape of the per-node request-rate noise of one step. Pure: no I/O.
+
+    A node is slow when its mean rate is more than `slow_threshold` below the fastest node's, and
+    wobbly when stddev/mean of its rate is above `wobble_threshold`. The step is 'cluster-wide' when
+    every node wobbles, else 'transient' when any does, else 'steady-slow' when a node is slow with
+    a flat line, else 'clean'. Returns None when there is too little data to tell.
+    """
+    if not rates or any(len(samples) < NOISE_MIN_SAMPLES for samples in rates.values()):
+        return None
+    means = {node: statistics.fmean(samples) for node, samples in rates.items()}
+    if (best := max(means.values())) <= 0:
+        return None  # nothing was served at all: no load to judge
+    # A node that served nothing is slow; its flat zero line does not wobble.
+    cvs = {node: statistics.pstdev(rates[node]) / mean if mean > 0 else 0.0 for node, mean in means.items()}
+    tags = {node: NOISE_TAGS[means[node] < (1 - slow_threshold) * best, cvs[node] > wobble_threshold] for node in rates}
+    wobbly = [tag for tag in tags.values() if "wobbly" in tag]
+    if len(wobbly) == len(tags):
+        shape = "cluster-wide"
+    elif wobbly:
+        shape = "transient"
+    elif "steady-slow" in tags.values():
+        shape = "steady-slow"
+    else:
+        shape = "clean"
+    return StepNoise(
+        shape=shape,
+        tags=tags,
+        means=means,
+        cvs=cvs,
+        spread=(best - min(means.values())) / best,
+        max_cv=max(cvs.values()),
+    )
 
 
 class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
@@ -449,6 +517,69 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             return latency_results
         return {step: {"step": step, "legend": "", "cycles": []}}
 
+    def _query_step_rates(self, start: float, end: float) -> dict[str, list[float]]:
+        """Per-node request-rate samples between start and end, keyed 'node-<index>' like the latency columns."""
+        rates = {}
+        for entry in self.prometheus_db.query(NOISE_RATE_QUERY, start, end, scrap_metrics_step=NOISE_SAMPLE_STEP):
+            ip = entry["metric"].get("instance", "").strip("[]")
+            # A node that left the cluster during the step keeps its IP as its name, not its data dropped.
+            name = f"node-{node.name.split('-')[-1]}" if (node := self.db_cluster.get_node_by_ip(ip)) else ip
+            rates[name] = [float(value) for _, value in entry["values"] if value.lower() != "nan"]
+        return rates
+
+    def _report_step_noise(self, workload_type: str, step: str, start: float, end: float) -> tuple[dict, bool]:
+        """Classify the per-node request rate of a finished step and report it (SCT-1768).
+
+        Publishes one PerfStepNoiseEvent and one Argus row. Returns the step's summary entry and
+        whether to stop the test: only when the workload is in 'perf_noise_stop_after_step' and the
+        step is not clean. A step that cannot be classified is reported as such and never stops the test.
+        """
+        try:
+            if not self.prometheus_db:
+                raise ValueError("no monitor to query")
+            if end - start <= 2 * NOISE_EDGE:
+                raise ValueError(f"the step ran {end - start:.0f}s, too short to trim {NOISE_EDGE}s at both ends")
+            rates = self._query_step_rates(start + NOISE_EDGE, end - NOISE_EDGE)
+            noise = classify_step_noise(
+                rates, self.params.get("perf_noise_slow_threshold"), self.params.get("perf_noise_wobble_threshold")
+            )
+            if noise is None:
+                raise ValueError(f"too little data: samples per node { ({n: len(s) for n, s in rates.items()}) }")
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("Step %s: per-node noise not classified: %s", step, exc)
+            PerfStepNoiseEvent(step=step, shape="not-classified", message=str(exc), severity=Severity.WARNING).publish()
+            return {"shape": "not-classified", "reason": str(exc)}, False
+
+        PerfStepNoiseEvent(step=step, shape=noise.shape, message=noise.describe()).publish()
+        slow, wobbly = ", ".join(noise.nodes_tagged("slow")), ", ".join(noise.nodes_tagged("wobbly"))
+        spread, max_cv = round(noise.spread * 100, 2), round(noise.max_cv * 100, 2)
+        try:
+            table = PerfStepNoiseResult()
+            table.name = f"{workload_type} - per-node noise"
+            for column, value in (
+                ("shape", noise.shape),
+                ("slow nodes", slow),
+                ("wobbly nodes", wobbly),
+                ("spread", spread),
+                ("max cv", max_cv),
+            ):
+                table.add_result(column=column, row=step, value=value, status=Status.UNSET)
+            submit_results_to_argus(self.test_config.argus_client(), table)
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("Step %s: failed to send the per-node noise to Argus: %s", step, exc)
+
+        stop = noise.shape != "clean" and workload_type in (self.params.get("perf_noise_stop_after_step") or [])
+        if stop:
+            PerfStepNoiseEvent(
+                step=step,
+                shape=noise.shape,
+                message=f"stopping the test, the remaining steps are skipped (perf_noise_stop_after_step "
+                f"has '{workload_type}'): {noise.describe()}",
+                severity=Severity.ERROR,
+            ).publish()
+        summary = {"shape": noise.shape, "tags": noise.tags, "spread_pct": spread, "max_cv_pct": max_cv}
+        return summary, stop
+
     def run_step(self, stress_cmds, step_params, step_duration):
         """
         Run a single stress step with parameters from step_params dict.
@@ -463,6 +594,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         """
         results = []
         stress_queue = []
+        load_start = time.time()
         for stress_cmd in stress_cmds:
             params = {"round_robin": True, "stats_aggregate_cmds": False}
             stress_cmd_to_run = stress_cmd
@@ -483,6 +615,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         for stress in stress_queue:
             results.extend(self.get_stress_results(queue=stress, store_results=False))
             self.log.debug("One c-s command results: %s", results[-1])
+        load_end = time.time()
         # NOTE: the returned 'hdr_tags' will be used by the 'latency_calculator_decorator' decorator.
         # Every stress thread derives its own tags from the command it actually runs, which is the
         # only place the tags of a step can come from: they are tool specific (cassandra-stress
@@ -494,7 +627,10 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             dict.fromkeys(tag for queue in stress_queue for tag in (getattr(queue, "hdr_tags", None) or []))
         )
         self.log.debug("HDR tags of the step, collected from %s stress queue(s): %s", len(stress_queue), hdr_tags)
-        return results, {"hdr_tags": hdr_tags}
+        # 'load_window' is when the load ran, for the noise check: the step loop sees only the whole
+        # decorated call, which also covers the decorator's screenshots and HDR collection, and the
+        # decorator does not return its own window.
+        return results, {"hdr_tags": hdr_tags, "load_window": (load_start, load_end)}
 
     def drop_keyspace(self, keyspace_name):
         self.log.debug(f"Drop keyspace {keyspace_name}")
@@ -644,7 +780,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
                     legend=f"Gradual test step {current_throttle_step} op/s", cycle_name=current_throttle_step
                 )
             )(self.run_step)
-            results, _ = run_step(
+            results, step_info = run_step(
                 stress_cmds=workload.cs_cmd_tmpl,
                 step_params=step_params,
                 step_duration=step_duration,
@@ -655,7 +791,13 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             summary_result[current_throttle_step].update(
                 {"ops_rate": self._aggregate_ops_rate(results, num_loaders, len(workload.cs_cmd_tmpl))}
             )
+            noise_summary, stop = self._report_step_noise(
+                workload.workload_type, current_throttle_step, *step_info["load_window"]
+            )
+            summary_result[current_throttle_step]["noise"] = noise_summary
             total_summary.update(summary_result)
+            if stop:
+                break
             if workload.drop_keyspace:
                 self.drop_keyspace(keyspace_name=workload.test_keyspace)
             # We want 3 minutes (180 sec) wait between steps.
