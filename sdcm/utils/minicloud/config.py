@@ -203,6 +203,9 @@ class MinicloudConfig:
     # one has to be prepared separately - a resource created in one region is invisible
     # from another, exactly as on real AWS.
     regions: List[str] = dataclasses.field(default_factory=lambda: list(AWS_SUPPORTED_REGIONS))
+    # Scopes minicloud reports as having no capacity (`[spot:|on-demand:]<region or zone>`),
+    # set by prepare_regions(); empty leaves every scope with capacity.
+    exhausted_capacity: List[str] = dataclasses.field(default_factory=list)
     default_region: str = MINICLOUD_DEFAULT_REGION
     gcp_project: str = MINICLOUD_GCP_PROJECT_DEFAULT
     gcs_bucket: str = ""
@@ -364,6 +367,7 @@ class MinicloudConfig:
             container_name=container_name,
             s3_passthrough_buckets=s3_passthrough_buckets,
             regions=resolve_minicloud_regions(params),
+            exhausted_capacity=_param_as_list(params, "minicloud_exhausted_capacity"),
             default_region=resolve_minicloud_default_region(params),
             gcp_project=gcp_project,
             gcs_bucket=gcs_bucket,

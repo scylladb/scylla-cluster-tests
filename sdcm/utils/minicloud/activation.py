@@ -81,6 +81,26 @@ def set_minicloud_endpoint_env(endpoint: str, backend: str, ca_bundle: str | Non
             os.environ["REQUESTS_CA_BUNDLE"] = ca_bundle
 
 
+def set_minicloud_exhausted_capacity(scopes: list[str], endpoint: str | None = None) -> None:
+    """Tell minicloud which AWS scopes have no capacity; ``[]`` restores them all.
+
+    A scope is ``[spot:|on-demand:]<region or zone>``. Callable mid-test too, to change
+    capacity between steps. The reply must echo the list back: on an image without the
+    endpoint an unsigned PUT of that path reaches S3 instead, which can answer 200.
+    """
+    url = f"{(endpoint or get_minicloud_endpoint()).rstrip('/')}/minicloud/capacity"
+    response = create_retry_session(retries=0).put(url, json=scopes, timeout=10)
+    try:
+        echoed = response.json()
+    except ValueError:
+        echoed = None
+    if response.status_code != 200 or echoed != scopes:
+        raise MinicloudError(
+            f"minicloud did not set the exhausted capacity {scopes} (HTTP {response.status_code}: "
+            f"{response.text[:300]}). The image needs /minicloud/capacity (scylladb/minicloud#456)"
+        )
+
+
 def validate_minicloud_params(params) -> None:
     """Fail fast when a minicloud run is missing the configurations/minicloud.yaml overlay.
 
