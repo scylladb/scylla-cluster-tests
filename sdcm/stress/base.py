@@ -102,13 +102,17 @@ class DockerBasedStressThread:
     def _run_stress(self, loader, loader_idx, cpu_idx):
         raise NotImplementedError()
 
+    @property
+    def results_timeout(self) -> int:
+        """Seconds to wait for the stress tasks to end: their hard timeout, the shutdown, and a margin."""
+        return self.hard_timeout + self.shutdown_timeout + 120
+
     def get_results(self):
         results = []
-        timeout = self.hard_timeout + self.shutdown_timeout + 120
         LOGGER.debug(
             "Wait for %d stress tasks results on worker pool of size %d", len(self.results_futures), self.max_workers
         )
-        for future in concurrent.futures.as_completed(self.results_futures, timeout=timeout):
+        for future in concurrent.futures.as_completed(self.results_futures, timeout=self.results_timeout):
             results.append(future.result())
 
         return results
