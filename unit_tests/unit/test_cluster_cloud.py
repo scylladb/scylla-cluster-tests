@@ -5,8 +5,15 @@ import inspect
 import pytest
 from unittest.mock import MagicMock, patch
 
+<<<<<<< HEAD
 from sdcm.xcloud.api_client import ScyllaCloudAPIClient
 from sdcm.cluster import BaseNode
+||||||| parent of b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)
+from sdcm.cloud_api_client import ScyllaCloudAPIClient
+=======
+from sdcm.cloud_api_client import ScyllaCloudAPIClient
+from sdcm.cluster import BaseNode
+>>>>>>> b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)
 from sdcm.cluster_cloud import (
     xcloud_super_if_supported,
     ScyllaCloudCluster,

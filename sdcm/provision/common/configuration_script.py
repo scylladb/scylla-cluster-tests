@@ -123,6 +123,7 @@ class ConfigurationScriptBuilder(AttrBuilder, metaclass=abc.ABCMeta):
         # 5. Make sure that whenever you use "cat <<EOF >>/file", make sure that EOF has no spaces in front of it
         script = ""
 
+<<<<<<< HEAD
         if self.disable_guest_firewall:
             # first thing on the node: an image whose firewall accepts nothing but SSH looks
             # exactly like a broken network to everything that comes after (SCT-479)
@@ -130,6 +131,14 @@ class ConfigurationScriptBuilder(AttrBuilder, metaclass=abc.ABCMeta):
         # after the firewall is down, and before the re-run exits below: it has to run on every boot path
         script += apply_cve_2026_98432_mitigation()
 
+||||||| parent of b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)
+=======
+        if self.disable_guest_firewall:
+            # first thing on the node: an image whose firewall accepts nothing but SSH looks
+            # exactly like a broken network to everything that comes after (SCT-479)
+            script += disable_firewall()
+
+>>>>>>> b6d7db472 (fix(oci): keep the guest firewall disabled across reboots)
         script += configure_backoff_timeout()
         if self.logs_transport == "syslog-ng":
             script += configure_syslogng_destination_conf(
