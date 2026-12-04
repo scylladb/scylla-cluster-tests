@@ -70,6 +70,7 @@ confirm it. In CI, never run code from the pull request: trace it in the code in
 2. **Error handling**: No empty `except` blocks, appropriate use of `silence()`, context in error messages
 3. **Code style**: Google docstrings on new public methods, no `as any` / type suppression
 4. **Tests**: New logic has corresponding tests in `unit_tests/`, pytest style (not unittest); a diff under `unit_tests/unit/` meets the Success Criteria of the `writing-unit-tests` skill, and integration tests follow `writing-integration-tests` (SKILL.md Check 5)
+5. **Test isolation**: For each changed or new unit test, fixture, or `conftest.py`, name what the test creates or changes that outlives it, and what restores it: an autouse fixture of `unit_tests/unit/conftest.py`, or the test. For new process-wide state under `sdcm/`, name the fixture that resets it. State with no restore is a finding. In a local review, prove it with the random-order commands of `references/test-isolation.md` (SKILL.md Check 13)
 
 **Exit criteria**: All convention checks pass or violations are flagged with specific line references.
 

@@ -30,6 +30,12 @@ in order, so that a reader sees which pass found what.
 - Does an error path hide the error? A bare `except` and an ignored return
   value both hide a failure.
 - Does a test assert the behavior, or only the implementation?
+- Does a test leave state behind that `unit_tests/unit/conftest.py` does not
+  restore: a class attribute, a module global, a running thread, an
+  import-time statement, a module-scoped fixture, or any state in an
+  integration test? Does new class-level or module-level state in `sdcm/` have
+  a fixture that resets it? The victim is a test in another module, in an
+  order that changes with the xdist worker split.
 
 ## Pass 2 — Security
 

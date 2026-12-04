@@ -9,7 +9,8 @@ write `class Test*` groups, `unittest.TestCase` subclasses, `setUp()`, or
 ### Fixtures and Parametrize
 
 Use `@pytest.fixture` for setup and teardown, and get the fixture through a
-function parameter. Use `scope="module"` for expensive setup. Put the fixtures
+function parameter. Use `scope="module"` for expensive setup that the tests
+only read. Put the fixtures
 that many modules share in `unit_tests/conftest.py`. Use
 `@pytest.mark.parametrize` to test more than one input.
 
@@ -26,6 +27,17 @@ that you add or change. The path is relative to `unit_tests/`. Run
 `uv run sct.py unit-tests` before you open the pull request. Run the
 integration tests with `uv run sct.py integration-tests`.
 
+### Restore What a Test Changes
+
+A unit test restores everything it changes, and passes alone, in random order,
+and under xdist. `unit_tests/unit/conftest.py` restores `os.environ`, the
+`Singleton` registry, `TestConfig`, and `FakeRemoter.result_map` after each
+test under `unit_tests/unit/`. Set every other class attribute and module
+global with `monkeypatch` or `patch`, and stop each thread, remoter, or
+executor that the test starts. Process-wide state that a change adds to
+`sdcm/` gets an autouse fixture in that conftest that resets it. The full list
+is in `skills/code-review/references/test-isolation.md`.
+
 ### A Test for New Logic
 
 New logic gets a unit test that asserts its behavior. A bug fix gets a test
@@ -34,5 +46,5 @@ bug.
 
 Sources: the former `AGENTS.md` section Unit Testing Guidelines,
 `skills/writing-unit-tests/SKILL.md`, `skills/writing-integration-tests/SKILL.md`,
-`skills/code-review/SKILL.md` check 5, and the code: 349 test modules with
+`skills/code-review/SKILL.md` checks 5 and 13, and the code: 349 test modules with
 top-level test functions.

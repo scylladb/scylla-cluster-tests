@@ -4,8 +4,9 @@ description: >-
   Reviews SCT pull requests for correctness and SCT conventions. Use when
   reviewing a PR or a diff, a method signature change (override
   compatibility), imports, backend impact and provision labels, the
-  trigger-matrix arch after a DB instance type change, or per-node loops in
-  cluster setup or teardown.
+  trigger-matrix arch after a DB instance type change, per-node loops in
+  cluster setup or teardown, or cross-test state leaks in unit tests and
+  new process-wide state in `sdcm/`.
 ---
 
 # Code Review for SCT
@@ -173,6 +174,7 @@ Real incident: `sdcm/monitorstack/__init__.py` imported `logcollector` for verif
 - Valid types: `ci`, `docs`, `feature`, `fix`, `improvement`, `perf`, `refactor`, `revert`, `style`, `test`, `unit-test`, `build`, `chore`
 - Scope minimum 3 chars, subject 10-120 chars, body minimum 30 chars
 - A bug fix states its root cause in the commit body and the PR description: the mechanism, the code path, and the evidence
+- A test-isolation fix names the state that leaked, and the test that failed because of it when one failed
 
 ### Check 9: HTTP Resilience & Retry Patterns
 
@@ -224,6 +226,28 @@ paths (`tearDown`, `stop_resources*`, `clean_resources`, `destroy()`, `get_backt
   empty cluster, and the worker cap of `run_func_parallel`
 - Detail, the known instances, and the traps: [serial-node-loops.md](references/serial-node-loops.md)
 
+### Check 13: Cross-Test State Leaks
+
+**Trigger**: PR changes a test, a fixture, or a `conftest.py` under `unit_tests/`, or adds state under `sdcm/` that
+lives between tests: a module-level or class-level mutable container, a write to `os.environ`, a `Singleton`, a cache, or a class
+that stores the caller's `dict` or `list`.
+
+- [ ] For each changed test and fixture: what does it create or change that outlives the test, and what restores it?
+- [ ] Do the autouse fixtures of `unit_tests/unit/conftest.py` restore it? They restore `os.environ`, the `Singleton`
+  registry, `TestConfig`, and `FakeRemoter.result_map` after each test under `unit_tests/unit/`
+- [ ] Everything else the test restores itself, even when it fails (`monkeypatch`, `patch`, cleanup after `yield`,
+  a finalizer): other class attributes and module globals, import-time statements, `module` and `session` fixtures,
+  state inside a singleton that existed before the test, logging, and all state in `unit_tests/integration/`
+- [ ] Is each thread, runner, pinger, or executor that it starts stopped?
+- [ ] Does it use a fixed path outside `tmp_path`, a fixed port, or a fixed name that two xdist workers share?
+- [ ] Does it read what another test of the module created, or clear shared state it does not own, such as the whole
+  `Singleton` registry?
+- [ ] For new state in `sdcm/` that lives between tests: which fixture resets it? A list that an instance created for each test holds needs none
+
+A traced leak with a test that fails because of it is 🚫. A traced leak with no victim today is 🔧. One that you did not
+prove is ❓, and names the state and the test that could see it.
+The full list of state, the commands that prove a leak, and the known incidents: [test-isolation.md](references/test-isolation.md)
+
 ## Reference Index
 
 | File | Content |
@@ -231,6 +255,7 @@ paths (`tearDown`, `stop_resources*`, `clean_resources`, `destroy()`, `get_backt
 | [review-checklist.md](references/review-checklist.md) | Full review checklist with per-check details and examples |
 | [common-issues.md](references/common-issues.md) | Catalog of real incidents with root cause analysis and prevention |
 | [serial-node-loops.md](references/serial-node-loops.md) | Check 12: serial per-node loops, the `ParallelObject` traps, and the known instances |
+| [test-isolation.md](references/test-isolation.md) | Check 13: cross-test state leaks in unit tests and the known incidents |
 | [writing-review-comments.md](references/writing-review-comments.md) | Severity tags, comment layout, and the review summary |
 
 | Workflow | Purpose |
@@ -254,5 +279,6 @@ A complete code review:
 - [ ] Trigger-matrix arch checked — DB instance/arch changes are reflected in `configurations/triggers/*.yaml`
 - [ ] Spec compliance checked — when the PR carries a flow directory, the change matches its `spec.md`
 - [ ] Per-node loops checked — independent blocking I/O over the nodes, on setup or teardown paths, runs in parallel, or a comment says why it stays serial
+- [ ] Test isolation checked — each change a unit test makes to shared state is restored, by the unit conftest or by the test, everything it starts is stopped, and new process-wide state in `sdcm/` has a fixture that resets it
 - [ ] Each finding proven, or tagged ❓ question
 - [ ] One review posted, with inline comments and the outcome of each `REVIEW.md` pass
