@@ -241,7 +241,7 @@ class BaseCassandraCluster:
     def update_seed_provider(self):
         pass
 
-    def validate_seeds_on_all_nodes(self):
+    def validate_seeds_on_node(self, node):
         pass
 
     def set_seeds(self, wait_for_timeout=300, first_only=False):

@@ -150,7 +150,7 @@ class DummyDbCluster(BaseCluster, BaseScyllaCluster):
     def wait_for_init(self, *_, node_list=None, verbose=False, timeout=None, **__):
         pass
 
-    def validate_seeds_on_all_nodes(self):
+    def validate_seeds_on_node(self, node):
         pass
 
     def start_nemesis(self):

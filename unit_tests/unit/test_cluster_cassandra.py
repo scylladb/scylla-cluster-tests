@@ -106,7 +106,7 @@ def test_update_seed_provider_is_noop(cassandra_cluster):
 
 
 def test_validate_seeds_is_noop(cassandra_cluster):
-    cassandra_cluster.validate_seeds_on_all_nodes()
+    cassandra_cluster.validate_seeds_on_node(node=None)
 
 
 @pytest.mark.parametrize(
