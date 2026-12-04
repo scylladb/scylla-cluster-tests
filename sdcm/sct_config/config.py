@@ -55,8 +55,9 @@ from sdcm.sct_config.defaults import (
 from sdcm.sct_config.helpers import (
     DOCKER_RACK_ARG_MIN_VERSION,
     _load_docker_images_defaults_cached,
-    _nested_env_subkey,
     merge_dicts_append_strings,
+    nested_env_key_path,
+    set_nested_env_value,
     simulated_racks_enabled,
 )
 from sdcm.sct_config.mixins import CONFIG_GROUPS
@@ -1535,25 +1536,25 @@ class SCTConfiguration(*CONFIG_GROUPS):
                 # same sub-key, "__" deterministically wins (last-write-wins below) --
                 # independent of os.environ's iteration order.
                 nested_keys = [
-                    (key, sub_key)
+                    (key, path)
                     for sep in NESTED_ENV_SEPARATORS
                     for key in os.environ
-                    if (sub_key := _nested_env_subkey(key, field_env, sep)) is not None
+                    if (path := nested_env_key_path(key, field_env, sep)) is not None
                 ]
                 if nested_keys:
                     list_value = []
                     dict_value = {}
-                    for key, nest_key in nested_keys:
+                    for key, path in nested_keys:
                         nested_value = os.environ.get(key)
                         if isinstance(nested_value, str):
                             nested_value = nested_value.strip()
-                        if nest_key.isdigit():
-                            list_value.insert(int(nest_key), nested_value)
+                        if len(path) == 1 and path[0].isdigit():
+                            list_value.insert(int(path[0]), nested_value)
                         else:
-                            dict_value[nest_key] = nested_value
+                            set_nested_env_value(dict_value, path, nested_value, key)
                     current_value = environment_vars.get(field_name)
                     if current_value and isinstance(current_value, dict):
-                        current_value.update(dict_value)
+                        anyconfig.merge(current_value, dict_value, ac_merge=anyconfig.MS_DICTS)
                     else:
                         environment_vars[field_name] = list_value or dict_value
 
