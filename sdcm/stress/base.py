@@ -27,6 +27,8 @@ from sdcm.utils.docker_remote import RemoteDocker
 
 LOGGER = logging.getLogger(__name__)
 
+MAX_TIMEOUT_EXTENSION_SEC = 15 * 60
+
 ParseResults = tuple[list[dict], dict[str, list[tuple[Severity, str]]]]
 
 
@@ -47,10 +49,10 @@ class DockerBasedStressThread:
         self.loader_set: BaseLoaderSet = loader_set
         self.stress_cmd = stress_cmd
         self.timeout = timeout
-        # prolong timeout by 10% to avoid killing stress process
-        self.hard_timeout = self.timeout + int(self.timeout * 0.1)
-        # prolong soft timeout by 5%
-        self.soft_timeout = self.timeout + int(self.timeout * 0.05)
+        # The cap makes sure that SCT kills a long stress command that hangs after its
+        # duration before the 60-minute TEST_WARMUP_TEARDOWN part of the test ends.
+        self.hard_timeout = self.timeout + min(int(self.timeout * 0.1), MAX_TIMEOUT_EXTENSION_SEC)
+        self.soft_timeout = self.timeout + min(int(self.timeout * 0.05), MAX_TIMEOUT_EXTENSION_SEC // 2)
 
         self.stress_num = stress_num
         self.node_list = node_list or []

@@ -13,6 +13,7 @@
 
 import pytest
 
+from sdcm.stress.base import DockerBasedStressThread
 from sdcm.stress_thread import (
     CassandraStressThread,
     apply_gemini_stress_duration,
@@ -343,6 +344,22 @@ def test_apply_gemini_stress_duration(original_cmd, stress_duration, expected_cm
 )
 def test_extract_gemini_seed(gemini_cmd, expected_seed):
     assert extract_gemini_seed(gemini_cmd) == expected_seed
+
+
+@pytest.mark.parametrize(
+    "timeout, hard_timeout, soft_timeout",
+    (
+        pytest.param(1200, 1200 + 120, 1200 + 60, id="short_stress_keeps_percent_extension"),
+        pytest.param(9000, 9000 + 900, 9000 + 450, id="percent_extension_equals_cap"),
+        pytest.param(1440 * 60 + 600, 1440 * 60 + 600 + 900, 1440 * 60 + 600 + 450, id="24h_stress_capped"),
+    ),
+)
+def test_docker_based_stress_thread_timeouts_cap_extension(timeout, hard_timeout, soft_timeout):
+    stress_thread = DockerBasedStressThread(
+        loader_set=None, stress_cmd="", timeout=timeout, params={"cluster_backend": "docker"}
+    )
+    assert stress_thread.hard_timeout == hard_timeout
+    assert stress_thread.soft_timeout == soft_timeout
 
 
 @pytest.mark.parametrize(
