@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from sdcm import cluster
 from sdcm.cluster import BaseNode, BaseScyllaCluster, NodeSetupFailed
 
 KHO_SETUP_OUTPUT = (
@@ -26,13 +27,26 @@ KHO_SETUP_OUTPUT = (
     "Kexec HandOver is enabled in the running kernel. ScyllaDB will not start until the machine is rebooted with "
     "kho=off on the kernel command line, which scylla_kernel_memory_setup adds.\n"
 )
+DISABLE_SCYLLA = "sudo systemctl disable scylla-server.service"
+ENABLE_SCYLLA = "sudo systemctl enable scylla-server.service"
 
 
-def _node(mounts: str = "", setup_output: str = "", cmdline: str = "") -> BaseNode:
+@pytest.fixture(autouse=True)
+def record_kallsyms_map_saves(monkeypatch):
+    monkeypatch.setattr(cluster, "save_kallsyms_map", lambda node: node.events.append("save_kallsyms_map"))
+
+
+def _node(
+    mounts: str = "", setup_output: str = "", cmdline: str = "", print_kernel_callstack: bool = False
+) -> BaseNode:
     node = MagicMock(spec=BaseNode)
     node.log = logging.getLogger("test_node")
     node.parent_cluster = MagicMock()
-    node.parent_cluster.params.get.side_effect = {"append_scylla_setup_args": "", "unified_package": None}.get
+    node.parent_cluster.params.get.side_effect = {
+        "append_scylla_setup_args": "",
+        "unified_package": None,
+        "print_kernel_callstack": print_kernel_callstack,
+    }.get
     node.is_service_exists.return_value = False
     node._run_scylla_setup_with_dns_retry = MagicMock(return_value=MagicMock(stdout=setup_output, stderr=""))
     node._append_minicloud_no_io_setup = MethodType(BaseNode._append_minicloud_no_io_setup, node)
@@ -89,15 +103,30 @@ def test_scylla_setup_does_not_reboot_when_kho_is_off():
     node.scylla_setup([], "eth0")
 
     node.reboot.assert_not_called()
+    assert DISABLE_SCYLLA not in node.events
 
 
-def test_scylla_setup_reboots_before_enabling_scylla_when_kho_is_enabled():
+def test_scylla_setup_reboots_with_scylla_disabled_when_kho_is_enabled():
+    """Scylla must not start on the reboot: on minicloud SCT copies io_properties.yaml only after it."""
     node = _node(setup_output=KHO_SETUP_OUTPUT, cmdline="BOOT_IMAGE=/vmlinuz root=/dev/sda1 kho=off\n")
 
     node.scylla_setup([], "eth0")
 
     node.reboot.assert_called_once_with(hard=False)
-    assert node.events.index("reboot") < node.events.index("sudo systemctl enable scylla-server.service")
+    assert node.events.index(DISABLE_SCYLLA) < node.events.index("reboot") < node.events.index(ENABLE_SCYLLA)
+    assert "save_kallsyms_map" not in node.events
+
+
+def test_scylla_setup_saves_the_kallsyms_map_of_the_new_boot():
+    node = _node(
+        setup_output=KHO_SETUP_OUTPUT,
+        cmdline="BOOT_IMAGE=/vmlinuz root=/dev/sda1 kho=off\n",
+        print_kernel_callstack=True,
+    )
+
+    node.scylla_setup([], "eth0")
+
+    assert node.events.index("reboot") < node.events.index("save_kallsyms_map") < node.events.index(ENABLE_SCYLLA)
 
 
 def test_scylla_setup_fails_when_kho_is_still_enabled_after_the_reboot():
@@ -106,7 +135,7 @@ def test_scylla_setup_fails_when_kho_is_still_enabled_after_the_reboot():
     with pytest.raises(NodeSetupFailed, match="Kexec HandOver is still enabled after the reboot"):
         node.scylla_setup([], "eth0")
 
-    assert "sudo systemctl enable scylla-server.service" not in node.events
+    assert ENABLE_SCYLLA not in node.events
 
 
 @pytest.mark.parametrize(

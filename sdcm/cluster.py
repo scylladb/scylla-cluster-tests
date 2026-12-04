@@ -3653,6 +3653,8 @@ class BaseNode(AutoSshContainerMixin):
     def _reboot_to_disable_kho(self):
         """Reboot so the kho=off that scylla_setup added takes effect, else scylla_prepare refuses to start Scylla."""
         self.log.info("scylla_setup added kho=off to the kernel command line, rebooting the node to apply it")
+        # scylla_setup enabled scylla-server, but SCT must finish the node setup before the first start
+        self.remoter.run("sudo systemctl disable scylla-server.service")
         self.reboot(hard=False)
         cmdline = self.remoter.run("cat /proc/cmdline").stdout
         if "kho=off" not in cmdline.split():
@@ -3660,6 +3662,8 @@ class BaseNode(AutoSshContainerMixin):
                 node=self,
                 error_msg=f"Kexec HandOver is still enabled after the reboot, kernel command line: {cmdline.strip()}",
             )
+        if self.parent_cluster.params.get("print_kernel_callstack"):
+            save_kallsyms_map(node=self)
 
     def _append_minicloud_no_io_setup(self, args: str) -> str:
         """Add --no-io-setup on minicloud: iotune on an emulated disk measures the host page cache."""
