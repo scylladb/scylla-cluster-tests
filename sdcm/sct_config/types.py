@@ -25,7 +25,7 @@ import re
 from typing import List, Union
 
 import yaml
-from pydantic import BaseModel, Field, RootModel, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, RootModel, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic.functional_validators import BeforeValidator
 from pydantic.types import confloat
@@ -353,6 +353,68 @@ class GrafanaPanelScreenshot(BaseModel):
     def name(self) -> str:
         slug = "-".join(filter(None, (self.dashboard_title, self.panel_title))).lower()
         return re.sub(r"[^\w\-]", "_", slug)
+
+
+class LabHostsFromLabel(BaseModel):
+    """`count` different Jenkins agents that carry `label`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(description="A Jenkins label")
+    count: PositiveInt = Field(default=1, description="How many different agents with the label")
+
+
+LabHost = str | LabHostsFromLabel  # str: a Jenkins node name, or "runner" (the agent the run is on)
+
+
+class LabHosts(BaseModel):
+    """The Jenkins agents that a lab run holds for each role.
+
+    YAML example::
+
+        lab_hosts:
+          db:      [{label: lab-baremetal, count: 3}]
+          loader:  [runner, {label: lab-baremetal}]
+          monitor: [runner]
+    """
+
+    model_config = ConfigDict(extra="forbid")  # a misspelled role must fail, not drop its hosts
+
+    db: list[LabHost]
+    loader: list[LabHost]
+    monitor: list[LabHost] = []
+
+    @field_validator("db", "loader", "monitor")
+    @classmethod
+    def _no_hash_in_entries(cls, value: list[LabHost]) -> list[LabHost]:
+        for entry in value:
+            name = entry if isinstance(entry, str) else entry.label
+            if "#" in name:
+                raise ValueError(f"lab_hosts entry {name!r} holds '#', which get-lab-hosts keeps for its own suffixes")
+        return value
+
+    def host_count(self, role: str) -> int:
+        """The hosts of a role, a label entry counting `count`."""
+        return sum(1 if isinstance(entry, str) else entry.count for entry in getattr(self, role))
+
+    def entries(self) -> dict[str, list[str]]:
+        """One entry per host for each role, as the Jenkins hold step reads them.
+
+        A label entry expands to `<label>#<role><n>`, numbered per role, so each one holds its own agent.
+        A node name, and `runner`, stays as written: the same entry in two roles is the same host.
+        """
+        result = {}
+        for role in ("db", "loader", "monitor"):
+            hosts, index = [], 0
+            for entry in getattr(self, role):
+                if isinstance(entry, str):
+                    hosts.append(entry)
+                    continue
+                for _ in range(entry.count):
+                    index += 1
+                    hosts.append(f"{entry.label}#{role}{index}")
+            result[role] = hosts
+        return result
 
 
 def dict_or_str_or_pydantic(value: dict | str | BaseModel | None) -> dict | BaseModel | None:
