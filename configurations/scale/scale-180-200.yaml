@@ -17,3 +17,12 @@ cluster_health_check: false
 use_scylla_doctor_on_failure: false
 
 backtrace_decoding: false
+
+# Scylla defaults to 256 vnodes per node: 46K-51K token ranges at 180-200 nodes. User keyspaces
+# use tablets, which ignore num_tokens, but system_distributed and system_traces still use vnodes,
+# and every node join or removal builds a CDC generation with one entry per vnode in the cluster.
+# Use 16 vnodes per node to shrink the CDC generations, the repair ranges of those keyspaces and
+# the token metadata rebuilt on each topology change. num_tokens is fixed when a node first joins,
+# so every node gets it from the start, including the ones added to grow the cluster.
+append_scylla_yaml:
+  num_tokens: 16
