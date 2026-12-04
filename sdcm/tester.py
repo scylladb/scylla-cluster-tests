@@ -301,25 +301,29 @@ def teardown_on_exception(method):
     def wrapper(*args, **kwargs):
         try:
             return method(*args, **kwargs)
-        except Exception as exc:
-            # Provisioning errors are always forced to CRITICAL to trigger
-            # EventsAnalyzer interrupts (exc.severity is NOT preserved for them).
-            # Non-provisioning exceptions forward exc.severity when present;
-            # otherwise leave as None so TestFrameworkEvent defaults to ERROR.
-            if isinstance(exc, (ProvisionError, ProvisionUnrecoverableError)):
-                severity = Severity.CRITICAL
-            else:
-                severity = getattr(exc, "severity", None)
-            TestFrameworkEvent(
-                source=args[0].__class__.__name__,
-                source_method="SetUp",
-                exception=exc,
-                severity=severity,
-            ).publish_or_dump()
-            # A spot preemption that reached setUp is final - the on-demand fallback already had its chance - so
-            # report it as one: `spot-retry-decision` only reads SpotTerminationEvent (SCT-707).
-            if preemption := _chained_preemption(exc):
-                SpotTerminationEvent(node="provisioning", message=str(preemption)).publish_or_dump()
+        except (Exception, CriticalTestFailure) as exc:
+            # The SIGUSR2 handler raises CriticalTestFailure once a CRITICAL event killed the test, and that event is
+            # already published and the failure recorded. unittest skips tearDown after a failed setUp, so this is
+            # where it runs for a test killed during setUp (SCT-1734).
+            if not isinstance(exc, CriticalTestFailure):
+                # Provisioning errors are always forced to CRITICAL to trigger
+                # EventsAnalyzer interrupts (exc.severity is NOT preserved for them).
+                # Non-provisioning exceptions forward exc.severity when present;
+                # otherwise leave as None so TestFrameworkEvent defaults to ERROR.
+                if isinstance(exc, (ProvisionError, ProvisionUnrecoverableError)):
+                    severity = Severity.CRITICAL
+                else:
+                    severity = getattr(exc, "severity", None)
+                TestFrameworkEvent(
+                    source=args[0].__class__.__name__,
+                    source_method="SetUp",
+                    exception=exc,
+                    severity=severity,
+                ).publish_or_dump()
+                # A spot preemption that reached setUp is final - the on-demand fallback already had its chance - so
+                # report it as one: `spot-retry-decision` only reads SpotTerminationEvent (SCT-707).
+                if preemption := _chained_preemption(exc):
+                    SpotTerminationEvent(node="provisioning", message=str(preemption)).publish_or_dump()
             TEST_LOG.exception("Exception in %s. Will call tearDown", method.__name__)
             # Try to initialize Argus if it hasn't been done yet, so the failure
             # is reported with proper TEST_ERROR status.
