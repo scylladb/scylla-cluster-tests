@@ -59,6 +59,7 @@ from sdcm.utils.issues import SkipPerIssues
 from sdcm.utils.parallel_object import ParallelObject, ParallelObjectException
 from sdcm.utils.sstable.sstable_utils import get_sstable_data_dump_command
 from sdcm.utils.stress_keep_alive import StressKeepAlive, finish_all
+from sdcm.utils.tablets.common import tablet_balancing_disabled
 from sdcm.utils.user_profile import get_profile_content
 from sdcm.utils.version_utils import (
     ComparableScyllaVersion,
@@ -145,7 +146,14 @@ def truncate_entries(func):
         check = None
         if self.do_truncates:
             node = args[0]
-            with self.db_cluster.cql_connection_patient(node, keyspace="truncate_ks", connect_timeout=600) as session:
+            # No tablet merge of any table may hold a TRUNCATE of this pass (SCYLLADB-6295)
+            balancing_off = (
+                tablet_balancing_disabled(node) if self.avoid_tablet_merge_hold else contextlib.nullcontext()
+            )
+            with (
+                balancing_off,
+                self.db_cluster.cql_connection_patient(node, keyspace="truncate_ks", connect_timeout=600) as session,
+            ):
                 session.default_timeout = 60.0 * 5
                 session.default_consistency_level = ConsistencyLevel.QUORUM
                 check = self._prepare_truncation_check(session)

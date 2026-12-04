@@ -10,9 +10,9 @@ The dependency commit itself carries master's uv.lock hunks, which conflict too.
 For every open bot backport that touches the hydra image inputs, this script:
 
 1. rebases the PR onto its merge-base with the release branch, dropping every
-   ``chore(hydra): create image`` commit and re-locking uv.lock inside each commit
-   that changes it, starting from the release branch's lock and upgrading only the
-   packages the original master commit bumped;
+   ``chore(hydra): create image`` commit built for another branch and re-locking
+   uv.lock inside each commit that changes it, starting from the release branch's
+   lock and upgrading only the packages the original master commit bumped;
 2. force-pushes, with a lease on the head SHA it read, so a concurrent push wins;
 3. when no conflict markers are left and every re-lock worked, removes ``conflicts``,
    marks the PR ready and adds ``New Hydra Version``, which makes
@@ -53,6 +53,10 @@ CONFLICTS_LABEL = "conflicts"
 IMAGE_INPUTS = {"Dockerfile", "docker/env/build_n_push.sh", "uv.lock", "pyproject.toml"}
 MARKER = "<!-- backport-hydra-fixup -->"
 CHERRY_PICK_RE = re.compile(r"cherry picked from commit ([0-9a-f]{7,40})")
+# the branches the backport workflow promotes to (call_backport_with_jira.yaml), on any remote
+RELEASE_GLOBS = [
+    f"--glob=refs/remotes/*/{pattern}" for pattern in ("master", "branch-*.*", "branch-perf-v*", "manager-*.*")
+]
 CONFLICT_RE = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
 RENOVATE_JSON = Path(__file__).resolve().parents[2] / "renovate.json"
 FAILED_FILE_ENV = "BACKPORT_HYDRA_FIXUP_FAILED"
@@ -159,14 +163,28 @@ def _relock() -> str | None:
     return None
 
 
+def built_elsewhere(workdir: str, subject: str) -> bool:
+    """Whether master or a release branch has an image commit with this subject.
+
+    The bot picks with -x only from master. A chained backport (``cascade_backport``,
+    branch-2026.1 to branch-2025.4) picks the previous backport's own image commit,
+    which has no trailer. The image built for this branch is only on the PR, so it
+    stays: PR branches, even stale copies, don't count.
+    """
+    found = run("git", "log", *RELEASE_GLOBS, "--fixed-strings", f"--grep={subject}", "--format=%s", cwd=workdir)
+    return subject in found.splitlines()
+
+
 def fix_branch(workdir: str, base_ref: str) -> tuple[str, list[str], list[str], list[str]]:
     """Rewrite HEAD in place. Returns (merge-base, dropped commits, relock failures, files with markers)."""
     merge_base = run("git", "merge-base", "HEAD", base_ref, cwd=workdir).strip()
     drop, dropped = [], []
     for sha in run("git", "log", "--format=%H", f"{merge_base}..HEAD", cwd=workdir).split():
         message = run("git", "log", "-1", "--format=%B", sha, cwd=workdir)
-        # only master's image, picked with -x; the image the bot built for this branch has no trailer
-        if message.startswith(HYDRA_SUBJECT) and CHERRY_PICK_RE.search(message):
+        # an image built for another branch: master's, picked with -x, or a release branch's, see built_elsewhere()
+        if message.startswith(HYDRA_SUBJECT) and (
+            CHERRY_PICK_RE.search(message) or built_elsewhere(workdir, message.splitlines()[0])
+        ):
             drop.append(sha)
             dropped.append(f"{sha[:10]} {message.splitlines()[0]}")
     with tempfile.NamedTemporaryFile("w", suffix=".failed", delete=False) as failed:
@@ -249,7 +267,7 @@ def process(pr: dict, workdir: str, repo: str, dry_run: bool, push_url: str | No
         )
     lines = [MARKER]
     if dropped:
-        lines.append("Dropped master's image commit: " + ", ".join(f"`{d}`" for d in dropped))
+        lines.append("Dropped the image commit built for another branch: " + ", ".join(f"`{d}`" for d in dropped))
     if new_head != old_head:
         lines.append(f"Re-locked `uv.lock` from `{base}` with uv {uv_version()} inside each dependency commit.")
     if clean:

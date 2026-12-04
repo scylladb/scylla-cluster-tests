@@ -35,13 +35,13 @@ jenkinsfiles:
 #                                             rolling upgrades (SCT-1093). A machine joins the
 #                                             pool when it gets this label in Jenkins
 #
-# Minicloud on master (SCT-1093)
-# ------------------------------
-# To save cloud cost, seven of the weekly jobs run on master against minicloud on the minipc
+# Minicloud on master
+# ----------------------------------------
+# To save cloud cost, eight of the weekly jobs run on master against minicloud on the minipc
 # lab machines, every Friday at noon, instead of in the biweekly real-cloud alternation.
 # The change is purely additive and confined to master:
-#   - each of the seven regular entries below is unchanged except for
-#     `exclude_versions: ["master"]` (marked "SCT-1093"): everything that is not master -
+#   - each of the eight regular entries below is unchanged except for
+#     `exclude_versions: ["master"]` (marked "SCT-1093" or "SCT-1672"): everything that is not master -
 #     scylla-pkg release calls included - selects and runs them exactly as before;
 #   - the "Minicloud on master" block at the end of `jobs` holds their master-only minicloud
 #     twins (same job names, `include_versions: ["master"]`), passing:
@@ -62,7 +62,7 @@ jenkinsfiles:
 #   - the Friday `weekly-minicloud` cron line fires that block.
 #
 # To go back to biweekly real-cloud runs on master: delete the "Minicloud on master" block
-# and the Friday cron line, and set the seven SCT-1093 `exclude_versions` back to `[]`.
+# and the Friday cron line, and set the eight SCT-1093 and SCT-1672 `exclude_versions` back to `[]`.
 # That alone restores the previous behaviour; the header comments that mention SCT-1093
 # (this section, and the SCT-1093 lines in "Usage patterns", "Labels" and "Biweekly
 # alternation") can then go too.
@@ -72,8 +72,9 @@ jenkinsfiles:
 # Every "weekly" job also carries exactly one of "week-a" / "week-b", and the two cron
 # lines below select one half each — so a job runs roughly every 2 weeks. The halves are
 # balanced on estimated cost (`sct.py sizing preview`), ~$114 vs ~$120 per run.
-# While SCT-1093 is in place, master's halves are just rolling-upgrade-ami-arm (week-a) and
-# rolling-upgrade-azure-image (week-b); the other seven run on minicloud (see above).
+# While SCT-1093 and SCT-1672 are in place, master's halves are rolling-upgrade-ami-arm and
+# rolling-upgrade-oci-image (week-a) and nothing (week-b); the other eight run on minicloud
+# (see above).
 #
 # "weekly" on its own still selects the FULL set (labels are AND-matched), so the
 # scylla-pkg release path is unaffected. The "release"-labelled jobs below are not
@@ -219,7 +220,7 @@ jobs:
       - "week-b"
       - "image"
       - "azure"
-    exclude_versions: []
+    exclude_versions: ["master"]  # SCT-1672: on master it runs on minicloud, see the end of `jobs`
     params:
       region: "eastus"
       new_scylla_repo: "http://downloads.scylladb.com.s3.amazonaws.com/unstable/scylla/{branch}/deb/unified/latest/scylladb-{branch}/scylla.list"
@@ -338,7 +339,7 @@ jobs:
   # Minicloud on master (SCT-1093) - delete this whole block to revert
   # ===========================================================================
   #
-  # Master-only twins of seven entries above (which exclude master). The distro and stock
+  # Master-only twins of eight entries above (which exclude master). The distro and stock
   # image still come from each job's jenkinsfile; test_config is the real-cloud one plus configurations/minicloud.yaml
   # and a write-rate-cap overlay right after the file whose stress commands it caps. Drop the caps once the
   # minipc hosts have enterprise SSDs (QATOOLS-661).
@@ -463,3 +464,20 @@ jobs:
       minicloud_lightweight_memory: "auto"
       extra_environment_variables: "SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_LOADER=auto\nSCT_MINICLOUD_LIGHTWEIGHT_MEMORY_LOADER=auto"
       test_config: '["test-cases/upgrades/generic-rolling-upgrade.yaml", "configurations/rolling-upgrade-alternator.yaml", "configurations/minicloud/rolling-upgrade-alternator-write-rate-cap.yaml", "configurations/gce/z3-highmem-8-highlssd.yaml", "configurations/auth_cassandra.yaml", "configurations/minicloud.yaml"]'
+
+  - job_name: "rolling-upgrade/rolling-upgrade-azure-image-test"
+    backend: "azure"
+    labels:
+      - "weekly-minicloud"
+      - "image"
+      - "azure"
+    include_versions: ["master"]
+    params:
+      new_scylla_repo: "http://downloads.scylladb.com.s3.amazonaws.com/unstable/scylla/{branch}/deb/unified/latest/scylladb-{branch}/scylla.list"
+      minicloud: "true"
+      local_agent: "true"
+      jenkins_label: "minicloud-kvm-builders-rolling-upgrades"
+      minicloud_lightweight_vcpus: "auto"
+      minicloud_lightweight_memory: "auto"
+      extra_environment_variables: "SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_LOADER=auto\nSCT_MINICLOUD_LIGHTWEIGHT_MEMORY_LOADER=auto"
+      test_config: '["test-cases/upgrades/rolling-upgrade.yaml", "configurations/azure/azure_rolling_upgrade.yaml", "configurations/minicloud/azure-rolling-upgrade-write-rate-cap.yaml", "configurations/minicloud/azure-rolling-upgrade-read-errors.yaml", "configurations/auth_cassandra.yaml", "configurations/minicloud.yaml", "configurations/minicloud/azure.yaml"]'

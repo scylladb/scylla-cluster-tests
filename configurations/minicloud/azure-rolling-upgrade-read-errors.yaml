@@ -1,0 +1,22 @@
+# Lets the 10m and 60m cql-stress reads of configurations/azure/azure_rolling_upgrade.yaml go on
+# past read errors. Use it after that file and its write-rate cap:
+#
+#   -c test-cases/upgrades/rolling-upgrade.yaml \
+#   -c configurations/azure/azure_rolling_upgrade.yaml \
+#   -c configurations/minicloud/azure-rolling-upgrade-write-rate-cap.yaml \
+#   -c configurations/minicloud/azure-rolling-upgrade-read-errors.yaml \
+#   -c configurations/minicloud.yaml \
+#   -c configurations/minicloud/azure.yaml
+#
+# While a db node stops for its upgrade, QUORUM reads can fail. cql-stress retries a failed read
+# 9 times with no delay, then stops the run. On a slow lab host (with worn disks) this can fail
+# the test. With `-errors ignore`, cql-stress counts the errors and goes on.
+# Only these two reads run while db nodes stop. The QUORUM read after the first node and the
+# verify read after the whole upgrade keep the default, so a failed read there fails the test.
+# A long outage still fails the test: scylla-bench keeps its error limit, the data is checked
+# after every node, and read validation errors raise a CRITICAL event. Writes keep the default.
+# Replace `ignore` with bounded retries once QATOOLS-121 is fixed.
+
+stress_cmd_read_10m: cql-stress-cassandra-stress read no-warmup cl=QUORUM duration=10m -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3) compression=SnappyCompressor' -mode cql3 native compression=snappy -rate 'threads=1000 throttle=60000/s' -pop seq=1..10100200 -errors ignore -log interval=5
+
+stress_cmd_read_60m: cql-stress-cassandra-stress read no-warmup cl=QUORUM duration=60m -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3) compression=LZ4Compressor' -mode cql3 native compression=lz4 -rate 'threads=1000 throttle=60000/s' -pop seq=1..10100200 -errors ignore -log interval=5

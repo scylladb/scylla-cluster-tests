@@ -174,7 +174,6 @@ _SIZING_SKIP_BACKENDS = frozenset({"docker", "baremetal", "k8s-local-kind", "k8s
 _AMD64_ONLY_STRESS_TOOLS: dict[str, tuple[str, ...]] = {
     "harry": ("cassandra-harry",),
     "kcl": ("hydra-kcl",),
-    "ndbench": ("ndbench",),
     "nosqlbench": ("nosqlbench",),
 }
 
@@ -1250,9 +1249,10 @@ class SCTConfiguration(*CONFIG_GROUPS):
         current = self.get("instance_provision")
         # spot_fleet is a spot variant; leave it alone rather than flattening it to plain spot
         if current == desired or (desired == "spot" and current == "spot_fleet"):
-            self.log.info(
-                "Duration-based provision policy: keeping instance_provision='%s' (test_duration=%s min, "
-                "threshold=%s min)",
+            # only reachable for a value from defaults/ ('auto' never equals desired)
+            self.log.debug(
+                "Duration-based provision policy: keeping instance_provision='%s' from defaults/, not set by the "
+                "test or job (test_duration=%s min, threshold=%s min)",
                 current,
                 test_duration,
                 threshold,
@@ -1260,9 +1260,10 @@ class SCTConfiguration(*CONFIG_GROUPS):
             return
 
         self.log.info(
-            "Duration-based provision policy: instance_provision '%s' -> '%s' (effective duration=%s min %s "
+            "Duration-based provision policy: instance_provision '%s'%s -> '%s' (effective duration=%s min %s "
             "threshold=%s min). Set instance_provision explicitly to override.",
             current,
+            "" if requested_auto else " from defaults/, not set by the test or job,",
             desired,
             test_duration,
             ">" if desired == "on_demand" else "<=",

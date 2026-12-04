@@ -311,6 +311,21 @@ def test_backtrace_frame_with_mutation_write_type_name_is_not_paxos_timeout():
     assert find_log_event(SYSTEM_ERROR_EVENTS_PATTERNS, line) is None
 
 
+def test_kernel_nmi_handler_duration_line_is_not_backtrace():
+    """The kernel names its NMI handler nmi_cpu_backtrace_handler, but its duration report prints no backtrace."""
+    line = (
+        "2026-11-27T17:31:41.000+00:00 rolling-upgrade-jenkins-db-node-75bcfefc-4 kernel: "
+        "INFO: NMI handler (nmi_cpu_backtrace_handler) took too long to run: 1.346 msecs"
+    )
+    assert find_log_event(SYSTEM_ERROR_EVENTS_PATTERNS, line) is None
+
+
+def test_kernel_nmi_backtrace_line_is_backtrace():
+    """A kernel NMI backtrace of a CPU is a real backtrace and still raises the BACKTRACE event."""
+    line = "2026-11-27T17:31:41.000+00:00 db-node-1 kernel: NMI backtrace for cpu 3"
+    assert find_log_event(SYSTEM_ERROR_EVENTS_PATTERNS, line).type == DatabaseLogEvent.BACKTRACE.type
+
+
 @pytest.mark.parametrize(
     "message, expected_message, expected_pattern",
     [

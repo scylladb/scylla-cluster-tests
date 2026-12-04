@@ -160,7 +160,7 @@ class FakeEventsDevice:
         with self.lock:
             self.snapshots.clear()
 
-    # ---- wait helper for async publishers (ycsb, ndbench) ----
+    # ---- wait helper for async publishers (ycsb) ----
 
     @contextmanager
     def wait_for_n_events(self, subscriber, count: int, timeout: float = 10):

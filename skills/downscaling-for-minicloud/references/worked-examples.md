@@ -68,7 +68,7 @@ n_monitor_nodes: 1
 
 instance_type_db: 'i4i.large'
 # The base pins only the db role. The loader's catalog default is arm64 by construction
-# (sizing_config.yaml: arch_source: fixed, arch: arm64), resolving to c7g.xlarge, which cannot
+# (sizing_config.yaml: arch_source: fixed, arch: arm64), resolving to c8g.xlarge, which cannot
 # boot under KVM on an x86_64 host. Nothing in the documented checks catches it - pin it.
 instance_type_loader: 'c6i.large'
 

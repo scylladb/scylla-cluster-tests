@@ -436,7 +436,7 @@ def test_scylla_cluster_monitoring_type_platform(db_cluster: ScyllaPodCluster):
 #         invalid character '\\x1f' looking for beginning of value
 #       - '2.3.x' and ''2.4.x' are not covered as old ones.
 @pytest.mark.requires_mgmt
-@pytest.mark.parametrize("manager_version", ("3.12.0",))
+@pytest.mark.parametrize("manager_version", ("3.14.0",))
 def test_mgmt_repair(db_cluster, manager_version):
     reinstall_scylla_manager(db_cluster, manager_version)
 
@@ -460,7 +460,7 @@ def test_mgmt_repair(db_cluster, manager_version):
 #         invalid character '\\x1f' looking for beginning of value
 #       - '2.3.x' and ''2.4.x' are not covered as old ones.
 @pytest.mark.requires_mgmt
-@pytest.mark.parametrize("manager_version", ("3.12.0",))
+@pytest.mark.parametrize("manager_version", ("3.14.0",))
 def test_mgmt_backup(db_cluster, manager_version):
     reinstall_scylla_manager(db_cluster, manager_version)
 

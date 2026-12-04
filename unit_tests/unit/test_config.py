@@ -583,7 +583,6 @@ def test_21_nested_values(monkeypatch):
     conf = sct_config.SCTConfiguration()
     conf.verify_configuration()
     stress_image = conf.stress_image
-    assert stress_image["ndbench"] == "scylladb/hydra-loaders:ndbench-jdk8-A"
     assert stress_image["nosqlbench"] == "scylladb/hydra-loaders:nosqlbench-A"
 
     assert conf.get("stress_image.scylla-bench") == "scylladb/something"

@@ -98,12 +98,11 @@ a cheaper test — this is the most expensive shape per unit of coverage.
 
 ---
 
-## ycsb, ndbench, nosqlbench, cdcreader
+## ycsb, nosqlbench, cdcreader
 
 Command-string tools like cassandra-stress, with their own spellings of the same three ideas:
 
-- **record/operation count** — `recordcount` / `operationcount` (ycsb), `cycles` (nosqlbench),
-  `numWriters`/`numReaders` (ndbench)
+- **record/operation count** — `recordcount` / `operationcount` (ycsb), `cycles` (nosqlbench)
 - **concurrency** — `threadcount` (ycsb), `threads=` (nosqlbench)
 - **rate and duration** — `target` (ycsb), `cyclerate` (nosqlbench)
 

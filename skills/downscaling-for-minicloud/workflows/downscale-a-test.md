@@ -58,17 +58,17 @@ locally.
    a node down?
 6. Check the architecture of **every role**, not just the db one. Resolve the config and read
    back `instance_type_db`, `instance_type_loader` and `instance_type_monitor`. Any arm64 type
-   (`i8g.*`, `im4gn.*`, `c7g.*`, `c6g.*`, `m7g.*`, `m6g.*`) cannot run under KVM on an x86_64
+   (`i8g.*`, `im4gn.*`, `c8g.*`, `c7g.*`, `c6g.*`, `m7g.*`, `m6g.*`) cannot run under KVM on an x86_64
    host — pin that role to an x86_64 type of the same shape.
 
    **The loader is the one that bites.** A base test-case usually pins only the db role, and
    the loader's catalog default is arm64 by construction: `data/instance_catalog/sizing_config.yaml`
-   gives the loader `arch_source: fixed, arch: arm64`, so it resolves to `c7g.xlarge` on AWS and
+   gives the loader `arch_source: fixed, arch: arm64`, so it resolves to `c8g.xlarge` on AWS and
    `n4a-highcpu-4` on GCE. Nothing catches it — `sct.py conf` exits 0 and minicloud has no
    architecture check — so the run dies at guest boot.
 
    It is intermittent, which makes it worse: `_constrain_loader_arch_to_stress_tools` rewrites
-   the loader to x86_64 when the test uses an amd64-only stress tool (harry, kcl, ndbench,
+   the loader to x86_64 when the test uses an amd64-only stress tool (harry, kcl,
    nosqlbench, or YCSB with `alternator_use_dns_routing`). A cassandra-stress or scylla-bench
    test gets an arm64 loader; the tests that would have shown you the problem do not.
 

@@ -71,6 +71,7 @@ clouds:
       - im4gn
       - c7i
       - c7i-flex
+      - c8g
       - c7g
       - c6i
       - c6gn
@@ -106,6 +107,7 @@ clouds:
         - c7i
         - c7i-flex
         - c6i
+        - c8g
         - c7g
         - c6g
         - m7g

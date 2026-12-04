@@ -64,15 +64,18 @@ def test_week_labels_only_on_weekly_jobs(config):
 
 
 def test_cron_selectors_partition_the_weekly_set(config):
-    """week-a and week-b must be disjoint and together cover exactly the full weekly set."""
+    """week-a and week-b must be disjoint and together cover exactly the full weekly set.
+
+    A release version: on master most weekly jobs run on minicloud, so master's week-b half is empty on purpose.
+    """
     selectors = [cron.params["labels_selector"] for cron in biweekly_crons(config)]
     assert len(selectors) == 2, f"Expected 2 biweekly cron lines, got {selectors}"
 
     halves = [
-        {job.job_name for job in filter_jobs(config.jobs, scylla_version="master:latest", labels_selector=selector)}
+        {job.job_name for job in filter_jobs(config.jobs, scylla_version="2026.4:latest", labels_selector=selector)}
         for selector in selectors
     ]
-    full = {job.job_name for job in filter_jobs(config.jobs, scylla_version="master:latest", labels_selector="weekly")}
+    full = {job.job_name for job in filter_jobs(config.jobs, scylla_version="2026.4:latest", labels_selector="weekly")}
 
     assert not halves[0] & halves[1], f"Halves overlap: {halves[0] & halves[1]}"
     assert halves[0] | halves[1] == full, f"Halves do not cover the weekly set: {full - (halves[0] | halves[1])}"

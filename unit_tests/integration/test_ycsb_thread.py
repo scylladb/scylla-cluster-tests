@@ -23,6 +23,7 @@ from sdcm.utils import alternator
 from sdcm.utils.decorators import timeout
 from sdcm.utils.docker_utils import running_in_docker
 from sdcm.ycsb_thread import YcsbStressThread
+from unit_tests.integration.conftest import require_stress_results
 from unit_tests.lib.alternator_utils import ALTERNATOR_PORT
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
@@ -142,7 +143,7 @@ def test_01_dynamodb_api(request, docker_scylla, prom_address, params):
 
     check_metrics()
 
-    output, _ = ycsb_thread.parse_results()
+    output = require_stress_results(ycsb_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -247,7 +248,7 @@ def test_03_cql(request, docker_scylla, prom_address, params):
         assert any(float(i) > 0 for i in matches), output
 
     check_metrics()
-    results, _ = ycsb_thread.parse_results()
+    results = require_stress_results(ycsb_thread)
 
     assert float(results[0]["latency 99th percentile"]) > 0
     assert float(results[0]["latency mean"]) > 0

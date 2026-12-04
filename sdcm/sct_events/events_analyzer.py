@@ -14,6 +14,7 @@
 import logging
 import sys
 import threading
+import time
 from functools import partial
 from typing import Any, Optional, Tuple
 
@@ -32,7 +33,6 @@ LOADERS_EVENTS = {
     "CassandraStressEvent",
     "ScyllaBenchEvent",
     "YcsbStressEvent",
-    "NdbenchStressEvent",
     "CDCReaderStressEvent",
 }
 
@@ -78,6 +78,14 @@ class EventsAnalyzer(BaseEventsProcess[Tuple[str, Any], None], threading.Thread)
                         raise TestFailure(f"Stress command failed: {event}")
                     raise TestFailure(f"Got critical event: {event}")
                 except TestFailure:
+                    # SCT-1734: logged to show how long the event took to reach the analyzer. The age counts from
+                    # event_timestamp: when the event was created, or for a ContinuousEvent its latest begin/end.
+                    LOGGER.warning(
+                        "Killing the test on %s (id=%s), event timestamp %.1fs ago",
+                        event_class,
+                        getattr(event, "event_id", None),
+                        time.time() - event.event_timestamp if event.event_timestamp else float("nan"),
+                    )
                     self.kill_test(sys.exc_info())
 
     def kill_test(self, backtrace_with_reason, memo={}) -> None:  # noqa: B006
