@@ -53,8 +53,8 @@ from cassandra import ConsistencyLevel, DriverException
 from cassandra.auth import PlainTextAuthProvider
 from cassandra.cluster import Cluster as ClusterDriver
 from cassandra.cluster import ConnectionShutdown, ControlConnectionQueryFallback, NoHostAvailable
+from cassandra.concurrent import execute_concurrent
 from cassandra.policies import LoadBalancingPolicy, RackAwareRoundRobinPolicy, RetryPolicy, WhiteListRoundRobinPolicy
-from cassandra.query import SimpleStatement
 from google.cloud.exceptions import GoogleCloudError
 from invoke.exceptions import Failure, UnexpectedExit
 from invoke.runners import Result
@@ -5766,6 +5766,22 @@ class BaseCluster:
                 partitions[f"{keyspace}.{table}"] = int(match.group(1))
         return partitions
 
+    def _tables_with_rows(self, cql_session, table_names: set[str]) -> set[str]:
+        """SCT-1380: the cfstats estimate counts sstable partitions only, it is 0 for a logstor table (no sstables)
+        and for data still in memtables, so ask CQL directly.
+        """
+        # logstor tables are user tables; reading system ones keeps virtual tables and can kill the connection
+        user_tables = [name for name in table_names if not is_system_keyspace(name.split(".", 1)[0])]
+        statements = [('SELECT * FROM "{}"."{}" LIMIT 1'.format(*name.split(".", 1)), ()) for name in user_tables]
+        results = execute_concurrent(cql_session, statements, concurrency=32, raise_on_first_error=False)
+        tables = set()
+        for name, (success, result) in zip(user_tables, results):
+            if not success:
+                self.log.warning(f"Failed to read a row from {name} table. Error: {result}")
+            elif result.one():
+                tables.add(name)
+        return tables
+
     def get_non_system_ks_cf_with_tablets_list(
         self,
         db_node,
@@ -5903,7 +5919,8 @@ class BaseCluster:
                     partitions = self._parse_cfstats_partitions(res.stdout)
                     if not partitions:
                         raise ValueError("no partition estimates in cfstats output")
-                    result = {table_name for table_name in result if partitions.get(table_name)}
+                    zero_estimate = {table_name for table_name in result if not partitions.get(table_name)}
+                    result = (result - zero_estimate) | self._tables_with_rows(cql_session, zero_estimate)
                 except Exception as exc:  # noqa: BLE001
                     # the filter is best-effort: an empty list would skip or break the callers
                     self.log.warning(
@@ -5925,19 +5942,6 @@ class BaseCluster:
         ks_cf_list = list(regular_table_names - materialized_view_table_names)
         ks_cf_list = [".".join([cql_quote_if_needed(v) for v in ks_cf.split(".", maxsplit=1)]) for ks_cf in ks_cf_list]
         return ks_cf_list
-
-    def is_table_has_data(self, session, table_name: str) -> (bool, Optional[Exception]):
-        """
-        Return True if `table_name` has data in it.
-        Checking if a result page with any data is received.
-        """
-        try:
-            result = session.execute(SimpleStatement(f"SELECT * FROM {table_name}", fetch_size=10))
-            return result and bool(len(result.one())), None
-
-        except Exception as exc:  # noqa: BLE001
-            self.log.warning(f"Failed to get rows from {table_name} table. Error: {exc}")
-            return False, exc
 
     def get_all_tables_with_cdc(self, db_node: BaseNode) -> List[str]:
         """Return list of all tables with enabled cdc feature
