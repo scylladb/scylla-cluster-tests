@@ -180,7 +180,16 @@ fi
 
 if [[  -n "$JENKINS_URL" || -n "$BUILD_TAG" || -n "$GITHUB_ACTIONS" || -z "`$tool images ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} -q`" ]]; then
     echo "Pull version $VERSION from Docker Hub..."
-    $tool pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION}
+    # auth.docker.io has transient timeouts, and one of them must not fail the whole run.
+    PULL_ATTEMPTS=3
+    PULL_RETRY_DELAY=10
+    for ((pull_attempt = 1; pull_attempt <= PULL_ATTEMPTS; pull_attempt++)); do
+        $tool pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} && break
+        [[ ${pull_attempt} -lt ${PULL_ATTEMPTS} ]] \
+            || die "Failed to pull ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} after ${PULL_ATTEMPTS} attempts"
+        echo "Pull attempt ${pull_attempt} failed, retrying in ${PULL_RETRY_DELAY}s..."
+        sleep ${PULL_RETRY_DELAY}
+    done
 else
     echo "There is ${DOCKER_REGISTRY}/${DOCKER_REPO}:${VERSION} in local cache, using it."
 fi

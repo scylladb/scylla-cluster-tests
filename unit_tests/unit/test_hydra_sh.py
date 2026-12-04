@@ -405,6 +405,54 @@ esac
 """
 
 
+FLAKY_PULL_DOCKER_SCRIPT = """#!/usr/bin/env bash
+case "$1" in
+    images) ;;
+    pull)
+        failures=$(cat "${STUB_PULL_FAILURES_FILE}")
+        if [[ ${failures} -gt 0 ]]; then
+            echo $((failures - 1)) > "${STUB_PULL_FAILURES_FILE}"
+            echo "stub: pull failed"
+            exit 1
+        fi
+        echo "stub: pull succeeded" ;;
+    *) exit 0 ;;
+esac
+"""
+
+
+@pytest.mark.parametrize(
+    "pull_failures, expected_return_code, expected_output",
+    [
+        pytest.param(2, 0, "stub: pull succeeded", id="succeeds_on_third_attempt"),
+        pytest.param(3, 1, "after 3 attempts", id="fails_after_three_attempts"),
+    ],
+)
+def test_hydra_sh_image_pull_retries_transient_failure(
+    tmp_path, monkeypatch, pull_failures, expected_return_code, expected_output
+):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FLAKY_PULL_DOCKER_SCRIPT, encoding="utf-8")
+    (bin_dir / "sleep").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    failures_file = tmp_path / "pull_failures"
+    failures_file.write_text(str(pull_failures), encoding="utf-8")
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("STUB_PULL_FAILURES_FILE", str(failures_file))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USER", "root")
+    monkeypatch.setenv("BUILD_TAG", "1234")
+
+    result = LocalCmdRunner().run(
+        sct_abs_path("docker/env/hydra.sh") + " --dry-run-hydra output-conf -b aws", ignore_status=True
+    )
+
+    assert result.return_code == expected_return_code, result
+    assert expected_output in result.stdout + result.stderr
+
+
 class TestHydraSh:
     cmd_runner = LocalCmdRunner()
 

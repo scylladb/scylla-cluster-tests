@@ -24,7 +24,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, mock_open, patch, sentinel
 
 import pytest
+from invoke import Result
+from invoke.exceptions import UnexpectedExit
 
+from sdcm.remote import LocalCmdRunner
 from sdcm.utils.docker_utils import (
     ContainerAlreadyRegistered,
     ContainerManager,
@@ -35,6 +38,7 @@ from sdcm.utils.docker_utils import (
     NullResource,
     Retry,
     _Name,
+    docker_hub_login,
 )
 
 # Docker sends 101 upgrade headers, then multiplexed frames on the same connection.
@@ -782,3 +786,39 @@ def test_frame_buffered_with_the_headers_is_not_lost():
 
     assert stdout == b"/tmp/tmp.abcdef\n"
     assert stderr is None
+
+
+class FlakyDockerLoginConnection:
+    """Answers like a Docker host that is not logged in and whose first `docker login` times out."""
+
+    def __init__(self):
+        self.login_attempts = 0
+
+    def local(self, command, **_):
+        if command.startswith("docker login"):
+            self.login_attempts += 1
+            if self.login_attempts == 1:
+                raise UnexpectedExit(
+                    Result(command=command, exited=1, stderr="Client.Timeout exceeded while awaiting headers")
+                )
+        stdout = {"docker version": "Docker Engine", "mktemp": "/tmp/tmp.password"}.get(command, "")
+        return Result(command=command, exited=0, stdout=stdout)
+
+
+def test_docker_hub_login_transient_login_failure_retries(monkeypatch):
+    monkeypatch.setenv("JENKINS_URL", "https://jenkins.example")
+    connection = FlakyDockerLoginConnection()
+    runner = LocalCmdRunner()
+    runner._connection = connection
+
+    with (
+        patch(
+            "sdcm.utils.docker_utils.get_docker_hub_credentials",
+            return_value={"username": "user", "password": "secret"},
+        ),
+        patch("sdcm.utils.docker_utils.remote_file", return_value=contextlib.nullcontext(io.StringIO())),
+        patch("sdcm.utils.decorators.time.sleep"),
+    ):
+        docker_hub_login(remoter=runner)
+
+    assert connection.login_attempts == 2
