@@ -29,6 +29,7 @@ from sdcm.tester import ClusterTester
 from sdcm.utils.decorators import Retry, retrying
 from sdcm.utils.loader_utils import LoaderUtilsMixin
 from sdcm.xcloud.cluster_runtime_utils import (
+    XCLOUD_DEFAULT_SCALING_CONFIG,
     wait_for_cluster_disk_utilization,
     wait_for_cluster_resize,
     wait_for_resize_request,
@@ -276,7 +277,7 @@ class XCloudScalingTest(ClusterTester, LoaderUtilsMixin):
     def verify_cluster_after_scaling(
         self, node_ids_before_scaling: set[int], total_storage_before_scaling: float, is_scaling_upsize: bool
     ) -> None:
-        """Verify cluster storage changed in the expected direction, new nodes were added and data is readable."""
+        """Verify cluster storage changed in the expected direction, cluster nodes changed and data is readable."""
         direction = "increased" if is_scaling_upsize else "decreased"
         self.log.info("Verify cluster available storage %s after scaling", direction)
         total_storage_after_scaling = self.db_cluster.api_client.get_cluster_total_storage(
@@ -293,12 +294,12 @@ class XCloudScalingTest(ClusterTester, LoaderUtilsMixin):
             f"({total_storage_before_scaling:.2f} -> {total_storage_after_scaling:.2f} GB)"
         )
 
-        self.log.info("Verify new nodes were added to cluster")
+        self.log.info("Verify cluster nodes changed")
         node_ids_after_scaling = self.db_cluster.api_client.get_active_cluster_node_ids(
             account_id=self.db_cluster.account_id, cluster_id=self.db_cluster.cluster_id
         )
         self.log.debug("Cluster nodes before scaling: %s, after: %s", node_ids_before_scaling, node_ids_after_scaling)
-        assert node_ids_after_scaling - node_ids_before_scaling, "No new nodes were added"
+        assert node_ids_after_scaling != node_ids_before_scaling, "Cluster nodes didn't change"
 
         self.log.info("Verify all pre-populated data is readable after cluster scaling")
         read_queue = []
@@ -357,7 +358,7 @@ class XCloudScalingTest(ClusterTester, LoaderUtilsMixin):
         )
 
         self.log.info("Edit cluster scaling configuration")
-        self.db_cluster.update_scaling_config(instanceTypeIDs=self.db_cluster.resolve_instance_type_ids(["i8g.large"]))
+        self.db_cluster.update_scaling_config(**XCLOUD_DEFAULT_SCALING_CONFIG)
 
         self.log.info("Wait for cluster scaling to complete")
         request_id = wait_for_resize_request(self.db_cluster)

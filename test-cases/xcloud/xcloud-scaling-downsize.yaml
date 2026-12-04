@@ -2,8 +2,8 @@ test_metadata:
   description: >-
     Scylla Cloud (xcloud) scaling down under load: populates a 3-node cluster to around 35% of disk
     utilization, then runs cassandra-stress mixed load against the whole populated range while the
-    scaling configuration is switched to a smaller instance type, until scaling completes. Verifies
-    the mixed load had no errors during scaling, cluster storage decreased, new nodes were added,
+    scaling configuration is switched to the default i8g family config, until scaling completes. Verifies
+    the mixed load had no errors during scaling, cluster storage decreased, cluster nodes changed,
     and all populated rows are readable afterwards.
   test_type: features
   tier: ondemand

@@ -19,6 +19,12 @@ from sdcm.utils.decorators import Retry, retrying
 
 LOGGER = logging.getLogger(__name__)
 
+XCLOUD_DEFAULT_SCALING_CONFIG = {
+    "instanceTypeIDs": [],
+    "instanceFamilies": ["i8g"],
+    "policies": {"storage": {"min": 0}, "vcpu": {"min": 0}},
+}
+
 
 class ClusterResizeFailedException(ScyllaCloudError):
     pass
