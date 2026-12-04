@@ -1,0 +1,54 @@
+# Thresholds for test-cases/performance/perf-regression-predefined-throughput-steps-object-storage.yaml.
+# The keys are the step names of configurations/performance/cassandra_stress_gradual_load_steps_object_storage.yaml:
+# a read step is '<rate>_<threads>_threads' (each read step has its own thread count), a write step is '<rate>'.
+# A step without a key here falls back to the default limit, P99 <= 10 ms, so a backend config that overrides the
+# steps has to add its own keys (see configurations/oci/perf-regression-predefined-throughput-steps-oci.yaml).
+# No limit is set yet: there is no object-storage baseline to derive one from.
+latency_decorator_error_thresholds:
+  write:
+    "25000":
+      P90 write:
+        fixed_limit: null
+      P99 write:
+        fixed_limit: null
+    "50000":
+      P90 write:
+        fixed_limit: null
+      P99 write:
+        fixed_limit: null
+    unthrottled:
+      P90 write:
+        fixed_limit: null
+      P99 write:
+        fixed_limit: null
+      Throughput write:
+        fixed_limit: null
+
+  read_disk_only:
+    "5000_900_threads":
+      P90 read:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
+    "10000_1300_threads":
+      P90 read:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
+    "15000_1900_threads":
+      P90 read:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
+    "20000_2500_threads":
+      P90 read:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
+    "unthrottled_900_threads":
+      P90 read:
+        fixed_limit: null
+      P99 read:
+        fixed_limit: null
+      Throughput read:
+        fixed_limit: null
