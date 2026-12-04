@@ -181,7 +181,7 @@ Built on `argus.client.generic_result` (`StaticGenericResultTable`, `ColumnMetad
 
 | Class | Columns |
 |---|---|
-| `LatencyCalculatorMixedResult` | `P90 write`, `P90 read`, `P99 write`, `P99 read` (ms, FLOAT, `higher_is_better=False`); `Throughput write`, `Throughput read` (op/s, INTEGER, `higher_is_better=True`); `duration`; `start time`, `Overview`, `QA dashboard` (TEXT) |
+| `LatencyCalculatorMixedResult` | `P90 write`, `P90 read`, `P99 write`, `P99 read` (ms, FLOAT, `higher_is_better=False`); `Throughput write`, `Throughput read` (op/s, INTEGER, `higher_is_better=True`); `duration`; `HDR warm-up skipped` (s, INTEGER); `start time`, `Overview`, `QA dashboard` (TEXT) |
 | `LatencyCalculatorWriteResult` | write-only subset |
 | `LatencyCalculatorReadResult` | read-only subset |
 | `LatencyCalculatorReadDiskOnlyResult` | read-only subset |
@@ -220,6 +220,10 @@ Row and value population:
   is only submitted for multi-command scenarios (more than two HDR summaries — the latte
   customer workloads).
 - `duration`, `start time` and the `Overview` / `QA dashboard` S3 links are added once.
+- `HDR warm-up skipped` is the `hdr_warmup_sec` the summary was built with: the first seconds of
+  each loader HDR file left out of the latencies and throughput. The perf steps tests send
+  `perf_steps_hdr_warmup_sec`, the other decorator users 0. Rows sent before the column existed
+  have no value; their summaries were not trimmed.
 - Finally one `ReactorStallStatsResult` table per stall event type,
   `<workload> - <name> - stalls - <event_name>`.
 
