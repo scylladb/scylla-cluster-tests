@@ -94,13 +94,15 @@ nemesis_interval: 30
 nemesis_selector: 'supports_high_disk_utilization'
 nemesis_during_prepare: false
 
-# Topology and repair operations take longer with the large partitions
+# Topology and repair operations take longer with the large partitions.
+# A node replace with repair-based node operations uses the tablet_migration timeout, not new_node.
 adaptive_timeout_multipliers:
   decommission: 5
   new_node: 5
   remove_node: 5
   repair: 5
   mgmt_repair: 5
+  tablet_migration: 3
 
 user_prefix: 'longevity-large-partitions-200k-pks-4d'
 
