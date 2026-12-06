@@ -3453,7 +3453,7 @@ class NemesisRunner:
                 network_replication.apply(node, keyspace)
 
     def disrupt_add_remove_dc(self) -> None:
-        if self.runner.tester.prepare_phase_active.is_set():
+        if self.tester.prepare_phase_active.is_set():
             raise UnsupportedNemesis(
                 "Skipped during prepare phase, due to stress commands potentially writing to the new DC."
             )
