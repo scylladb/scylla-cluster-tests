@@ -18,7 +18,7 @@ import pytest
 
 from sdcm.sct_events import Severity
 from sdcm.sct_events.events_analyzer import (
-    _is_benign_gce_live_migration_of_loader,
+    _is_benign_gce_live_migration,
     start_events_analyzer,
 )
 from sdcm.sct_events.events_processes import EVENTS_ANALYZER_ID
@@ -113,17 +113,21 @@ def test_can_stop_events_analyzer_during_stream_of_events(main_events_context, e
     "node_name, method, expected",
     [
         pytest.param("loader-node-1", LIVE_MIGRATION_METHOD, True, id="true-for-loader"),
+        pytest.param(
+            "rolling-upgrade-ubuntu-monitor-node-5c9e3929-0-1", LIVE_MIGRATION_METHOD, True, id="true-for-monitor"
+        ),
         pytest.param("db-node-1", LIVE_MIGRATION_METHOD, False, id="false-for-db-node"),
         pytest.param("loader-node-1", TERMINATE_ON_MAINTENANCE_METHOD, False, id="false-for-non-live-migration"),
+        pytest.param("monitor-node-1", TERMINATE_ON_MAINTENANCE_METHOD, False, id="false-for-monitor-termination"),
     ],
 )
-def test_is_benign_gce_live_migration_of_loader_matches_only_loader_live_migration(node_name, method, expected):
-    """Only a live migration of a loader node is classified as benign; db nodes and other methods are not."""
+def test_is_benign_gce_live_migration_matches_only_loader_and_monitor_live_migration(node_name, method, expected):
+    """Only a live migration of a loader or monitor node is benign; db nodes and other methods are not."""
     event = make_gce_instance_event(node_name, method)
-    assert _is_benign_gce_live_migration_of_loader("GceInstanceEvent", event) is expected
+    assert _is_benign_gce_live_migration("GceInstanceEvent", event) is expected
 
 
-def test_is_benign_gce_live_migration_of_loader_false_for_other_event_class():
+def test_is_benign_gce_live_migration_false_for_other_event_class():
     """Non-GCE event classes on a loader are never classified as a benign live migration."""
     event = SpotTerminationEvent(node="loader-node-1", message="m")
-    assert _is_benign_gce_live_migration_of_loader("SpotTerminationEvent", event) is False
+    assert _is_benign_gce_live_migration("SpotTerminationEvent", event) is False
