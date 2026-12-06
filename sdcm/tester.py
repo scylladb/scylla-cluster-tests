@@ -141,7 +141,7 @@ from sdcm.provision.provisioner import (
     provisioner_factory,
 )
 from sdcm.remote import LOCALRUNNER, RemoteCmdRunnerBase
-from sdcm.reporting.tooling_reporter import PythonDriverReporter
+from sdcm.reporting.tooling_reporter import MinicloudVersionReporter, PythonDriverReporter
 from sdcm.scan_operation_thread import ScanOperationThread
 from sdcm.sct_config import init_and_verify_sct_config
 from sdcm.sct_events import Severity
@@ -3135,6 +3135,10 @@ class ClusterTester(unittest.TestCase):
                 self.prepare_gcp_kms()
             self.minicloud = manager
             self._report_minicloud_sizing(cfg)
+            version, revision, image = manager.version_info()
+            MinicloudVersionReporter(
+                version=version, revision_id=revision, image=image, argus_client=self.test_config.argus_client()
+            ).report()
 
         self.get_cluster_kafka()
         self.get_cluster_emr()

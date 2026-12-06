@@ -837,3 +837,32 @@ def test_running_lightweight_cmd_follows_the_container_not_the_health_probe(tmp_
         patch.object(MinicloudManager, "_inspect_container", side_effect=[True, cmd]),
     ):
         assert REAL_RUNNING_LIGHTWEIGHT_CMD(manager) == cmd
+
+
+def test_version_info_container_reads_cli_label_and_image(tmp_path):
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path)))
+    with (
+        patch(
+            "sdcm.utils.minicloud.manager.subprocess.run",
+            return_value=MagicMock(returncode=0, stdout="minicloud 0.16.0\n"),
+        ) as mock_run,
+        patch.object(MinicloudManager, "_inspect_container", return_value="dedbdc83"),
+        patch.object(MinicloudManager, "_get_running_image", return_value="ghcr.io/scylladb/minicloud:0.16.0"),
+    ):
+        assert manager.version_info() == ("0.16.0", "dedbdc83", "ghcr.io/scylladb/minicloud:0.16.0")
+    assert mock_run.call_args[0][0][:2] == ["docker", "exec"]
+
+
+def test_version_info_native_has_no_revision(tmp_path):
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
+    with patch(
+        "sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0, stdout="minicloud 0.16.0\n")
+    ) as mock_run:
+        assert manager.version_info() == ("0.16.0", "", "")
+    assert mock_run.call_args[0][0] == ["minicloud", "--version"]
+
+
+def test_version_info_failed_cli_gives_empty_version(tmp_path):
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
+    with patch("sdcm.utils.minicloud.manager.subprocess.run", side_effect=FileNotFoundError("minicloud")):
+        assert manager.version_info() == ("", "", "")

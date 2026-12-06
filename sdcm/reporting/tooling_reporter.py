@@ -360,6 +360,21 @@ class YcsbVersionReporter(ToolReporterBase):
             YcsbScyllaDriverVersionReporter(version=scylla_driver_version, argus_client=self.argus_client).report()
 
 
+class MinicloudVersionReporter(ToolReporterBase):
+    """Reports the minicloud cloud emulator a run provisioned its nodes on."""
+
+    TOOL_NAME = "minicloud"
+
+    def __init__(self, version: str, revision_id: str = "", image: str = "", argus_client: ArgusSCTClient = None):
+        super().__init__(None, "", argus_client)
+        self.version = version
+        self.revision_id = revision_id or None
+        self.additional_data = image or None
+
+    def _collect_version_info(self) -> None:
+        pass
+
+
 class VectorStoreVersionReporter(ToolReporterBase):
     TOOL_NAME = "vector-store"
 

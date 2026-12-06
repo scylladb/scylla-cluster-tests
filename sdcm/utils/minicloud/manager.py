@@ -216,6 +216,27 @@ class MinicloudManager:
             return result.stdout.decode().strip()
         return ""
 
+    def version_info(self) -> tuple[str, str, str]:
+        """Return (version, revision, image) of the running minicloud; empty strings when unknown.
+
+        The version comes from `minicloud --version`, which PR builds share with the release they
+        start from, so the container image and its OCI revision label are returned too.
+        """
+        if self.config.native:
+            cmd = [MINICLOUD_BINARY, "--version"]
+        else:
+            cmd = ["docker", "exec", self.config.container_name, MINICLOUD_BINARY, "--version"]
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            LOGGER.warning("cannot read the minicloud version: %s", exc)
+            return "", "", ""
+        version = result.stdout.strip().removeprefix(MINICLOUD_BINARY).strip() if result.returncode == 0 else ""
+        if self.config.native:
+            return version, "", ""
+        revision = self._inspect_container('{{json (index .Config.Labels "org.opencontainers.image.revision")}}')
+        return version, revision if isinstance(revision, str) else "", self._get_running_image()
+
     def _inspect_container(self, go_template: str):
         """Return a JSON-decoded `docker inspect` field, or None if unavailable."""
         result = subprocess.run(
