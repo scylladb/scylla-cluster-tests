@@ -2,7 +2,7 @@
 status: in_progress
 domain: framework
 created: 2026-01-11
-last_updated: 2026-12-04
+last_updated: 2026-12-06
 owner: fruch
 ---
 
@@ -44,8 +44,8 @@ This produces three distinct pain points:
 
 1. **Fixed delays dominate.** A node that will never agree within the gate
    burns its entire retry budget in `time.sleep`. Multiplied across nodes, this
-   accounts for essentially all of the reported two hours. *Still open*: the
-   short-circuit in Phase 4.
+   accounts for essentially all of the reported two hours. *Built, PR pending*:
+   the short-circuit in Phase 4.
 2. **Transient lag is charged at the full rate.** The retry delay was flat, with
    no shorter first attempt. Gossip propagates schema roughly once a second, so
    a disagreement that resolves almost immediately still costs a full delay.
@@ -187,7 +187,7 @@ questions were blocking review of the rest.
 ## Implementation Phases
 
 Phases 1, 2, 3 and 8 are complete, and so is Phase 8's fix. Phase 4 is half
-done: the backoff shipped, the short-circuit did not.
+done: the backoff shipped; the short-circuit is built and its PR is pending.
 
 **Order of the remaining work.** The healthy gate is now cheap, so the largest
 remaining gap is not cost but coverage: tests with more than one nemesis run
@@ -197,9 +197,11 @@ with no gate at all.
    parallel nemesis. Its dependency on Phase 4 is met: the backoff makes a
    transient disagreement cheap, and excluding the disrupted nodes removes the
    main expected source of a persistent one.
-2. **Phase 4, short-circuit** — only matters when the gate is already failing,
-   and the retry path has not fired in 6,679 samples. Decide after Phase 5
-   runs: build it only if parallel-nemesis gates show retries.
+2. **Phase 4, short-circuit** — built now, ahead of Phase 5, by decision
+   rather than after parallel-nemesis gates show retries. It only matters when
+   the gate is already failing, and the retry path has not fired in 6,679
+   samples. It changes the per-node retry, not the gate's nemesis condition
+   that Phase 5 changes.
 3. **Phase 6** — first measure the gate after the Phase 8 fix on 20 to 30
    nodes, and with more workers. The worker count is already an option; build
    the modes only if a higher count does not make large-cluster gates cheap
@@ -378,7 +380,7 @@ measured.
 
 ---
 
-### Phase 4: Backoff and cluster-level short-circuit — BACKOFF COMPLETE
+### Phase 4: Backoff and cluster-level short-circuit — BACKOFF COMPLETE, SHORT-CIRCUIT BUILT
 
 **Importance**: Important
 **Dependencies**: Phase 3
@@ -416,12 +418,35 @@ that retry wait at the same time, up to 50 of them. There the backoff shortens
 one wait per group of nodes, not one wait per node. Its gain on that path is
 not measured.
 
-**Short-circuit — not started.** Stop every node independently paying the retry
-budget for the same cluster-wide condition. When the disagreement is about a
-node's membership state rather than about the reporting node, the gate should
-reach that conclusion once for the cluster instead of once per node. It is the
-only change left that shortens a failing gate much. It is deferred until Phase 5
-shows whether parallel-nemesis gates retry at all.
+**Short-circuit — built, PR pending.** Every node stops paying the retry budget
+for the same cluster-wide condition. The nodes of one gate share a record of the
+nodes already confirmed down. A validation event about another node's state
+(not UN, missing from nodetool status or from gossip, or gossip and nodetool
+status disagreeing about it) names that node. The first node that runs out of
+retries on such a node records it. A later node whose events are all about
+recorded nodes publishes them at once instead of retrying. Events about the
+reporting node itself (its schema, its peers rows, its group0 view) name no
+other node and keep the full per-node retry. A node that stays down still fails
+the gate with the same events. Checks outside the gate, in the upgrade and
+artifacts tests, share no record and retry as before.
+
+The alternative, one wait for every node to be UN before the per-node checks,
+was dropped. When a node stays down, every node must still be told not to retry
+over it, which needs the same record, and the wait would change the gate
+itself, which Phase 5 also changes.
+
+Worst-case cost of a failing gate with one node down and five workers. The
+figures are arithmetic from the retry budget (about 2.5 minutes per node) and
+the healthy-gate cost, not a measured failing gate:
+
+| Cluster  | Before the short-circuit | After                                |
+|----------|--------------------------|--------------------------------------|
+| 6 nodes  | ~5 min (2 waves)         | ~2.5 min                             |
+| 60 nodes | ~30 min (12 waves)       | ~3 min (one budget + a healthy gate) |
+
+The first wave of nodes retries at the same time, so it costs one budget of
+wall-clock time; every later node reports at once. A node that also disagrees
+about itself still pays its own budget, alongside the other workers.
 
 **Definition of Done**:
 - [x] Retry delay starts short and grows; worst-case ceiling is documented
