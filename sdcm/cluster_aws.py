@@ -95,6 +95,26 @@ class TransientEipReleaseError(Exception):
         self.client_error = client_error
 
 
+def _is_request_limit_exceeded(exception: BaseException) -> bool:
+    return (
+        isinstance(exception, botocore.exceptions.ClientError)
+        and exception.response.get("Error", {}).get("Code") == "RequestLimitExceeded"
+    )
+
+
+# The account shares its ec2:RunInstances request budget with other CI jobs. The botocore retries
+# stop after about 9s, which is too short for a throttle of that budget. A capacity error fails at once.
+@tenacity.retry(
+    retry=tenacity.retry_if_exception(_is_request_limit_exceeded),
+    stop=tenacity.stop_after_attempt(5),
+    wait=tenacity.wait_exponential(multiplier=5),
+    before_sleep=tenacity.before_sleep_log(LOGGER, logging.WARNING),
+    reraise=True,
+)
+def _run_instances(ec2_service: EC2ServiceResource, **params):
+    return ec2_service.create_instances(**params)
+
+
 class AWSCluster(cluster.BaseCluster):
     """Cluster of Node objects, started on Amazon EC2."""
 
@@ -195,7 +215,7 @@ class AWSCluster(cluster.BaseCluster):
         )
         LOGGER.debug("Using Availability Zone of: %s", region_name_with_az)
 
-        instances = self._ec2_services[dc_idx].create_instances(**params)
+        instances = _run_instances(self._ec2_services[dc_idx], **params)
 
         ec2.add_tags(instances, {"Name": "on_demand"})
         if is_zero_node:
