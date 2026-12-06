@@ -348,12 +348,6 @@ which handles all three target-branch families above:
    (`Fixes: SCT-123`) and assigned to the original author; PRs with no Jira
    reference still get their backports
 
-> **Note:** the previous in-repo automation
-> ([`add-label-when-promoted`](../.github/workflows/add-label-when-promoted.yaml)
-> plus [`auto-backport.py`](../.github/scripts/auto-backport.py)) is still present
-> and still triggers on overlapping events, so backports can currently be created
-> twice. Removing or disabling it is tracked separately from this handbook.
-
 ### 3.4 Resolving Backport Conflicts
 
 When an automated backport PR has conflicts:
@@ -426,7 +420,6 @@ with the PR workflow and reduced Jenkins dependency.
 |----------|---------|---------|
 | [`pr-require-backport-label`](../.github/workflows/pr-require-backport-label.yaml) | Non-draft PR open/label/sync on `master` | Expands `backport-all-live`, then checks that the PR has a `backport/*` label |
 | [`call_backport_with_jira`](../.github/workflows/call_backport_with_jira.yaml) | Push to a stable branch; `backport/*` label added | Creates backport PRs and Jira sub-tasks via the shared reusable workflow |
-| [`add-label-when-promoted`](../.github/workflows/add-label-when-promoted.yaml) | Push to `master`/`branch-*`/`manager-*`; `backport/*` label added | Legacy in-repo auto-backport — superseded by `call_backport_with_jira` (see section 3.3) |
 | [`auto_assign`](../.github/workflows/auto_assign.yaml) | PR/issue opened | Auto-assigns the author to their PR/issue |
 | [`claude`](../.github/workflows/claude.yml) | `@claude` mention in comments/issues | Triggers Claude AI agent for code tasks |
 | [`skill-review`](../.github/workflows/skill-review.yml) | PR touching `skills/**` | Reviews skill definitions for quality |
