@@ -59,6 +59,7 @@ from google.cloud.compute_v1 import ListImagesRequest
 from google.cloud.compute_v1.types import Instance as GceInstance
 from google.cloud.compute_v1.types import Metadata as GceMetadata
 from google.cloud.storage import Blob as GceBlob
+from invoke import UnexpectedExit
 from mypy_boto3_ec2 import EC2Client, EC2ServiceResource
 from mypy_boto3_ec2.service_resource import Image as EC2Image
 from mypy_boto3_s3 import S3Client, S3ServiceResource
@@ -70,6 +71,7 @@ import docker
 from sdcm import wait
 from sdcm.keystore import KeyStore
 from sdcm.remote import LocalCmdRunner, RemoteCmdRunnerBase
+from sdcm.remote.libssh2_client.exceptions import UnexpectedExit as Libssh2UnexpectedExit
 from sdcm.sct_events import Severity
 from sdcm.sct_events.system import CpuNotHighEnoughEvent, SoftTimeoutEvent
 from sdcm.utils.argus import create_proxy_argus_s3_url
@@ -2671,6 +2673,7 @@ def clear_snapshots(
     Clear snapshots on `nodes` matching all given filters; with none, clear all.
 
     Best effort: a node failing is logged, not raised, so a cleanup never replaces the outcome of its caller.
+    A failed nodetool command gives a WARNING event, e.g. on a node still in startup after a nemesis killed it.
 
     - `tag_prefix`: start of the tag; a full tag clears just that snapshot
     - `keyspace`: only snapshots of it, cleared only from it
@@ -2685,9 +2688,13 @@ def clear_snapshots(
         clear_snapshots(nodes, "pre-scrub-", "ks", "tbl")  # scrub, any mode including validate
         clear_snapshots(nodes, keyspace="ks", table="tbl", tag_suffix="-tbl")  # TRUNCATE (auto_snapshot), tag `<ms>-tbl`
     """
+    nodetool_failures = (UnexpectedExit, Libssh2UnexpectedExit)
 
     def clear(node: "BaseNode") -> None:
-        snapshots = parse_nodetool_listsnapshots(node.run_nodetool("listsnapshots").stdout)
+        listed = node.run_nodetool("listsnapshots", warning_event_on_exception=nodetool_failures)
+        if listed is None:  # nodetool failed, its WARNING event tells why
+            return
+        snapshots = parse_nodetool_listsnapshots(listed.stdout)
         cleared = False
         for tag, tables in snapshots.items():
             if (
@@ -2695,10 +2702,15 @@ def clear_snapshots(
                 and tag.endswith(tag_suffix)
                 and any(keyspace in (None, t.keyspace_name) and table in (None, t.table_name) for t in tables)
             ):
-                node.run_nodetool("clearsnapshot", args=f"-t {tag} {keyspace or ''}".rstrip())
+                node.run_nodetool(
+                    "clearsnapshot",
+                    args=f"-t {tag} {keyspace or ''}".rstrip(),
+                    warning_event_on_exception=nodetool_failures,
+                )
                 cleared = True
         if cleared:
-            node.run_nodetool("listsnapshots")  # output is logged, showing what is left
+            # output is logged, showing what is left
+            node.run_nodetool("listsnapshots", warning_event_on_exception=nodetool_failures)
 
     for result in ParallelObject(objects=nodes, timeout=1200).run(clear, ignore_exceptions=True):
         if result.exc:

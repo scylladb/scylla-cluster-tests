@@ -3,7 +3,9 @@
 from unittest.mock import MagicMock
 
 import pytest
+from invoke import UnexpectedExit
 
+from sdcm.remote.libssh2_client.exceptions import UnexpectedExit as Libssh2UnexpectedExit
 from sdcm.utils.common import clear_snapshots
 
 LISTSNAPSHOTS_OUTPUT = """Snapshot Details:
@@ -23,7 +25,7 @@ Total TrueDiskSpaceUsed: 0 bytes
 
 def make_node(listsnapshots_output: str) -> MagicMock:
     node = MagicMock()
-    node.run_nodetool.side_effect = lambda sub_cmd, args="": MagicMock(
+    node.run_nodetool.side_effect = lambda sub_cmd, args="", **kwargs: MagicMock(
         stdout=listsnapshots_output if sub_cmd == "listsnapshots" else ""
     )
     return node
@@ -92,3 +94,21 @@ def test_clear_snapshots_logs_node_failure(caplog):
     assert cleared(node) == ["-t pre-drop-111 ks1"]
     assert "Failed to clear snapshots" in caplog.text
     assert "nodetool failed" in caplog.text
+
+
+def test_clear_snapshots_nodetool_failure_is_warning_event():
+    node = make_node(LISTSNAPSHOTS_OUTPUT)
+    clear_snapshots([node], "pre-drop-", "ks1", "tbl_view")
+    for call in node.run_nodetool.call_args_list:
+        assert call.kwargs["warning_event_on_exception"] == (UnexpectedExit, Libssh2UnexpectedExit)
+
+
+def test_clear_snapshots_skips_node_with_failed_listsnapshots(caplog):
+    # run_nodetool returns None after it publishes a WARNING event, e.g. a 404 from a node in startup
+    starting = MagicMock()
+    starting.run_nodetool.return_value = None
+    node = make_node(LISTSNAPSHOTS_OUTPUT)
+    clear_snapshots([starting, node], "pre-drop-", "ks1", "tbl_view")
+    assert cleared(starting) == []
+    assert cleared(node) == ["-t pre-drop-111 ks1"]
+    assert "Failed to clear snapshots" not in caplog.text
