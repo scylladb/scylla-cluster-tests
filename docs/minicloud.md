@@ -390,6 +390,34 @@ node nobody accounted for.
 `scripts/run-minicloud-clean-resources.sh` is a local-dev convenience only - the pipelines use
 the regular `clean-resources` path.
 
+### Several runs on one host
+
+By default a minicloud owns host-wide state: the `minicloud0` TUN, the 10.160.0.0/11 routes, the
+NAT rules and the API port. A second emulator cannot attach the TUN, and its guests would get the
+same addresses. Sharing one container does not help either: the runs then kill each other's
+guests when their sizes differ, and their teardowns remove the container under each other.
+
+`-s <slot>` gives every run its own emulator instead:
+
+```bash
+SCT_TEST_CASE=test-cases/artifacts/ami.yaml            scripts/run-minicloud-test.sh -s 1 &
+SCT_TEST_CASE=test-cases/artifacts/ubuntu2404-aws.yaml scripts/run-minicloud-test.sh -s 2 &
+```
+
+A slot runs container `minicloud-<slot>` with `minicloud_own_netns`: the container gets its own
+network namespace and sets up `minicloud0`, the routes and the NAT inside it, so every slot has
+the same guest addresses without a clash. Only its API leaves the namespace, on port
+`5000+<slot>`; the port also keeps the slots apart in the shared `~/.cache/minicloud`, where
+minicloud names its pid file, log and S3 store after it. The guests are reachable only from inside
+the namespace, so the slot runs the test through hydra with `HYDRA_NETWORK=container:minicloud-<slot>`,
+and vector joins the same namespace. When the script exits, it removes the slot's container and
+every guest in it. The image cache stays shared.
+
+SCT starts the container with `--setup-netns --vpc-routes 10.160.0.0/11,172.31.0.0/16`, so the
+image must have that flag (scylladb/minicloud#472); scylladb/minicloud#473 makes the slots agree on
+one image download and one TLS cert in the shared cache. Size the guests to the host: N slots need
+N times the guest memory of one.
+
 ### The Azure backend
 
 Prerequisites:

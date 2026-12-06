@@ -466,6 +466,9 @@ minicloud_container_cpus: ''
 minicloud_state_dir: ''
 # Change to run two emulators on one host; same name means the second run removes the first.
 minicloud_container_name: 'minicloud'
+# On: the container gets its own network namespace, so runs with distinct container names and ports
+# can share one host. SCT must then run inside it (HYDRA_NETWORK=container:<name>).
+minicloud_own_netns: false
 minicloud_keep_alive: false
 minicloud_skip_memory_check: false
 # On: guest RAM is locked in the host (minicloud --lock-guest-memory, no container swap) and Scylla

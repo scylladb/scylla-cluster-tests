@@ -189,6 +189,38 @@ def test_start_uses_configured_container_name(tmp_path):
     assert cmd[cmd.index("--name") + 1] == "minicloud-second"
 
 
+@pytest.mark.parametrize("own_netns", [False, True])
+def test_start_network_mode(tmp_path, own_netns):
+    """In its own namespace the container publishes only its API port and leaves the host network alone."""
+    manager = MinicloudManager(
+        config=MinicloudConfig(
+            state_dir=str(tmp_path), log_file=str(tmp_path / "minicloud.log"), port=5003, own_netns=own_netns
+        )
+    )
+    with (
+        patch.object(MinicloudManager, "is_endpoint_healthy", return_value=False),
+        patch.object(MinicloudManager, "_wait_for_health"),
+        patch.object(MinicloudManager, "_start_log_streaming"),
+        patch.object(MinicloudManager, "_setup_host_networking") as host_networking,
+        patch("sdcm.utils.minicloud.manager.subprocess.run") as mock_run,
+    ):
+        mock_run.return_value = MagicMock(returncode=0, stdout="cid123\n")
+        manager.start()
+    cmd = mock_run.call_args_list[2][0][0]
+
+    assert host_networking.called is not own_netns
+    assert ("--network" in cmd) is not own_netns
+    if own_netns:
+        assert cmd[cmd.index("--publish") + 1] == "5003:5003"
+        assert cmd[cmd.index("--sysctl") + 1] == "net.ipv4.ip_forward=1"
+        assert "--setup-netns" in cmd
+        assert cmd[cmd.index("--vpc-routes") + 1] == "10.160.0.0/11,172.31.0.0/16"
+    else:
+        assert cmd[cmd.index("--network") + 1] == "host"
+        assert "--publish" not in cmd
+        assert "--setup-netns" not in cmd
+
+
 def test_start_passes_azure_credentials_by_env_file(tmp_path):
     cfg = MinicloudConfig(state_dir=str(tmp_path), backend="azure", azure_subscription_id="real-sub")
     with (

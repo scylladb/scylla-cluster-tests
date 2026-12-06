@@ -13,6 +13,11 @@
 #                                                   (default: ami)
 #   -m  direct: run sct.py from this checkout; hydra: run inside the hydra container
 #                                                   (default: direct)
+#   -s  slot number (1..N): run beside other slots on the same host, fully separated. The slot
+#       gets its own minicloud container (minicloud-<slot>) in its own network namespace, its own
+#       API port (5000+<slot>), and runs the test through hydra inside that namespace. Its
+#       container, and every guest in it, is removed when the script exits. Linux only, and
+#       needs a minicloud image that sets up its network in the namespace.
 #
 # Required env (per flavor):
 #   SCT_SCYLLA_VERSION      - e.g. 2026.2  (or SCT_AMI_ID_DB_SCYLLA / SCT_GCE_IMAGE_DB / SCT_AZURE_IMAGE_DB for ami)
@@ -48,11 +53,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 BACKEND="aws"
 FLAVOR="ami"
 MODE="direct"
-while getopts "b:f:m:h" opt; do
+SLOT=""
+while getopts "b:f:m:s:h" opt; do
     case "$opt" in
         b) BACKEND="$OPTARG" ;;
         f) FLAVOR="$OPTARG" ;;
         m) MODE="$OPTARG" ;;
+        s) SLOT="$OPTARG" ;;
         h) awk '/^#/ {print; next} {exit}' "$0"; exit 0 ;;
         *) exit 5 ;;
     esac
@@ -140,6 +147,23 @@ fi
 
 # The same default port as MINICLOUD_PORT in sdcm/utils/minicloud/endpoint.py.
 [[ "$(uname -s)" == "Darwin" ]] && DEFAULT_PORT=5050 || DEFAULT_PORT=5000
+if [[ -n "$SLOT" ]]; then
+    if [[ ! "$SLOT" =~ ^[1-9][0-9]?$ ]]; then
+        echo "ERROR: -s takes a slot number from 1 to 99, got '$SLOT'" >&2
+        exit 5
+    fi
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        echo "ERROR: -s needs Linux network namespaces" >&2
+        exit 5
+    fi
+    # The guests are reachable only from inside the slot's namespace, so the test runs there.
+    MODE="hydra"
+    # The port keeps the slots apart in the shared state dir too: minicloud names its pid file,
+    # log and S3 store after it.
+    DEFAULT_PORT=$((5000 + SLOT))
+    export SCT_MINICLOUD_CONTAINER_NAME="minicloud-$SLOT"
+    export SCT_MINICLOUD_OWN_NETNS=true
+fi
 export SCT_MINICLOUD_ENDPOINT_URL="${SCT_MINICLOUD_ENDPOINT_URL:-http://localhost:$DEFAULT_PORT}"
 # AMIs live in eu-west-1 (minicloud validates uncached AMIs against its own region)
 [[ "$BACKEND" == "aws" ]] && export SCT_REGION_NAME="${SCT_REGION_NAME:-eu-west-1}"
@@ -186,10 +210,22 @@ done
 echo "=== minicloud $FLAVOR test | backend=$BACKEND mode=$MODE ==="
 echo "=== configs: ${CONFIGS[*]} ==="
 
+if [[ -n "$SLOT" ]]; then
+    # The slot's container is the whole cluster: removing it takes every guest with it.
+    # Keeps the run's exit status: a trap's own last command would otherwise replace it.
+    trap 'rc=$?; docker rm -f "$SCT_MINICLOUD_CONTAINER_NAME" >/dev/null 2>&1; exit $rc' EXIT
+fi
+
 "${RUNNER[@]}" start-minicloud -b "$BACKEND" "${CONFIG_ARGS[@]}"
 
-# minicloud0 exists now.
-# In hydra mode, apply the firewalld zone from the host; direct mode already handled it.
-scripts/minicloud-firewalld-zone.sh
+if [[ -n "$SLOT" ]]; then
+    # minicloud0 lives inside the slot's namespace, out of the host firewall's reach.
+    HYDRA_NETWORK="container:$SCT_MINICLOUD_CONTAINER_NAME" \
+        "${RUNNER[@]}" run-test "$TEST" --backend "$BACKEND" "${CONFIG_ARGS[@]}"
+else
+    # minicloud0 exists now.
+    # In hydra mode, apply the firewalld zone from the host; direct mode already handled it.
+    scripts/minicloud-firewalld-zone.sh
 
-"${RUNNER[@]}" run-test "$TEST" --backend "$BACKEND" "${CONFIG_ARGS[@]}"
+    "${RUNNER[@]}" run-test "$TEST" --backend "$BACKEND" "${CONFIG_ARGS[@]}"
+fi

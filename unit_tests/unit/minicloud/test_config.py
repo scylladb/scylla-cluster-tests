@@ -18,7 +18,7 @@ from sdcm.utils.minicloud.config import (
     MinicloudError,
     default_minicloud_image,
 )
-from sdcm.utils.minicloud.endpoint import MINICLOUD_PORT
+from sdcm.utils.minicloud.endpoint import MINICLOUD_PORT, get_minicloud_netns_container
 
 DEFAULT_BUCKETS = ["scylla-qa-keystore", "cloudius-jenkins-test", "downloads.scylladb.com", "scylla-qa-team"]
 
@@ -364,3 +364,25 @@ def test_minicloud_config_builds_with_unresolved_auto():
 
 def test_vcpu_knobs_accept_auto_in_any_case():
     assert positive_int_auto_or_none(" AUTO ") == "auto"
+
+
+@pytest.mark.parametrize(
+    "params, env, expected",
+    [
+        ({}, {}, ""),
+        ({"minicloud_own_netns": True}, {}, MINICLOUD_CONTAINER_NAME),
+        ({"minicloud_own_netns": True, "minicloud_container_name": "minicloud-3"}, {}, "minicloud-3"),
+        ({"minicloud_own_netns": False}, {"SCT_MINICLOUD_OWN_NETNS": "true"}, ""),
+        (None, {"SCT_MINICLOUD_OWN_NETNS": "true", "SCT_MINICLOUD_CONTAINER_NAME": "minicloud-4"}, "minicloud-4"),
+        (None, {"SCT_MINICLOUD_OWN_NETNS": "false"}, ""),
+    ],
+)
+def test_minicloud_netns_container(monkeypatch, params, env, expected):
+    """Hydra, vector and the manager join the namespace by the container's name; the params win over the env."""
+    for name in ("SCT_MINICLOUD_OWN_NETNS", "SCT_MINICLOUD_CONTAINER_NAME"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert get_minicloud_netns_container(params) == expected
+    if params is not None:
+        assert MinicloudConfig.from_env(params=params).own_netns is bool(expected)

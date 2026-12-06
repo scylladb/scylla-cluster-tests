@@ -485,3 +485,19 @@ class TestHydraSh:
             )
 
         assert not errors, f"Case: {cmd}\nReturned:\n{result}\nFound following errors:\n" + ("\n".join(errors))
+
+    @pytest.mark.parametrize(
+        "hydra_network, expected, not_expected",
+        [
+            ("", "--net=host", "--net=container:"),
+            ("container:minicloud-3", "--net=container:minicloud-3", "--net=host"),
+        ],
+    )
+    def test_hydra_network(self, hydra_network, expected, not_expected):
+        """HYDRA_NETWORK puts the hydra container in another one's namespace, e.g. a minicloud slot's."""
+        self.monkeypatch.setenv("HYDRA_NETWORK", hydra_network)
+        result = self.cmd_runner.run(
+            sct_abs_path("docker/env/hydra.sh") + " --dry-run-hydra version", ignore_status=True
+        )
+        assert expected in result.stdout
+        assert not_expected not in result.stdout
