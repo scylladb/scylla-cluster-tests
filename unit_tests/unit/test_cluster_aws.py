@@ -7,13 +7,19 @@ from unittest.mock import Mock, patch
 import botocore.exceptions
 
 from sdcm.cluster import BaseCluster, NodeError
+<<<<<<< HEAD
 from sdcm.cluster_aws import AWSNode
+||||||| parent of 52aa95ebe (fix(aws): retry a throttled RunInstances call during provisioning)
+from sdcm.cluster_aws import AWSNode, VectorStoreAWSNode, VectorStoreSetAWS
+=======
+from sdcm.cluster_aws import AWSNode, VectorStoreAWSNode, VectorStoreSetAWS, _run_instances
+>>>>>>> 52aa95ebe (fix(aws): retry a throttled RunInstances call during provisioning)
 from sdcm.provision.aws.capacity_errors import InstanceTerminatedAtLaunchError
 from sdcm.sct_events import Severity
 
 
 def make_client_error(code: str, message: str = "") -> botocore.exceptions.ClientError:
-    """Build a botocore ClientError for the ReleaseAddress operation."""
+    """Build a botocore ClientError with the given code."""
     error_response = {"Error": {"Code": code, "Message": message}}
     return botocore.exceptions.ClientError(error_response, "ReleaseAddress")
 
@@ -269,3 +275,233 @@ def test_init_instance_terminated_at_launch_destroys_node_without_public_ip_wait
     destroy.assert_called_once()
     assert len(parent_cluster.dead_nodes_list) == 1
     assert parent_cluster.dead_nodes_list[0].private_ip is None
+<<<<<<< HEAD
+||||||| parent of 52aa95ebe (fix(aws): retry a throttled RunInstances call during provisioning)
+
+
+VECTOR_STORE_PASSWORD_FILE = "/home/ubuntu/vector-store/.scylla_password"
+
+
+@pytest.fixture
+def vector_store_aws_node():
+    """Vector Store AWS node with a remoter that records the commands it runs."""
+    node = VectorStoreAWSNode.__new__(VectorStoreAWSNode)
+    node.name = "vs-node-1"
+    node.parent_cluster = Mock(scylla_cluster=None)
+    node.parent_cluster.params = {
+        "vector_store_port": 6080,
+        "vector_store_threads": 0,
+        "vector_store_scylla_username": "vs_user",
+        "vector_store_scylla_password": "vs_password",
+        "ami_vector_store_user": "vs-service",
+    }
+    node.remoter = Mock()
+    return node
+
+
+def test_configure_vector_store_service_password_file_readable_by_service_user(vector_store_aws_node):
+    """The vector-store service runs as ami_vector_store_user and must read the owner-only password file.
+
+    The password must not reach the SCT log.
+    """
+    vector_store_aws_node.configure_vector_store_service()
+
+    password_calls = [
+        call for call in vector_store_aws_node.remoter.run.call_args_list if "vs_password" in call.args[0]
+    ]
+    assert len(password_calls) == 1
+    command = password_calls[0].args[0]
+    assert f"sudo chown vs-service: {VECTOR_STORE_PASSWORD_FILE}" in command
+    assert f"sudo chmod 600 {VECTOR_STORE_PASSWORD_FILE}" in command
+    assert password_calls[0].kwargs["verbose"] is False
+
+
+def test_an_ami_build_keeps_the_amis_install_dir_whatever_the_user(vector_store_aws_node):
+    """The AMI's unit reads /home/ubuntu/vector-store/.env, so that is where the config must go."""
+    assert vector_store_aws_node.vector_store_install_dir == "/home/ubuntu/vector-store"
+
+
+def test_a_source_build_installs_into_the_service_users_home(vector_store_aws_node):
+    """A source build writes its own unit, for the service user."""
+    vector_store_aws_node.parent_cluster.params["vector_store_source_ref"] = "master"
+    assert vector_store_aws_node.vector_store_install_dir == "/home/vs-service/vector-store"
+
+
+def test_the_service_is_stopped_before_a_source_build_replaces_its_binary():
+    """A running vector-store holds its binary, so copying over it fails ('Text file busy')."""
+    steps = Mock()
+    node = Mock(name="vs-node")
+    node.remoter.run.side_effect = lambda cmd, **_: steps.run(cmd)
+    node.install_vector_store_from_source.side_effect = steps.install
+    cluster = VectorStoreSetAWS.__new__(VectorStoreSetAWS)
+    cluster.nodes = [node]
+    cluster.params = {"vector_store_source_ref": "master"}
+    cluster.log = Mock()
+
+    cluster._reconfigure_vector_store_nodes()
+
+    assert [step[0] for step in steps.mock_calls][:2] == ["run", "install"]
+    assert steps.mock_calls[0].args == ("sudo systemctl stop vector-store",)
+
+
+def _with_marker(node, marker: str | None):
+    node.remoter.run.return_value = Mock(ok=marker is not None, stdout=marker or "")
+    node._instance = Mock()
+    node._instance.image = Mock(creation_date="2026-10-22T11:24:37.000Z", image_id="ami-0vs")
+    return node
+
+
+def test_a_source_build_is_dated_by_the_commit_it_built(vector_store_aws_node):
+    """A source-built vector store is dated by the commit time and hash recorded in its build marker."""
+    vector_store_aws_node.parent_cluster.params["vector_store_source_ref"] = "my-branch"
+    node = _with_marker(vector_store_aws_node, "3f162c9 my-branch 1760000000\n")
+
+    assert node.get_vector_store_build() == (1760000000, "3f162c9")
+    assert node.get_vector_store_source_build_info() == ("3f162c9", "my-branch")
+
+
+def test_a_prebuilt_vector_store_is_dated_by_its_ami(vector_store_aws_node):
+    """2026-10-22T11:24:37Z, the AMI's creation date."""
+    assert _with_marker(vector_store_aws_node, None).get_vector_store_build() == (1792668277, "ami-0vs")
+
+
+@pytest.mark.parametrize("marker", [None, "3f162c9 my-branch\n"], ids=["unreadable", "no-commit-time"])
+def test_a_source_build_without_its_commit_time_is_not_dated_by_the_base_ami(vector_store_aws_node, marker):
+    """The base AMI is not the build under test; no date leaves the placement to the ScyllaDB build."""
+    vector_store_aws_node.parent_cluster.params["vector_store_source_ref"] = "my-branch"
+
+    assert _with_marker(vector_store_aws_node, marker).get_vector_store_build() == (None, "")
+=======
+
+
+def test_run_instances_throttled_call_succeeds_on_retry(no_retry_backoff):
+    """A RunInstances call that AWS throttles succeeds once the throttle clears."""
+    ec2_service = Mock()
+    throttle_error = make_client_error("RequestLimitExceeded", "Request limit exceeded.")
+    ec2_service.create_instances.side_effect = [throttle_error, throttle_error, ["i-0123456789abcdef0"]]
+
+    assert _run_instances(ec2_service, ImageId="ami-0e6e06e8d563755c2") == ["i-0123456789abcdef0"]
+    assert ec2_service.create_instances.call_count == 3
+    ec2_service.create_instances.assert_called_with(ImageId="ami-0e6e06e8d563755c2")
+
+
+def test_run_instances_raises_throttle_error_when_retries_exhausted(no_retry_backoff):
+    """A throttle that outlasts all attempts raises the original RequestLimitExceeded error."""
+    ec2_service = Mock()
+    ec2_service.create_instances.side_effect = make_client_error("RequestLimitExceeded", "Request limit exceeded.")
+
+    with pytest.raises(botocore.exceptions.ClientError, match="RequestLimitExceeded"):
+        _run_instances(ec2_service)
+
+    assert ec2_service.create_instances.call_count == 5
+    assert sum(call.args[0] for call in no_retry_backoff.call_args_list) == pytest.approx(75)
+
+
+@pytest.mark.parametrize(
+    "error_code", ["InsufficientInstanceCapacity", "InternalError"], ids=["capacity_error", "server_error"]
+)
+def test_run_instances_does_not_retry_other_errors(no_retry_backoff, error_code):
+    """A capacity error fails at once, so the AZ fallback moves on to the next AZ in seconds."""
+    ec2_service = Mock()
+    ec2_service.create_instances.side_effect = make_client_error(error_code)
+
+    with pytest.raises(botocore.exceptions.ClientError, match=error_code):
+        _run_instances(ec2_service)
+
+    assert ec2_service.create_instances.call_count == 1
+    no_retry_backoff.assert_not_called()
+
+
+VECTOR_STORE_PASSWORD_FILE = "/home/ubuntu/vector-store/.scylla_password"
+
+
+@pytest.fixture
+def vector_store_aws_node():
+    """Vector Store AWS node with a remoter that records the commands it runs."""
+    node = VectorStoreAWSNode.__new__(VectorStoreAWSNode)
+    node.name = "vs-node-1"
+    node.parent_cluster = Mock(scylla_cluster=None)
+    node.parent_cluster.params = {
+        "vector_store_port": 6080,
+        "vector_store_threads": 0,
+        "vector_store_scylla_username": "vs_user",
+        "vector_store_scylla_password": "vs_password",
+        "ami_vector_store_user": "vs-service",
+    }
+    node.remoter = Mock()
+    return node
+
+
+def test_configure_vector_store_service_password_file_readable_by_service_user(vector_store_aws_node):
+    """The vector-store service runs as ami_vector_store_user and must read the owner-only password file.
+
+    The password must not reach the SCT log.
+    """
+    vector_store_aws_node.configure_vector_store_service()
+
+    password_calls = [
+        call for call in vector_store_aws_node.remoter.run.call_args_list if "vs_password" in call.args[0]
+    ]
+    assert len(password_calls) == 1
+    command = password_calls[0].args[0]
+    assert f"sudo chown vs-service: {VECTOR_STORE_PASSWORD_FILE}" in command
+    assert f"sudo chmod 600 {VECTOR_STORE_PASSWORD_FILE}" in command
+    assert password_calls[0].kwargs["verbose"] is False
+
+
+def test_an_ami_build_keeps_the_amis_install_dir_whatever_the_user(vector_store_aws_node):
+    """The AMI's unit reads /home/ubuntu/vector-store/.env, so that is where the config must go."""
+    assert vector_store_aws_node.vector_store_install_dir == "/home/ubuntu/vector-store"
+
+
+def test_a_source_build_installs_into_the_service_users_home(vector_store_aws_node):
+    """A source build writes its own unit, for the service user."""
+    vector_store_aws_node.parent_cluster.params["vector_store_source_ref"] = "master"
+    assert vector_store_aws_node.vector_store_install_dir == "/home/vs-service/vector-store"
+
+
+def test_the_service_is_stopped_before_a_source_build_replaces_its_binary():
+    """A running vector-store holds its binary, so copying over it fails ('Text file busy')."""
+    steps = Mock()
+    node = Mock(name="vs-node")
+    node.remoter.run.side_effect = lambda cmd, **_: steps.run(cmd)
+    node.install_vector_store_from_source.side_effect = steps.install
+    cluster = VectorStoreSetAWS.__new__(VectorStoreSetAWS)
+    cluster.nodes = [node]
+    cluster.params = {"vector_store_source_ref": "master"}
+    cluster.log = Mock()
+
+    cluster._reconfigure_vector_store_nodes()
+
+    assert [step[0] for step in steps.mock_calls][:2] == ["run", "install"]
+    assert steps.mock_calls[0].args == ("sudo systemctl stop vector-store",)
+
+
+def _with_marker(node, marker: str | None):
+    node.remoter.run.return_value = Mock(ok=marker is not None, stdout=marker or "")
+    node._instance = Mock()
+    node._instance.image = Mock(creation_date="2026-10-22T11:24:37.000Z", image_id="ami-0vs")
+    return node
+
+
+def test_a_source_build_is_dated_by_the_commit_it_built(vector_store_aws_node):
+    """A source-built vector store is dated by the commit time and hash recorded in its build marker."""
+    vector_store_aws_node.parent_cluster.params["vector_store_source_ref"] = "my-branch"
+    node = _with_marker(vector_store_aws_node, "3f162c9 my-branch 1760000000\n")
+
+    assert node.get_vector_store_build() == (1760000000, "3f162c9")
+    assert node.get_vector_store_source_build_info() == ("3f162c9", "my-branch")
+
+
+def test_a_prebuilt_vector_store_is_dated_by_its_ami(vector_store_aws_node):
+    """2026-10-22T11:24:37Z, the AMI's creation date."""
+    assert _with_marker(vector_store_aws_node, None).get_vector_store_build() == (1792668277, "ami-0vs")
+
+
+@pytest.mark.parametrize("marker", [None, "3f162c9 my-branch\n"], ids=["unreadable", "no-commit-time"])
+def test_a_source_build_without_its_commit_time_is_not_dated_by_the_base_ami(vector_store_aws_node, marker):
+    """The base AMI is not the build under test; no date leaves the placement to the ScyllaDB build."""
+    vector_store_aws_node.parent_cluster.params["vector_store_source_ref"] = "my-branch"
+
+    assert _with_marker(vector_store_aws_node, marker).get_vector_store_build() == (None, "")
+>>>>>>> 52aa95ebe (fix(aws): retry a throttled RunInstances call during provisioning)
