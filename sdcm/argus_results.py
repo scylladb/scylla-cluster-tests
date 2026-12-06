@@ -56,6 +56,8 @@ class LatencyCalculatorMixedResult(StaticGenericResultTable):
             ColumnMetadata(name="Throughput write", unit="op/s", type=ResultType.INTEGER, higher_is_better=True),
             ColumnMetadata(name="Throughput read", unit="op/s", type=ResultType.INTEGER, higher_is_better=True),
             ColumnMetadata(name="duration", unit="HH:MM:SS", type=ResultType.DURATION, higher_is_better=False),
+            # the first seconds of each loader HDR file left out of the latencies and throughput (0: none)
+            ColumnMetadata(name="HDR warm-up skipped", unit="s", type=ResultType.INTEGER),
             # help jump into proper place in logs/monitoring
             ColumnMetadata(name="start time", unit="", type=ResultType.TEXT),
             ColumnMetadata(name="Overview", unit="", type=ResultType.TEXT),
@@ -72,6 +74,8 @@ class LatencyCalculatorWriteResult(StaticGenericResultTable):
             ColumnMetadata(name="P99 write", unit="ms", type=ResultType.FLOAT, higher_is_better=False),
             ColumnMetadata(name="Throughput write", unit="op/s", type=ResultType.INTEGER, higher_is_better=True),
             ColumnMetadata(name="duration", unit="HH:MM:SS", type=ResultType.DURATION, higher_is_better=False),
+            # the first seconds of each loader HDR file left out of the latencies and throughput (0: none)
+            ColumnMetadata(name="HDR warm-up skipped", unit="s", type=ResultType.INTEGER),
             # help jump into proper place in logs/monitoring
             ColumnMetadata(name="start time", unit="", type=ResultType.TEXT),
             ColumnMetadata(name="Overview", unit="", type=ResultType.TEXT),
@@ -88,6 +92,8 @@ class LatencyCalculatorReadResult(StaticGenericResultTable):
             ColumnMetadata(name="P99 read", unit="ms", type=ResultType.FLOAT, higher_is_better=False),
             ColumnMetadata(name="Throughput read", unit="op/s", type=ResultType.INTEGER, higher_is_better=True),
             ColumnMetadata(name="duration", unit="HH:MM:SS", type=ResultType.DURATION, higher_is_better=False),
+            # the first seconds of each loader HDR file left out of the latencies and throughput (0: none)
+            ColumnMetadata(name="HDR warm-up skipped", unit="s", type=ResultType.INTEGER),
             # help jump into proper place in logs/monitoring
             ColumnMetadata(name="start time", unit="", type=ResultType.TEXT),
             ColumnMetadata(name="Overview", unit="", type=ResultType.TEXT),
@@ -104,6 +110,8 @@ class LatencyCalculatorReadDiskOnlyResult(StaticGenericResultTable):
             ColumnMetadata(name="P99 read", unit="ms", type=ResultType.FLOAT, higher_is_better=False),
             ColumnMetadata(name="Throughput read", unit="op/s", type=ResultType.INTEGER, higher_is_better=True),
             ColumnMetadata(name="duration", unit="HH:MM:SS", type=ResultType.DURATION, higher_is_better=False),
+            # the first seconds of each loader HDR file left out of the latencies and throughput (0: none)
+            ColumnMetadata(name="HDR warm-up skipped", unit="s", type=ResultType.INTEGER),
             # help jump into proper place in logs/monitoring
             ColumnMetadata(name="start time", unit="", type=ResultType.TEXT),
             ColumnMetadata(name="Overview", unit="", type=ResultType.TEXT),
@@ -405,6 +413,10 @@ def send_result_to_argus(  # noqa: PLR0914
         if (i > 0 and skip_hdr_tag) or not skip_hdr_tag:
             continue
         result_table.add_result(column="duration", row=row_name, value=result["duration_in_sec"], status=Status.UNSET)
+        if "hdr_warmup_sec" in result:
+            result_table.add_result(
+                column="HDR warm-up skipped", row=row_name, value=int(result["hdr_warmup_sec"]), status=Status.UNSET
+            )
         result_table.add_result(column="start time", row=row_name, value=start_time, status=Status.UNSET)
         if overview_screenshot:
             result_table.add_result(column="Overview", row=row_name, value=overview_screenshot[0], status=Status.UNSET)
@@ -421,6 +433,13 @@ def send_result_to_argus(  # noqa: PLR0914
         result_table_summary.add_result(
             column="duration", row=summary_row_name, value=result["duration_in_sec"], status=Status.UNSET
         )
+        if "hdr_warmup_sec" in result:
+            result_table_summary.add_result(
+                column="HDR warm-up skipped",
+                row=summary_row_name,
+                value=int(result["hdr_warmup_sec"]),
+                status=Status.UNSET,
+            )
         result_table_summary.add_result(
             column="start time", row=summary_row_name, value=start_time, status=Status.UNSET
         )

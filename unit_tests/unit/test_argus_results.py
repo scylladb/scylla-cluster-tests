@@ -108,6 +108,33 @@ def test_send_result_to_argus_per_hdr_tag_rows_keep_cycle_prefix():
     assert {cell.row for cell in latency_table.results} == {f"Cycle #3 (HDR tag: {tag})" for tag in tags}
 
 
+@pytest.mark.parametrize(
+    ("hdr_tags", "table_name"),
+    [
+        (("WRITE--write-st",), "write - test - latencies"),
+        (("WRITE--a", "READ--b", "WRITE--c", "READ--d"), "mixed - test - Summary latencies"),
+    ],
+    ids=["latency-table", "summary-table"],
+)
+def test_send_result_to_argus_records_the_hdr_warmup(hdr_tags, table_name):
+    """The warm-up left out of the HDR summary is sent next to the duration, so trimmed rows can be told apart."""
+    argus_mock = MagicMock()
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 600,
+        "hdr_warmup_sec": 30,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {tag: {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100} for tag in hdr_tags},
+    }
+    workload = "write" if len(hdr_tags) == 1 else "mixed"
+    send_result_to_argus(
+        argus_client=argus_mock, workload=workload, name="test", description="", cycle=1, result=result
+    )
+
+    table = next(c.args[0] for c in argus_mock.submit_results.call_args_list if c.args[0].name == table_name)
+    assert [cell.value for cell in table.results if cell.column == "HDR warm-up skipped"] == [30]
+
+
 @pytest.mark.parametrize("run", [{}, {"test_id": None}], ids=["no-run-registered", "empty-test-id"])
 def test_send_iotune_results_to_argus_skips_when_no_run(run):
     """In replay-log-only mode get_run() returns an empty payload, it should be skipped, not raise."""
