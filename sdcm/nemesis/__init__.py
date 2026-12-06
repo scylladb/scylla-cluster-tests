@@ -63,7 +63,6 @@ from sdcm.exceptions import (
     BootstrapStreamErrorFailure,
     CdcStreamsWasNotUpdated,
     KillNemesis,
-    LdapNotRunning,
     LogContentNotFound,
     NoFilesFoundToDestroy,
     NoKeyspaceFound,
@@ -119,7 +118,6 @@ from sdcm.utils.common import (
     get_views_of_base_table,
     parse_nodetool_listsnapshots,
     reach_enospc_on_node,
-    update_authenticator,
 )
 from sdcm.utils.context_managers import DbNodeLogger, nodetool_context
 from sdcm.utils.decorators import (
@@ -129,7 +127,6 @@ from sdcm.utils.decorators import (
     skip_on_capacity_issues,
 )
 from sdcm.utils.decorators import timeout as timeout_decor
-from sdcm.utils.docker_utils import ContainerManager
 from sdcm.utils.features import is_tablets_feature_enabled
 from sdcm.utils.issues import SkipPerIssues
 from sdcm.utils.k8s import (
@@ -142,7 +139,6 @@ from sdcm.utils.k8s.chaos_mesh import (
     IOFaultChaosExperiment,
     MemoryStressExperiment,
 )
-from sdcm.utils.ldap import SASLAUTHD_AUTHENTICATOR, LdapServerType
 from sdcm.utils.node import build_node_api_command
 from sdcm.utils.parallel_object import ParallelObject
 from sdcm.utils.quota import (
@@ -600,46 +596,6 @@ class NemesisRunner:
         with self.action_log_scope(f"Rolling restart cluster. random order: {random_order}"):
             self.cluster.restart_scylla(random_order=random_order, random_generator=self.random)
 
-    def disrupt_switch_between_password_authenticator_and_saslauthd_authenticator_and_back(self):
-        """
-        If prepare_saslauthd is enabled, saslauthd and ldap environment will be prepared for
-        using SaslauthdAuthenticator. We have same account (cassandra) for SaslauthdAuthenticator
-        and PasswordAuthenticator, so it can be toggled smoothly without effect to c-s workloads.
-
-        It's only support to switch between PasswordAuthenticator and SaslauthdAuthenticator,
-        the authenticator will be reset back in the end of nemesis.
-        """
-        if not self.cluster.params.get("prepare_saslauthd"):
-            raise UnsupportedNemesis("SaslauthdAuthenticator can't work without saslauthd environment")
-        if not self.cluster.nodes[0].is_enterprise:
-            raise UnsupportedNemesis("SaslauthdAuthenticator is only supported by Scylla Enterprise")
-
-        with self.target_node.remote_scylla_yaml() as scylla_yml:
-            orig_auth = scylla_yml.authenticator
-            if orig_auth == SASLAUTHD_AUTHENTICATOR:
-                opposite_auth = "PasswordAuthenticator"
-            elif orig_auth == "PasswordAuthenticator":
-                opposite_auth = SASLAUTHD_AUTHENTICATOR
-            else:
-                raise UnsupportedNemesis(
-                    "This nemesis only supports to switch between SaslauthdAuthenticator and PasswordAuthenticator"
-                )
-        with self.action_log_scope(f"Switch Authenticator from {orig_auth} to {opposite_auth}"):
-            update_authenticator(self.cluster.nodes, opposite_auth)
-        try:
-            # Run connect a new session after authenticator switch, and run a short workload
-            self.actions_log.info("Run a short workload after Authenticator switch")
-            self._prepare_test_table(ks="keyspace_for_authenticator_switch")
-        finally:
-            # Wait 2 mins to let the workloads run with new Authenticator,
-            # then switch Authenticator back to original
-            time.sleep(120)
-            with self.action_log_scope(f"Switch Authenticator back from {opposite_auth} to {orig_auth}"):
-                update_authenticator(self.cluster.nodes, orig_auth)
-            # Run connect a new session after authenticator switch, drop the test keyspace
-            with self.cluster.cql_connection_patient(self.target_node) as session:
-                session.execute("DROP KEYSPACE keyspace_for_authenticator_switch")
-
     @decorate_with_context(suppress_expected_unavailability_errors)
     def disrupt_rolling_config_change_internode_compression(self):
         def get_internode_compression_new_value_randomly(current_compression):
@@ -813,70 +769,6 @@ class NemesisRunner:
             with self.action_log_scope(f"Restart Scylla on {self.target_node.name} node"):
                 self.target_node.stop_scylla_server(verify_up=False, verify_down=True, ignore_status=True)
                 self.target_node.start_scylla_server(verify_up=True, verify_down=False)
-
-    def disrupt_ldap_connection_toggle(self):
-        if not self.cluster.params.get("use_ldap_authorization"):
-            raise UnsupportedNemesis("Cluster is not configured to run with LDAP authorization, hence skipping")
-        if not self.target_node.is_enterprise:
-            raise UnsupportedNemesis("Cluster is not enterprise. LDAP is supported only for enterprise. Skipping")
-        if not self.cluster.params.get("ldap_server_type") == LdapServerType.OPENLDAP:
-            raise UnsupportedNemesis("This nemesis is supported only for open-Ldap. Skipping")
-
-        self.actions_log.info("Pausing the LDAP container")
-        ContainerManager.pause_container(self.tester.localhost, "ldap")
-        self.actions_log.info("Sleeping 180 seconds")
-        time.sleep(180)
-        self.actions_log.info("Resuming the LDAP container")
-        ContainerManager.unpause_container(self.tester.localhost, "ldap")
-
-    def disrupt_disable_enable_ldap_authorization(self):
-        if not self.cluster.params.get("use_ldap_authorization"):
-            raise UnsupportedNemesis("Cluster is not configured to run with LDAP authorization, hence skipping")
-        if not self.target_node.is_enterprise:
-            raise UnsupportedNemesis("Cluster is not enterprise. LDAP is supported only for enterprise. Skipping")
-
-        ldap_config = {
-            "role_manager": "",
-            "ldap_url_template": "",
-            "ldap_attr_role": "",
-            "ldap_bind_dn": "",
-            "ldap_bind_passwd": "",
-        }
-
-        def remove_ldap_configuration_from_node(node):
-            with node.remote_scylla_yaml() as scylla_yaml:
-                for key in ldap_config:
-                    ldap_config[key] = getattr(scylla_yaml, key)
-                    setattr(scylla_yaml, key, None)
-            node.restart_scylla_server()
-
-        if not ContainerManager.is_running(self.tester.localhost, "ldap"):
-            raise LdapNotRunning("LDAP server was supposed to be running, but it is not")
-
-        InfoEvent(message="Disable LDAP Authorization Configuration").publish()
-        self.actions_log.info("Disabling LDAP authorization configuration")
-        for node in self.cluster.nodes:
-            remove_ldap_configuration_from_node(node)
-        self.actions_log.info("Pausing the LDAP container")
-        ContainerManager.pause_container(self.tester.localhost, "ldap")
-
-        self.actions_log.info("Sleep 10 minutes with LDAP disabled")
-        time.sleep(600)
-
-        def add_ldap_configuration_to_node(node):
-            node.refresh_ip_address()
-            with node.remote_scylla_yaml() as scylla_yaml:
-                scylla_yaml.update(ldap_config)
-            node.restart_scylla_server()
-
-        self.actions_log.info("Resuming the LDAP container")
-        ContainerManager.unpause_container(self.tester.localhost, "ldap")
-        self.actions_log.info("Enabling back the LDAP authorization configuration")
-        for node in self.cluster.nodes:
-            add_ldap_configuration_to_node(node)
-
-        if not ContainerManager.is_running(self.tester.localhost, "ldap"):
-            raise LdapNotRunning("LDAP server was supposed to be running, but it is not")
 
     def _replace_cluster_node(
         self,

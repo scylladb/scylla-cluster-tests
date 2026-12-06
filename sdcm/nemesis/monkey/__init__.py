@@ -19,34 +19,6 @@ class SslHotReloadingNemesis(NemesisBaseClass):
 
 
 @target_all_nodes
-class PauseLdapNemesis(NemesisBaseClass):
-    """Pause the LDAP container for 3 minutes, then resume it."""
-
-    disruptive = False
-    limited = True
-
-    additional_configs = ["configurations/ldap-authorization.yaml", "configurations/auth_cassandra.yaml"]
-
-    def disrupt(self):
-        """Toggle the LDAP connection off and on."""
-        self.runner.disrupt_ldap_connection_toggle()
-
-
-@target_all_nodes
-class ToggleLdapConfiguration(NemesisBaseClass):
-    """Remove the LDAP configuration from every node and pause LDAP for 10 minutes, then restore both."""
-
-    disruptive = True
-    limited = True
-
-    additional_configs = ["configurations/ldap-authorization.yaml", "configurations/auth_cassandra.yaml"]
-
-    def disrupt(self):
-        """Disable then re-enable LDAP authorization."""
-        self.runner.disrupt_disable_enable_ldap_authorization()
-
-
-@target_all_nodes
 class StopWaitStartMonkey(NemesisBaseClass):
     """Stop Scylla on the target node, wait 10 minutes and start it back."""
 
@@ -506,17 +478,6 @@ class ClusterRollingRestartRandomOrder(NemesisBaseClass):
     def disrupt(self):
         """Rolling restart the cluster in random node order."""
         self.runner.disrupt_rolling_restart_cluster(random_order=True)
-
-
-class SwitchBetweenPasswordAuthAndSaslauthdAuth(NemesisBaseClass):
-    """Switch between PasswordAuthenticator and SaslauthdAuthenticator, run a short workload and switch back."""
-
-    disruptive = True  # the nemesis has rolling restart
-    config_changes = True
-
-    def disrupt(self):
-        """Switch authenticators and back."""
-        self.runner.disrupt_switch_between_password_authenticator_and_saslauthd_authenticator_and_back()
 
 
 @target_all_nodes
