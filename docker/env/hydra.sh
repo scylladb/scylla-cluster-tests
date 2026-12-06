@@ -164,7 +164,9 @@ if [[ -n "$JENKINS_URL" || -n "$BUILD_TAG" || -n "$GITHUB_ACTIONS" ]]; then
     echo "Running on Build Server..."
     HOST_NAME=`hostname`
 else
-    TTY_STDIN="-it"
+    # Only a terminal can be attached: a background run (e.g. parallel minicloud slots) has none,
+    # and docker then refuses to start at all.
+    [[ -t 0 ]] && TTY_STDIN="-it"
     TPUT_OPTIONS=""
     [[ -z "$TERM" || "$TERM" == 'dumb' ]] && TPUT_OPTIONS="-T xterm-256color"
     TERM_SET_SIZE="export COLUMNS=`tput $TPUT_OPTIONS cols`; export LINES=`tput $TPUT_OPTIONS lines`;"
