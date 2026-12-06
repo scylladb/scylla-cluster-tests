@@ -38,11 +38,12 @@ LOADERS_EVENTS = {
 
 # GCE reports a host-maintenance live migration as a `GceInstanceEvent` with `type ==
 # GCE_LIVE_MIGRATION_EVENT_TYPE`, at Severity.CRITICAL (see sdcm/cluster_gce.py). On loader
-# nodes this is a known-benign, transient cloud infrastructure event -- not an indication the
-# test/cluster is broken -- so it should be logged rather than aborting the test.
-# Every other CRITICAL event, including this same event type for db/monitor nodes and any
+# and monitor nodes this is a known-benign, transient cloud infrastructure event -- not an
+# indication the test/cluster is broken -- so it should be logged rather than aborting the test.
+# Every other CRITICAL event, including this same event type for db nodes and any
 # other GceInstanceEvent, must keep aborting the test as before.
 GCE_LIVE_MIGRATION_EVENT_TYPE = "migrateOnHostMaintenance"
+GCE_LIVE_MIGRATION_BENIGN_NODE_MARKERS = ("loader", "monitor-node")
 
 LOGGER = logging.getLogger(__name__)
 
@@ -51,11 +52,12 @@ class TestFailure(Exception):
     pass
 
 
-def _is_benign_gce_live_migration_of_loader(event_class: str, event) -> bool:
+def _is_benign_gce_live_migration(event_class: str, event) -> bool:
+    node = str(getattr(event, "node", ""))
     return (
         event_class == "GceInstanceEvent"
         and getattr(event, "type", None) == GCE_LIVE_MIGRATION_EVENT_TYPE
-        and "loader" in str(getattr(event, "node", ""))
+        and any(marker in node for marker in GCE_LIVE_MIGRATION_BENIGN_NODE_MARKERS)
     )
 
 
@@ -69,7 +71,7 @@ class EventsAnalyzer(BaseEventsProcess[Tuple[str, Any], None], threading.Thread)
                 if event_class == "TestResultEvent" or event.severity != Severity.CRITICAL:
                     continue
 
-                if _is_benign_gce_live_migration_of_loader(event_class, event):
+                if _is_benign_gce_live_migration(event_class, event):
                     LOGGER.warning("Not failing the test on benign GCE live-migration event: %s", event)
                     continue
 
