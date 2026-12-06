@@ -918,5 +918,8 @@ class AwsRegion:
         if not self._is_minicloud:
             self.ensure_builder_security_group(get_builder_ssh_sources())
         self.configure_backup_storage()
-        self.configure_ssm()
+        # minicloud does not serve AmazonSSM.UpdateServiceSetting, and the guests need no
+        # Default Host Management role - calling it only logs an ERROR per region.
+        if not self._is_minicloud:
+            self.configure_ssm()
         LOGGER.info("Region configured successfully.")
