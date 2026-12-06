@@ -214,12 +214,10 @@ def call() {
             }
             stage('Send email with result') {
                 steps {
-                    catchError(stageResult: 'FAILURE') {
-                        script {
-                            wrap([$class: 'BuildUser']) {
-                                dir('scylla-cluster-tests') {
-                                    runSendEmail(params, currentBuild)
-                                }
+                    script {
+                        wrap([$class: 'BuildUser']) {
+                            dir('scylla-cluster-tests') {
+                                sendResultEmail(params, currentBuild)
                             }
                         }
                     }
