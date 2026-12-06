@@ -5,7 +5,7 @@ import logging
 import random
 from abc import ABC, abstractmethod
 from enum import Enum, StrEnum
-from typing import TYPE_CHECKING, Generator, Iterable, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Iterable, Mapping, NamedTuple
 
 from sdcm.rest.raft_api import RaftApi
 from sdcm.sct_events import Severity
@@ -147,7 +147,7 @@ class RaftFeatureOperations(ABC):
 
     def check_group0_tokenring_consistency(
         self, group0_members: list[Group0Member], tokenring_members: list[TokenRingMember]
-    ) -> [HealthEventsGenerator | None]: ...
+    ) -> HealthEventsGenerator: ...
 
     def get_message_waiting_timeout(self, message_position: MessagePosition) -> MessageTimeout:
         backend = self._node.parent_cluster.params["cluster_backend"]
@@ -592,10 +592,10 @@ class NoRaft(RaftFeatureOperations):
 
     def check_group0_tokenring_consistency(
         self, group0_members: list[Group0Member], tokenring_members: list[TokenRingMember]
-    ) -> Generator[None, None, None]:
+    ) -> HealthEventsGenerator:
         LOGGER.debug("Raft feature is disabled on node %s (host_id=%s)", self._node.name, self._node.host_id)
 
-        yield None
+        yield from ()  # no events: check_node_health treats every yielded item as a health event
 
     def call_read_barrier(self): ...
 
