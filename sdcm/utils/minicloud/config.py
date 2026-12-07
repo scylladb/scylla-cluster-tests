@@ -11,7 +11,12 @@ import yaml
 
 from sdcm import sct_abs_path
 from sdcm.utils.cloud_backends import AWS_SUPPORTED_REGIONS
-from sdcm.utils.minicloud.endpoint import MINICLOUD_PORT, MINICLOUD_TLS_PORT, get_minicloud_endpoint
+from sdcm.utils.minicloud.endpoint import (
+    MINICLOUD_PORT,
+    MINICLOUD_TLS_PORT,
+    get_minicloud_endpoint,
+    get_minicloud_netns_container,
+)
 
 
 @functools.lru_cache(maxsize=1)
@@ -223,6 +228,8 @@ class MinicloudConfig:
     azure_scratch_resource_group: str = MINICLOUD_AZURE_SCRATCH_RG_DEFAULT
     # Run the minicloud binary as a host process instead of the docker container.
     native: bool = dataclasses.field(default_factory=lambda: MINICLOUD_NATIVE_DEFAULT)
+    # minicloud_own_netns: the container gets its own network namespace instead of the host's
+    own_netns: bool = False
 
     @property
     def tls_endpoint(self) -> str:
@@ -374,6 +381,7 @@ class MinicloudConfig:
             unresolved_auto=any(is_auto(_param_or_none(params, name)) for name in AUTO_SIZE_PARAMS),
             lock_guest_memory=lock_guest_memory,
             azure_scratch_resource_group=azure_scratch_resource_group,
+            own_netns=bool(get_minicloud_netns_container(params)),
         )
 
     @staticmethod

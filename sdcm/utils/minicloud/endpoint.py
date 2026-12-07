@@ -88,6 +88,24 @@ def get_minicloud_endpoint(params=None) -> str:
     return f"http://localhost:{MINICLOUD_PORT}"
 
 
+def get_minicloud_netns_container(params=None) -> str:
+    """Name of the minicloud container whose network namespace this run lives in, or ''.
+
+    With ``minicloud_own_netns`` the container owns its network namespace: its TUN, its guest
+    routes and NAT are private to it, so several emulators can run on one host with the same
+    guest addresses. The guests are then reachable only from inside that namespace, so hydra and
+    the sibling containers SCT starts (vector) join it. Read from the environment like the
+    endpoint, because the code that needs it (vector, hydra) has no SCTConfiguration.
+    """
+    own_netns = params.get("minicloud_own_netns") if params is not None else None
+    if own_netns is None:
+        own_netns = os.environ.get("SCT_MINICLOUD_OWN_NETNS", "").lower() in ("1", "true", "yes")
+    if not own_netns:
+        return ""
+    name = params.get("minicloud_container_name") if params is not None else None
+    return name or os.environ.get("SCT_MINICLOUD_CONTAINER_NAME") or "minicloud"
+
+
 def get_minicloud_tls_endpoint(endpoint: str | None = None) -> str:
     """Get minicloud's Azure HTTPS endpoint: a localhost AZURE_ENDPOINT_URL, else the HTTP host on the TLS port."""
     if azure_endpoint := get_minicloud_azure_endpoint():

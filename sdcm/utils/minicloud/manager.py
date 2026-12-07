@@ -20,6 +20,7 @@ from sdcm.utils.minicloud.activation import (
     set_minicloud_endpoint_env,
     validate_minicloud_params,
 )
+from sdcm.utils.minicloud.addressing import MINICLOUD_HOST_VPC_ROUTES
 from sdcm.utils.minicloud.azure import setup_azure_credentials, wait_for_tls
 from sdcm.utils.minicloud.config import (
     AUTO_SIZE_PARAMS,
@@ -533,7 +534,10 @@ class MinicloudManager:
         if self.config.native:
             self._start_native()
             return
-        self._setup_host_networking()
+        # In its own network namespace the container sets up its TUN, routes and NAT itself;
+        # the host's minicloud0 would serve no guest of this run.
+        if not self.config.own_netns:
+            self._setup_host_networking()
 
         if self.is_endpoint_healthy():
             running_image = self._get_running_image()
@@ -570,13 +574,23 @@ class MinicloudManager:
             "/dev/kvm",
             "--device",
             "/dev/net/tun",
-            "--network",
-            "host",
             "--cap-add",
             "NET_ADMIN",
             "-v",
             f"{self.config.state_dir}:/root/.cache/minicloud",
         ]
+        if self.config.own_netns:
+            # Only the API leaves the namespace, on the run's own port; the guests and every
+            # other minicloud port stay private to it. ip_forward is per namespace, and the
+            # container cannot set it itself (/proc/sys is read-only there).
+            docker_cmd += [
+                "--publish",
+                f"{self.config.port}:{self.config.port}",
+                "--sysctl",
+                "net.ipv4.ip_forward=1",
+            ]
+        else:
+            docker_cmd += ["--network", "host"]
 
         # Guest RAM swapped out on the host freezes every guest at once, and Scylla reads that as
         # a cluster-wide network outage. minicloud_lock_guest_memory picks one of two answers:
@@ -630,6 +644,10 @@ class MinicloudManager:
         docker_cmd.append(image)
 
         full_cmd = docker_cmd + self._minicloud_args()
+        if self.config.own_netns:
+            # minicloud creates minicloud0, its routes and NAT inside its own namespace,
+            # the same ranges _setup_host_networking routes on the host
+            full_cmd += ["--setup-netns", "--vpc-routes", ",".join(MINICLOUD_HOST_VPC_ROUTES)]
         # safe to log: the command holds credential names and the --env-file path, not secret values
         LOGGER.info("Starting minicloud container: %s", " ".join(full_cmd))
         # `docker run -d` prints the container ID - keep it, it is what we inspect and

@@ -62,7 +62,7 @@ concerns first, then one page per backend, then one per test type.
 | [Docker backend](configuration_options/docker-backend.md) | 2 | Running the cluster as local Docker containers. |
 | [Baremetal backend](configuration_options/baremetal-backend.md) | 7 | Running against pre-existing hosts that SCT does not provision. |
 | [Scylla Cloud (xcloud) backend](configuration_options/scylla-cloud-xcloud-backend.md) | 12 | Clusters provisioned through the Scylla Cloud API, including the legacy siren `cloud_*` options. |
-| [Minicloud](configuration_options/minicloud.md) | 25 | Minicloud is an AWS-API-compatible environment rather than a cloud of its own: it runs with the `aws`, `gce` or `azure`... |
+| [Minicloud](configuration_options/minicloud.md) | 26 | Minicloud is an AWS-API-compatible environment rather than a cloud of its own: it runs with the `aws`, `gce` or `azure`... |
 | [Longevity tests](configuration_options/longevity-tests.md) | 13 | Options specific to long-running longevity test scenarios. |
 | [Performance regression tests](configuration_options/performance-regression-tests.md) | 19 | Throughput/latency measurement runs, including gradual-throughput steps and HDR histogram settings. |
 | [Upgrade tests](configuration_options/upgrade-tests.md) | 20 | Rolling upgrade and rollback scenarios: target versions and the load applied across the upgrade. |
@@ -379,6 +379,7 @@ concerns first, then one page per backend, then one per test type.
 | [`minicloud_lightweight_vcpus_loader`](configuration_options/minicloud.md#minicloud_lightweight_vcpus_loader) | `SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_LOADER` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_lightweight_vcpus_monitor`](configuration_options/minicloud.md#minicloud_lightweight_vcpus_monitor) | `SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_MONITOR` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_lock_guest_memory`](configuration_options/minicloud.md#minicloud_lock_guest_memory) | `SCT_MINICLOUD_LOCK_GUEST_MEMORY` | [Minicloud](configuration_options/minicloud.md) |
+| [`minicloud_own_netns`](configuration_options/minicloud.md#minicloud_own_netns) | `SCT_MINICLOUD_OWN_NETNS` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_regions`](configuration_options/minicloud.md#minicloud_regions) | `SCT_MINICLOUD_REGIONS` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_s3_passthrough_buckets`](configuration_options/minicloud.md#minicloud_s3_passthrough_buckets) | `SCT_MINICLOUD_S3_PASSTHROUGH_BUCKETS` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_scylla_overcommitted_cpu`](configuration_options/minicloud.md#minicloud_scylla_overcommitted_cpu) | `SCT_MINICLOUD_SCYLLA_OVERCOMMITTED_CPU` | [Minicloud](configuration_options/minicloud.md) |

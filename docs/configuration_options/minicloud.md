@@ -6,7 +6,7 @@ Minicloud is an AWS-API-compatible environment rather than a cloud of its own: i
 the `aws`, `gce` or `azure` cluster backend and an endpoint override, and these options control
 the local minicloud service.
 
-**25 options.**
+**26 options.**
 
 
 <a id="minicloud_azure_scratch_resource_group"></a>
@@ -214,6 +214,17 @@ vCPUs for monitor guests in lightweight mode (minicloud matches their NodeType t
 Keep guest RAM from being swapped out on the host. On: Scylla keeps its own --lock-memory, minicloud locks and preallocates every guest's RAM (--lock-guest-memory), and the container gets no swap - a host that cannot fit the guests fails at instance launch. Off: SCT drops --lock-memory from Scylla on the guests, so they only take the host RAM they touch, and the minicloud container runs with no memory-locking flags - for development machines short on RAM
 
 **default:** True
+
+**type:** bool
+
+
+<a id="minicloud_own_netns"></a>
+
+## **minicloud_own_netns** / SCT_MINICLOUD_OWN_NETNS
+
+Run the minicloud container in its own network namespace instead of the host's. Its TUN, guest routes and NAT are then private to it, so several runs can share one host, each with its own [`minicloud_container_name`](#minicloud_container_name) and endpoint port. The guests are reachable only from inside that namespace: run SCT through hydra with HYDRA_NETWORK=container:<name>. SCT starts minicloud with --setup-netns, which needs a minicloud image that has that flag (scylladb/minicloud#472)
+
+**default:** False
 
 **type:** bool
 

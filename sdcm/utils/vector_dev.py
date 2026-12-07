@@ -20,6 +20,7 @@ from tempfile import mkstemp
 from typing import Optional
 
 from sdcm.utils.docker_utils import ContainerManager
+from sdcm.utils.minicloud.endpoint import get_minicloud_netns_container
 
 VECTOR_DEV_IMAGE = "timberio/vector:0.46.1-alpine"
 VECTOR_DEV_PORT = 49153  # Non-root
@@ -34,6 +35,8 @@ class VectorDevContainerMixin:
 
     @property
     def vector_port(self) -> Optional[int]:
+        if get_minicloud_netns_container():
+            return VECTOR_DEV_PORT  # listens in the run's namespace, nothing is published
         return ContainerManager.get_container_port(self, "vector", VECTOR_DEV_PORT)
 
     @property
@@ -56,12 +59,18 @@ class VectorDevContainerMixin:
             logdir: {"bind": "/var/log", "mode": "z"},
         }
         username = getpass.getuser()
+        # On a minicloud with its own network namespace the guests can reach only that
+        # namespace, so vector listens there rather than on a published host port.
+        if netns_container := get_minicloud_netns_container():
+            network_args = {"network_mode": f"container:{netns_container}"}
+        else:
+            network_args = {"ports": {f"{VECTOR_DEV_PORT}/tcp": None}}
         return {
             "image": VECTOR_DEV_IMAGE,
             "name": f"{self.name}-vector",
             "command": " -c /etc/vector/vector.yaml",
             "auto_remove": True,
-            "ports": {f"{VECTOR_DEV_PORT}/tcp": None},
+            **network_args,
             "volumes": volumes,
             "environment": {
                 "PUID": getpwnam(username).pw_uid,

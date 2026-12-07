@@ -172,3 +172,4 @@ def test_configure_skips_builder_group_under_minicloud(aws_region, monkeypatch):
 
     loader.assert_not_called()
     ensure.assert_not_called()
+    aws_region.configure_ssm.assert_not_called()  # minicloud serves no SSM service settings
