@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import ast
 import os
+import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -283,18 +284,40 @@ def _discover_internal_modules(project_root: Path) -> set[str]:
     return modules
 
 
+def _is_source_dir(name: str, *, at_root: bool) -> bool:
+    return (
+        not name.startswith(".")
+        and "venv" not in name
+        and name not in EXCLUDED_DIR_NAMES
+        and not (at_root and name in EXCLUDED_TOP_LEVEL_DIRS)
+    )
+
+
 def _iter_python_files(project_root: Path) -> Iterator[Path]:
-    """Yield .py files in the project, excluding non-source directories."""
+    """Yield the project's .py files, excluding non-source directories.
+
+    In a git checkout only tracked files count: untracked trees (nested worktrees, local
+    venvs, scratch copies) must not leak into the graph or break the hook. A plain
+    directory (unit tests use tmp dirs) is walked instead.
+    """
+    if (project_root / ".git").exists():
+        tracked = subprocess.run(
+            ["git", "-C", str(project_root), "ls-files", "-z", "--", "*.py"],
+            capture_output=True,
+            check=True,
+            text=True,
+        ).stdout.split("\0")
+        for rel in filter(None, tracked):
+            parts = Path(rel).parts
+            path = project_root / rel
+            # a tracked file deleted from the work tree is still listed until the deletion is staged
+            if path.is_file() and all(_is_source_dir(d, at_root=i == 0) for i, d in enumerate(parts[:-1])):
+                yield path
+        return
+
     for dirpath, dirnames, filenames in os.walk(project_root):
         at_root = Path(dirpath) == project_root
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if not d.startswith(".")
-            and "venv" not in d
-            and d not in EXCLUDED_DIR_NAMES
-            and not (at_root and d in EXCLUDED_TOP_LEVEL_DIRS)
-        ]
+        dirnames[:] = [d for d in dirnames if _is_source_dir(d, at_root=at_root)]
         for filename in sorted(filenames):
             if filename.endswith(".py"):
                 yield Path(dirpath) / filename
