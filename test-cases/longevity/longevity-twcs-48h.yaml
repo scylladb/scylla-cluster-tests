@@ -68,6 +68,7 @@ nemesis_during_prepare: false
 space_node_threshold: 64424
 
 user_prefix: 'longevity-twcs-48h'
+root_disk_size_runner: 400  # a 120G runner disk filled about 23h into this 50h run
 
 post_prepare_cql_cmds: >-
     ALTER TABLE scylla_bench.test
