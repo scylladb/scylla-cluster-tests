@@ -2671,6 +2671,7 @@ def clear_snapshots(
     Clear snapshots on `nodes` matching all given filters; with none, clear all.
 
     Best effort: a node failing is logged, not raised, so a cleanup never replaces the outcome of its caller.
+    A node with CQL down is skipped, e.g. still in startup after a nemesis killed it: its REST API answers 404.
 
     - `tag_prefix`: start of the tag; a full tag clears just that snapshot
     - `keyspace`: only snapshots of it, cleared only from it
@@ -2687,6 +2688,9 @@ def clear_snapshots(
     """
 
     def clear(node: "BaseNode") -> None:
+        if not node.db_up():
+            LOGGER.warning("Skip clearing snapshots on %s: CQL is down", node.name)
+            return
         snapshots = parse_nodetool_listsnapshots(node.run_nodetool("listsnapshots").stdout)
         cleared = False
         for tag, tables in snapshots.items():
