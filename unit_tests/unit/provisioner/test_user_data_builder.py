@@ -13,13 +13,15 @@
 
 import gzip
 import json
+import subprocess
 from email import message_from_string
 
 import pytest
 import yaml
 
 from sdcm.provision.common.utils import minify_shell_script
-from sdcm.provision.user_data import UserDataObject, UserDataBuilder, gzipped_mime_part
+from sdcm.provision.user_data import DISABLE_KHO_BOOTCMD, UserDataObject, UserDataBuilder, gzipped_mime_part
+from sdcm.sct_provision.user_data_objects.kexec_handover import DisableKexecHandoverUserDataObject
 
 
 class ExampleUserDataObject(UserDataObject):
@@ -133,6 +135,40 @@ def test_only_done_runcmd_in_yaml_when_no_applicable_user_data_objects():
     assert not loaded_yaml["packages"]
     assert not loaded_yaml["write_files"]
     assert loaded_yaml["runcmd"] == ["mkdir -p /var/lib/sct/cloud-init && touch /var/lib/sct/cloud-init/done"]
+
+
+@pytest.mark.parametrize(
+    "node_type,expected",
+    [("scylla-db", True), ("oracle-db", True), ("loader", False), ("monitor", False)],
+)
+def test_kexec_handover_applicability(node_type, expected):
+    """Only DB nodes get the boot command that disables Kexec HandOver."""
+    user_data_object = DisableKexecHandoverUserDataObject(
+        test_config=None, params={}, instance_name="unit-node-1", node_type=node_type
+    )
+
+    assert user_data_object.is_applicable is expected
+
+
+@pytest.mark.parametrize("with_kexec_handover", [True, False], ids=["db", "no-bootcmd"])
+def test_kexec_handover_bootcmd_in_cloud_config(with_kexec_handover):
+    """The cloud-config has a bootcmd only when a user data object gives one."""
+    user_data_objects = [ExampleUserDataObject()]
+    if with_kexec_handover:
+        user_data_objects.append(
+            DisableKexecHandoverUserDataObject(
+                test_config=None, params={}, instance_name="unit-node-1", node_type="scylla-db"
+            )
+        )
+
+    loaded_yaml = yaml.safe_load(UserDataBuilder(user_data_objects=user_data_objects).build_user_data_yaml())
+
+    assert loaded_yaml.get("bootcmd") == ([DISABLE_KHO_BOOTCMD] if with_kexec_handover else None)
+
+
+def test_kexec_handover_bootcmd_is_valid_shell():
+    """The boot command parses as shell."""
+    subprocess.run(["sh", "-n"], input=DISABLE_KHO_BOOTCMD, text=True, check=True)
 
 
 @pytest.mark.parametrize("with_scylla_image_json", [True, False], ids=["scylla-db", "loader"])
