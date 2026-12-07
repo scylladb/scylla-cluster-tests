@@ -1,0 +1,196 @@
+# The latte twin of scylla-enterprise-perf-regression-latency-650gb-with-nemesis-i8g-tablets
+# (SCT-1669, wave 2 of SCT-1029). It runs the latte version of the predefined throughput steps load
+# (test-cases/performance/latte-perf-regression-predefined-throughput-steps-tablets.yaml) at 60% of
+# the steps-test max, while the NemesisSequence runs.
+#
+# Rates: 60% of the max of the cassandra-stress steps job on 2026.4.0-rc3
+# (scylla-enterprise-perf-regression-predefined-throughput-steps-i8g-tablets #145), minus the accepted
+# 4% flakiness, rounded down. They change to the latte steps max when the latte steps twin has results.
+#   read           1,427,167 ops/s -> 1,370K -> 60% = 822K -> --rate 205500 per loader
+#   write            645,402 ops/s ->   619K -> 60% = 371K -> --rate 92750 per loader
+#   mixed            895,886 ops/s ->   860K -> 60% = 516K -> --rate 129000 per loader
+#   read_disk_only   577,124 ops/s ->   554K -> 60% = 332K -> --rate 83000 per loader
+# Threads and concurrency are those of the latte steps test
+# (configurations/performance/latte_gradual_load_steps_enterprise.yaml).
+#
+# Each list has one command per loader (round_robin). latte_cs_alike.rn writes and reads the key
+# 'cycle % row_count + offset', and a timed run repeats the cycle range, so every command has offset=0
+# and its own cycle range.
+#
+# Changes from the cassandra-stress job (PR #17310), decided in the SCT-1669 review meeting (2026-12-03):
+#   - The write load has no preload and writes over the same 650M keys as the preload of the other
+#     sub-tests (not over 1.61B keys), so all four sub-tests work on the same ~650 GB dataset.
+#     At 371K ops/s it writes all the keys once in about 29 minutes, then it overwrites them.
+#   - The 3 nodes are added in one step and removed in one step (parallel_node_operations), one node
+#     per rack, so every replica set gets a new node.
+
+perf_nemesis_write_preload: false
+parallel_node_operations: true
+
+# Preload for read, mixed and read_disk_only: 650M rows at 375K rows/s, the same as the latte steps test
+prepare_write_cmd:
+  - >-
+    latte run --function write --consistency ALL --duration 162500001
+    --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 1 --end-cycle 162500001
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency ALL --duration 162500001
+    --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 162500002 --end-cycle 325000002
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency ALL --duration 162500001
+    --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 325000003 --end-cycle 487500003
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency ALL --duration 162500001
+    --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 487500004 --end-cycle 650000004
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Write: no preload, over the 650M keys of the preload
+stress_cmd_w:
+  - >-
+    latte run --function write --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 20 --rate 92750
+    --start-cycle 1 --end-cycle 162500001
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 20 --rate 92750
+    --start-cycle 162500002 --end-cycle 325000002
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 20 --rate 92750
+    --start-cycle 325000003 --end-cycle 487500003
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 20 --rate 92750
+    --start-cycle 487500004 --end-cycle 650000004
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Read: the 20M hot keys, which fit in the cache
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 55 --rate 205500
+    --start-cycle 1 --end-cycle 5000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 55 --rate 205500
+    --start-cycle 5000001 --end-cycle 10000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 55 --rate 205500
+    --start-cycle 10000001 --end-cycle 15000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 55 --rate 205500
+    --start-cycle 15000001 --end-cycle 20000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Mixed: half writes, half reads, on the 20M hot keys
+stress_cmd_m:
+  - >-
+    latte run --function write:1,read:1 --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 250 --rate 129000
+    --start-cycle 1 --end-cycle 5000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write:1,read:1 --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 250 --rate 129000
+    --start-cycle 5000001 --end-cycle 10000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write:1,read:1 --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 250 --rate 129000
+    --start-cycle 10000001 --end-cycle 15000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write:1,read:1 --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 250 --rate 129000
+    --start-cycle 15000001 --end-cycle 20000000
+    -P row_count=20000000 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Read disk only: keys from the whole dataset, so the reads go to disk
+stress_cmd_read_disk:
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 45 --rate 83000
+    --start-cycle 1 --end-cycle 162500001
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 45 --rate 83000
+    --start-cycle 162500002 --end-cycle 325000002
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 45 --rate 83000
+    --start-cycle 325000003 --end-cycle 487500003
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration 800m
+    --threads 32 --concurrency 45 --rate 83000
+    --start-cycle 487500004 --end-cycle 650000004
+    -P row_count=650000004 -P offset=0
+    -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+latte_schema_parameters:
+  keyspace: 'keyspace1'
+  table: 'standard1'
+  replication_factor: 3
+  column_count: 1
+  column_size: 1024
+  speculative_retry: 'NONE'
+
+round_robin: true
+n_loaders: 4
+instance_type_loader: 'c7i.8xlarge'
+user_prefix: 'perf-latency-nemesis-latte'

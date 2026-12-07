@@ -1,0 +1,81 @@
+# Latency decorator thresholds of the latte i8g tablets latency-with-nemesis job.
+# Copied from the cassandra-stress job (latency-decorator-error-thresholds-nemesis-ent-tablets.yaml) until
+# the latte runs give their own values (SCT-1029). read_disk_only runs the same operations on the same data as
+# read, so it has the same limits.
+latency_decorator_error_thresholds:
+  write:
+    _mgmt_repair_cli:
+      duration:
+        fixed_limit: 7200
+    terminate_node:
+      duration:
+        fixed_limit: null
+    add_new_nodes:
+      duration:
+        fixed_limit: 2500
+    decommission_nodes:
+      duration:
+        fixed_limit: 1800
+    replace_node:
+      duration:
+        fixed_limit: 3600
+    _run_manager_backup:
+      duration:
+        fixed_limit: 18000
+  read:
+    _mgmt_repair_cli:
+      duration:
+        fixed_limit: 3200
+    terminate_node:
+      duration:
+        fixed_limit: null
+    add_new_nodes:
+      duration:
+        fixed_limit: 3200
+    decommission_nodes:
+      duration:
+        fixed_limit: 1800
+    replace_node:
+      duration:
+        fixed_limit: 3000
+    _run_manager_backup:
+      duration:
+        fixed_limit: 18000
+  read_disk_only:
+    _mgmt_repair_cli:
+      duration:
+        fixed_limit: 3200
+    terminate_node:
+      duration:
+        fixed_limit: null
+    add_new_nodes:
+      duration:
+        fixed_limit: 3200
+    decommission_nodes:
+      duration:
+        fixed_limit: 1800
+    replace_node:
+      duration:
+        fixed_limit: 3000
+    _run_manager_backup:
+      duration:
+        fixed_limit: 18000
+  mixed:
+    _mgmt_repair_cli:
+      duration:
+        fixed_limit: 4200
+    terminate_node:
+      duration:
+        fixed_limit: null
+    add_new_nodes:
+      duration:
+        fixed_limit: 2500
+    decommission_nodes:
+      duration:
+        fixed_limit: 1600
+    replace_node:
+      duration:
+        fixed_limit: 3000
+    _run_manager_backup:
+      duration:
+        fixed_limit: 18000
