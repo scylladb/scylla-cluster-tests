@@ -93,3 +93,9 @@ def test_numbered_env_vars_build_a_list(load_env_options):
     options = load_env_options({"SCT_CONFIG_FILES__0": "a.yaml", "SCT_CONFIG_FILES__1": "b.yaml"})
 
     assert options["config_files"] == ["a.yaml", "b.yaml"]
+
+
+def test_env_vars_setting_list_items_and_dict_keys_fail(load_env_options):
+    """Numbered and named sub-keys of one option raise an error naming the option."""
+    with pytest.raises(ValueError, match="SCT_CONFIG_FILES env vars set both list items and dict keys"):
+        load_env_options({"SCT_CONFIG_FILES__0": "a.yaml", "SCT_CONFIG_FILES__0__PATH": "b"})
