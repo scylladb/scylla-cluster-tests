@@ -114,10 +114,12 @@ clouds:
         - m7g
         - m6g
       monitor:
-        # m6i.large is the Scylla Cloud monitor. No burstable t3: it runs out of CPU credits on long or big runs, and
-        # its throttled Grafana renders the end-of-test screenshots slowly or fails them with HTTP 500. Listed alone,
-        # since a spot run otherwise swaps m6i for the less-interrupted t3 of the same size.
+        # m6i.large is the Scylla Cloud monitor. No burstable t3: the account runs it in unlimited credit mode, so
+        # a monitor that is busy for a long run pays for surplus credits and costs more than m6i. m7i, the other
+        # fixed-performance family, lets a spot run take whichever of the two the Spot Instance Advisor rates less
+        # interrupted, as the monitor is a single node; an on-demand run, or a tie, gets m6i.
         - m6i
+        - m7i
   gce:
     families:
       - z3

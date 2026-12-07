@@ -262,18 +262,25 @@ def test_real_azure_catalog_excludes_scsi_only_dpdsv5():
     assert not dpdsv5, f"SCSI-only Dpdsv5 types must not appear in the Azure catalog: {dpdsv5}"
 
 
-@pytest.mark.parametrize("spot_region", [None, "us-east-1"], ids=["on-demand", "spot"])
-def test_real_aws_catalog_sizes_the_default_monitor_as_m6i_large(monkeypatch, spot_region):
-    """The default AWS monitor is the Scylla Cloud one, never a burstable t3, also when spot sizing prefers t3."""
-    monkeypatch.setattr(
-        "sdcm.utils.cloud_catalog.interruption.aws_spot_buckets",
-        lambda: {"us-east-1": {"t3.large": 0, "m6i.large": 4}},
-    )
+@pytest.mark.parametrize(
+    ("spot_region", "spot_buckets", "expected"),
+    [
+        pytest.param(None, {"t3.large": 0, "m6i.large": 4, "m7i.large": 1}, "m6i.large", id="on-demand"),
+        pytest.param("us-east-1", {"t3.large": 0, "m6i.large": 4, "m7i.large": 4}, "m6i.large", id="spot-tie"),
+        pytest.param("us-east-1", {"t3.large": 0, "m6i.large": 4, "m7i.large": 1}, "m7i.large", id="spot-m7i-safer"),
+    ],
+)
+def test_real_aws_catalog_sizes_the_default_monitor_without_t3(monkeypatch, spot_region, spot_buckets, expected):
+    """The default AWS monitor is m6i.large, the Scylla Cloud one, and never a burstable t3.
+
+    A spot run takes m7i.large instead when the Spot Instance Advisor rates it less interrupted.
+    """
+    monkeypatch.setattr("sdcm.utils.cloud_catalog.interruption.aws_spot_buckets", lambda: {"us-east-1": spot_buckets})
     catalog = InstanceCatalog.from_directory(Path(__file__).parents[2] / "data" / "instance_catalog")
 
     monitor = select_instance(catalog, "monitor", "aws", {"vcpu": 2, "memory": ">=8"}, spot_region=spot_region)
 
-    assert monitor.instance_type == "m6i.large"
+    assert monitor.instance_type == expected
 
 
 def test_instance_type_info_is_dataclass():
