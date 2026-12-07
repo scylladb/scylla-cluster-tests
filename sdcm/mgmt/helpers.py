@@ -18,7 +18,8 @@ def get_schema_create_statements_from_snapshot(
     exclude_roles: bool = True,
 ) -> tuple[list[str], list[str]]:
     """Parses schema information from a snapshot file and extracts CQL statements for keyspaces, tables, views and other
-    entities. Excludes entries related to system keyspaces and roles if the corresponding flags are set to True.
+    entities. Excludes entries related to system keyspaces (including "audit") and roles if the corresponding flags are
+    set to True.
 
     Important note: only AWS is supported for now.
 
@@ -47,7 +48,7 @@ def get_schema_create_statements_from_snapshot(
 
     for entry in schema:
         if exclude_system_ks:
-            if entry["keyspace"].startswith("system"):
+            if entry["keyspace"].startswith("system") or entry["keyspace"] == "audit":
                 continue
 
         if exclude_roles:
