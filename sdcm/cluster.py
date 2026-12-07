@@ -5360,6 +5360,7 @@ class BaseCluster:
             test_config=self.test_config,
             install_docker=self.node_type == "loader",
             install_agent=(agent_config.enabled and self.node_type in supported_node_types),
+            disable_kexec_handover=self.node_type in ("scylla-db", "oracle-db"),
         )
         return user_data_builder.to_string()
 
