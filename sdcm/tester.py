@@ -26,7 +26,9 @@ import time
 import traceback
 import unittest
 from collections import defaultdict
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from copy import deepcopy
 from functools import cache, partial, wraps
 from pathlib import Path
@@ -445,6 +447,53 @@ def critical_failure_handler(signum, frame):
 
 
 signal.signal(signal.SIGUSR2, critical_failure_handler)
+
+
+_CLUSTER_SETUP_LOCK = threading.Lock()
+_CLUSTER_SETUP_RUNNING = threading.Event()
+
+
+def stop_cluster_setup() -> None:
+    """Set TestConfig.STOP_CLUSTER_SETUP if setUp is creating the clusters in cluster_setup_thread_pool().
+
+    Does nothing at any other time. A nemesis that adds or replaces a node also waits in wait_for_init, and stopping
+    it there would make its NodeSetupTimeout handler terminate the new node while tearDown stops the nemesis.
+    """
+    with _CLUSTER_SETUP_LOCK:
+        if _CLUSTER_SETUP_RUNNING.is_set():
+            TestConfig.STOP_CLUSTER_SETUP.set()
+
+
+@contextmanager
+def cluster_setup_thread_pool(max_workers: int) -> Iterator[ThreadPoolExecutor]:
+    """Thread pool in which setUp creates the clusters, and which stops cluster setup when the block fails.
+
+    A plain `with ThreadPoolExecutor()` block waits for its running threads without stopping them, which kept a test
+    killed during setUp running until its cluster finished starting, up to an hour (SCT-1734). On a failure this one
+    sets TestConfig.STOP_CLUSTER_SETUP, so threads waiting in wait_for_init stop within about 5 s, cancels the tasks
+    that haven't started, and then waits for the running pool threads, so none of them runs next to tearDown. The
+    per-node setup and startup threads that wait_for_init starts are not waited for, and may still run. Not waiting
+    wouldn't end the process sooner: Python joins the executor's threads at exit.
+
+    The flag is cleared when the pool starts, not when it ends: a second CRITICAL event can interrupt the wait for the
+    running threads, and those threads must still see the flag. After a failed setUp nothing calls wait_for_init, and
+    a CRITICAL event after setUp doesn't set the flag (see stop_cluster_setup()), so one left set is harmless.
+    """
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    with _CLUSTER_SETUP_LOCK:
+        TestConfig.STOP_CLUSTER_SETUP.clear()
+        _CLUSTER_SETUP_RUNNING.set()
+    try:
+        yield executor
+    except BaseException:
+        TestConfig.STOP_CLUSTER_SETUP.set()
+        executor.shutdown(wait=True, cancel_futures=True)
+        raise
+    else:
+        executor.shutdown(wait=True)
+    finally:
+        with _CLUSTER_SETUP_LOCK:
+            _CLUSTER_SETUP_RUNNING.clear()
 
 
 class SchemaVersion(NamedTuple):
@@ -1098,6 +1147,7 @@ class ClusterTester(unittest.TestCase):
 
     def kill_test(self, backtrace_with_reason):
         test_pid = os.getpid()
+        stop_cluster_setup()
         # SCT-1734: logged to time each step from the CRITICAL event to the main thread stopping the test.
         TEST_LOG.warning(
             "Killing the test from thread %s: recording the failure, then sending SIGUSR2 to pid %s",
@@ -1507,7 +1557,7 @@ class ClusterTester(unittest.TestCase):
                 self.db_cluster.validate_seeds_on_all_nodes()
                 validate_raft_on_nodes(nodes=self.db_cluster.nodes)
 
-        with ThreadPoolExecutor(max_workers=4) as executor:
+        with cluster_setup_thread_pool(max_workers=4) as executor:
             futures = [
                 executor.submit(_create_db_clusters),
                 executor.submit(_create_loaders),
