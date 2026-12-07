@@ -301,25 +301,31 @@ def teardown_on_exception(method):
     def wrapper(*args, **kwargs):
         try:
             return method(*args, **kwargs)
-        except Exception as exc:
-            # Provisioning errors are always forced to CRITICAL to trigger
-            # EventsAnalyzer interrupts (exc.severity is NOT preserved for them).
-            # Non-provisioning exceptions forward exc.severity when present;
-            # otherwise leave as None so TestFrameworkEvent defaults to ERROR.
-            if isinstance(exc, (ProvisionError, ProvisionUnrecoverableError)):
-                severity = Severity.CRITICAL
-            else:
-                severity = getattr(exc, "severity", None)
-            TestFrameworkEvent(
-                source=args[0].__class__.__name__,
-                source_method="SetUp",
-                exception=exc,
-                severity=severity,
-            ).publish_or_dump()
-            # A spot preemption that reached setUp is final - the on-demand fallback already had its chance - so
-            # report it as one: `spot-retry-decision` only reads SpotTerminationEvent (SCT-707).
-            if preemption := _chained_preemption(exc):
-                SpotTerminationEvent(node="provisioning", message=str(preemption)).publish_or_dump()
+        except (Exception, CriticalTestFailure) as exc:
+            # unittest skips tearDown after a failed setUp, so this is where it runs for a test killed during setUp,
+            # also by a CriticalTestFailure (SCT-1734). A CriticalEventFailure comes from the SIGUSR2 handler after a
+            # CRITICAL event killed the test: that event is already published and the failure recorded. A
+            # CriticalTestFailure raised directly, as when provisioning exhausts every AZ or region, gets its event
+            # here like any other exception, or Argus would mark the run as passed.
+            if not isinstance(exc, CriticalEventFailure):
+                # Provisioning errors are always forced to CRITICAL to trigger
+                # EventsAnalyzer interrupts (exc.severity is NOT preserved for them).
+                # Non-provisioning exceptions forward exc.severity when present;
+                # otherwise leave as None so TestFrameworkEvent defaults to ERROR.
+                if isinstance(exc, (ProvisionError, ProvisionUnrecoverableError)):
+                    severity = Severity.CRITICAL
+                else:
+                    severity = getattr(exc, "severity", None)
+                TestFrameworkEvent(
+                    source=args[0].__class__.__name__,
+                    source_method="SetUp",
+                    exception=exc,
+                    severity=severity,
+                ).publish_or_dump()
+                # A spot preemption that reached setUp is final - the on-demand fallback already had its chance - so
+                # report it as one: `spot-retry-decision` only reads SpotTerminationEvent (SCT-707).
+                if preemption := _chained_preemption(exc):
+                    SpotTerminationEvent(node="provisioning", message=str(preemption)).publish_or_dump()
             TEST_LOG.exception("Exception in %s. Will call tearDown", method.__name__)
             # Try to initialize Argus if it hasn't been done yet, so the failure
             # is reported with proper TEST_ERROR status.
@@ -434,6 +440,14 @@ class CriticalTestFailure(BaseException):
     pass
 
 
+class CriticalEventFailure(CriticalTestFailure):
+    """What the SIGUSR2 handler raises in the main thread once a published CRITICAL event killed the test.
+
+    Code that raises CriticalTestFailure itself, such as the AWS AZ/region and GCE region fallbacks when every
+    candidate is exhausted, publishes no event, so only this subclass means an event was already published.
+    """
+
+
 def critical_failure_handler(signum, frame):
     # SCT-1734: logged to time when the main thread acts on kill_test()'s SIGUSR2.
     TEST_LOG.warning("SIGUSR2 handler running in thread %s", threading.current_thread().name)
@@ -443,7 +457,7 @@ def critical_failure_handler(signum, frame):
             return
     except Exception:  # noqa: BLE001
         pass
-    raise CriticalTestFailure("Critical Error has failed the test")
+    raise CriticalEventFailure("Critical Error has failed the test")
 
 
 signal.signal(signal.SIGUSR2, critical_failure_handler)

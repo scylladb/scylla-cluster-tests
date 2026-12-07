@@ -26,7 +26,7 @@ from sdcm.cluster_aws import AWSCluster
 from sdcm.cluster_gce import GCECluster
 from sdcm.provision.provisioner import ProvisionError, ZoneResourcesExhaustedError
 from sdcm.sct_events import Severity
-from sdcm.tester import teardown_on_exception
+from sdcm.tester import CriticalEventFailure, CriticalTestFailure, critical_failure_handler, teardown_on_exception
 
 # ---------------------------------------------------------------------------
 # GCE: add_nodes count validation
@@ -304,3 +304,55 @@ def test_teardown_on_exception_preserves_severity_from_exception():
         mock_event_cls.assert_called_once()
         _, kwargs = mock_event_cls.call_args
         assert kwargs["severity"] == Severity.WARNING
+
+
+def test_teardown_on_exception_tears_down_a_test_killed_during_setup():
+    """A CRITICAL event's CriticalTestFailure in setUp still runs tearDown, as unittest skips it (SCT-1734).
+
+    The CRITICAL event is already published, so no TestFrameworkEvent is added for it.
+    """
+    tester = _make_tester_mock()
+
+    @teardown_on_exception
+    def fake_setup(self):
+        raise CriticalEventFailure("Critical Error has failed the test")
+
+    with patch("sdcm.tester.TestFrameworkEvent") as mock_event_cls:
+        with pytest.raises(CriticalEventFailure):
+            fake_setup(tester)
+        mock_event_cls.assert_not_called()
+    tester.tearDown.assert_called_once_with()
+
+
+def test_teardown_on_exception_reports_a_critical_test_failure_raised_directly():
+    """Provisioning raises CriticalTestFailure itself when every AZ or region is exhausted, with no event published.
+
+    The wrapper must publish one, or no ERROR event exists and Argus marks the run as passed.
+    """
+    tester = _make_tester_mock()
+    capacity_error = ProvisionError("InsufficientInstanceCapacity in every AZ")
+
+    @teardown_on_exception
+    def fake_setup(self):
+        raise CriticalTestFailure("Failed creating AWS clusters in all 3 AZ candidate(s)") from capacity_error
+
+    with patch("sdcm.tester.TestFrameworkEvent") as mock_event_cls:
+        mock_event_cls.return_value.publish_or_dump = MagicMock()
+        with pytest.raises(CriticalTestFailure) as exc_info:
+            fake_setup(tester)
+        mock_event_cls.assert_called_once()
+        _, kwargs = mock_event_cls.call_args
+        assert kwargs["exception"] is exc_info.value
+        assert kwargs["severity"] is None  # TestFrameworkEvent's default, ERROR
+    tester.tearDown.assert_called_once_with()
+
+
+def test_the_sigusr2_handler_raises_a_critical_event_failure(monkeypatch):
+    """The SIGUSR2 handler raises CriticalEventFailure, so the wrapper knows the CRITICAL event is already published."""
+    monkeypatch.setattr(
+        "sdcm.tester.TestConfig",
+        MagicMock(return_value=MagicMock(**{"tester_obj.return_value.teardown_started": False})),
+    )
+
+    with pytest.raises(CriticalEventFailure):
+        critical_failure_handler(None, None)
