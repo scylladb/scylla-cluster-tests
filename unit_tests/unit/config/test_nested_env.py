@@ -88,6 +88,14 @@ def test_two_level_env_var_merges_into_whole_value_from_env(load_env_options):
     assert options["teardown_validators"] == {"rackaware": {"enabled": True, "x": "2"}}
 
 
+@pytest.mark.parametrize(("raw", "expected"), [("false", False), ("True", True), ("2", "2")])
+def test_free_form_dict_env_var_reads_true_false_as_bool(load_env_options, raw, expected):
+    """`true` and `false` in any case load as booleans in a free-form dict option; other values stay text."""
+    options = load_env_options({"SCT_TEARDOWN_VALIDATORS__RACKAWARE__ENABLED": raw})
+
+    assert options["teardown_validators"] == {"rackaware": {"enabled": expected}}
+
+
 def test_numbered_env_vars_build_a_list(load_env_options):
     """`SCT_<OPTION>__0`, `SCT_<OPTION>__1` build a list in index order."""
     options = load_env_options({"SCT_CONFIG_FILES__0": "a.yaml", "SCT_CONFIG_FILES__1": "b.yaml"})
