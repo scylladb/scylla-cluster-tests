@@ -5,7 +5,7 @@ SCT uses a pre-commit hook to detect cyclic imports between the repository's own
 ## Quick Reference
 
 ```bash
-# Check for new cyclic imports (what pre-commit runs):
+# Check for new cyclic imports (the same check pre-commit runs):
 uv run python scripts/detect_cyclic_imports.py
 
 # Show all existing cycles:
@@ -20,7 +20,7 @@ uv run python scripts/detect_cyclic_imports.py --verbose --include-deferred
 
 ## How It Works
 
-1. The script parses every `.py` file in the repository using Python's `ast` module
+1. The script parses every `.py` file tracked by git (`git ls-files`) using Python's `ast` module. Untracked files (scratch copies, nested worktrees, local venvs) are ignored, and so are tracked files under excluded directories (hidden ones, `*venv*`, `__pycache__`, `node_modules`, and the non-source top-level directories). Outside a git checkout the directory tree is walked instead
 2. Builds a directed graph of project-internal import edges (any module that maps to a file in the repo — `sdcm/`, top-level test files, `utils/`, …)
 3. Finds strongly connected components (cycles) via Tarjan's algorithm
 4. Compares found cyclic edges against the allowlist (`data/known_cyclic_imports.yml`)
@@ -225,6 +225,10 @@ ERROR: New cyclic import edge(s) detected:
 Options:
 1. **Fix it**: Use `TYPE_CHECKING` or lazy import (preferred)
 2. **Allowlist it**: `uv run python scripts/detect_cyclic_imports.py --update-allowlist` — but this should be a last resort
+
+### "pre-commit fails with `could not parse ... invalid syntax`"
+
+The hook (`language: system`) runs the script with the first `python3` on `PATH`, like the other local hooks. An older system Python cannot parse files that use newer syntax such as `match`. Commit with the project venv active, or with its `bin` directory first on `PATH`.
 
 ### "I fixed a cycle but the edge count didn't change"
 
