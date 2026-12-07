@@ -27,6 +27,8 @@ import pytest
 
 SCRIPT_PATH = Path(__file__).parents[2] / ".github" / "scripts" / "post_review.py"
 
+HEADER = "🤖 **Claude review** of abc123 ([workflow run](https://github.com/o/r/actions/runs/7))\n\n"
+
 PATCH = """@@ -10,3 +10,4 @@ def f():
  context10
 -removed
@@ -53,7 +55,11 @@ def post_review(tmp_path):
     (tmp_path / "gh").chmod(0o755)
     # gh api --paginate --slurp returns a list of pages.
     (tmp_path / "files.json").write_text(json.dumps([[{"filename": "a.py", "patch": PATCH}]]))
-    env = os.environ | {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_DIR": str(tmp_path)}
+    env = os.environ | {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_GH_DIR": str(tmp_path),
+        "RUN_URL": "https://github.com/o/r/actions/runs/7",
+    }
 
     def run(review: dict, *extra: str) -> tuple[str, dict | None]:
         review_file = tmp_path / "review.json"
@@ -72,7 +78,7 @@ def post_review(tmp_path):
 def test_posts_a_comment_review_pinned_to_the_reviewed_commit(post_review):
     output, posted = post_review({"event": "APPROVE", "commit_id": "other", "body": "LGTM", "comments": []})
 
-    assert posted == {"commit_id": "abc123", "event": "COMMENT", "body": "LGTM", "comments": []}
+    assert posted == {"commit_id": "abc123", "event": "COMMENT", "body": HEADER + "LGTM", "comments": []}
     assert "posted 0 inline comments" in output
 
 
@@ -92,7 +98,7 @@ def test_moves_comments_outside_the_diff_to_the_body(post_review):
     })  # fmt: skip
 
     assert [(c["line"], c["side"]) for c in posted["comments"]] == [(11, "RIGHT"), (41, "RIGHT"), (12, "RIGHT")]
-    assert posted["body"].startswith("Summary.\n\n**Findings outside the diff:**")
+    assert posted["body"].startswith(HEADER + "Summary.\n\n**Findings outside the diff:**")
     for outside in ("`a.py:14` ❓", "`a.py:11` ⛏ **nit:** range starts outside", "reversed range", "`b.py:1` 📝"):
         assert outside in posted["body"]
 
@@ -110,7 +116,7 @@ def test_keeps_a_multi_line_range_inside_the_diff(post_review):
             "start_side": "RIGHT",
         }
     ]
-    assert posted["body"] == "No findings."
+    assert posted["body"] == HEADER + "No findings."
 
 
 @pytest.mark.parametrize("secret", ["sk-ant-api03-abcdefgh1234", "ghs_" + "a" * 36])

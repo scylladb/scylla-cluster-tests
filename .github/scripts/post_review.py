@@ -2,7 +2,8 @@
 """Check the review that Claude wrote, then post it as one pull request review.
 
 Used by .github/workflows/claude-review.yml. Claude has no write access; this
-step is the only one that posts. It always posts with the event COMMENT, pins
+step is the only one that posts, as github-actions[bot], so it opens the body
+with a line that names Claude and links the workflow run (RUN_URL). It always posts with the event COMMENT, pins
 the review to the head commit that was reviewed, and moves each inline comment
 whose line is not in the diff into the review body, because GitHub rejects the
 whole review for one such comment.
@@ -13,6 +14,7 @@ Usage:
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -81,6 +83,9 @@ def main() -> int:
     files = json.loads(gh("api", "--paginate", "--slurp", f"repos/{args.repo}/pulls/{args.pr}/files"))
     anchors = {f["filename"]: diff_lines(f.get("patch", "")) for page in files for f in page}
     payload = sanitize(review, args.head_sha, anchors)
+    # The review posts as github-actions[bot]; say up front that Claude wrote it.
+    run_link = f" ([workflow run]({os.environ['RUN_URL']}))" if os.environ.get("RUN_URL") else ""
+    payload["body"] = f"🤖 **Claude review** of {args.head_sha[:10]}{run_link}\n\n{payload['body']}"
     if SECRET.search(json.dumps(payload)):
         print("refusing to post: the review holds something that looks like a key or a token", file=sys.stderr)
         return 1
