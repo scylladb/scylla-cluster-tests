@@ -14,7 +14,6 @@ artifactsPipeline(
     minicloud_lightweight_vcpus: '2',
     minicloud_lightweight_memory: '8GiB',
     host_wait_limit_minutes: 720,
-    provision_type: 'on_demand',
 
     timeout: [time: 90, unit: 'MINUTES'],
     post_behavior_db_nodes: 'destroy'
