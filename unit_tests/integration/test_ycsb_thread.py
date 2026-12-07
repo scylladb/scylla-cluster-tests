@@ -23,6 +23,7 @@ from sdcm.utils import alternator
 from sdcm.utils.decorators import timeout
 from sdcm.utils.docker_utils import running_in_docker
 from sdcm.ycsb_thread import YcsbStressThread
+from unit_tests.integration.conftest import require_stress_results
 from unit_tests.lib.alternator_utils import ALTERNATOR_PORT
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
@@ -35,6 +36,7 @@ pytestmark = [
 
 @pytest.fixture(scope="function", name="alternator_api")
 def fixture_alternator_api(params):
+    """Return an Alternator API client with enforced auth whose endpoint URL works inside or outside docker."""
     params.update(
         dict(
             dynamodb_primarykey_type="HASH_AND_RANGE",
@@ -65,6 +67,7 @@ def fixture_alternator_api(params):
 
 @pytest.fixture(scope="function", name="cql_driver")
 def fixture_cql_driver(docker_scylla):
+    """Return a CQL driver Cluster for docker_scylla, authenticating as cassandra."""
     if running_in_docker():
         address = f"{docker_scylla.internal_ip_address}:9042"
     else:
@@ -78,6 +81,7 @@ def fixture_cql_driver(docker_scylla):
 
 @pytest.fixture(scope="function")
 def create_table(docker_scylla, cql_driver, alternator_api, params):
+    """Create the Alternator superuser role over CQL and the default Alternator test table."""
     with cql_driver.connect() as session:
         session.execute(
             "CREATE ROLE %s WITH PASSWORD = %s AND login = true AND superuser = true",
@@ -90,6 +94,7 @@ def create_table(docker_scylla, cql_driver, alternator_api, params):
 
 @pytest.fixture(scope="function")
 def create_cql_ks_and_table(cql_driver):
+    """Create the ycsb keyspace and its ten-field usertable over CQL."""
     session = cql_driver.connect()
     session.execute(
         """create keyspace ycsb WITH REPLICATION = {'class' : 'NetworkTopologyStrategy', 'replication_factor': 1 };"""
@@ -113,6 +118,7 @@ def create_cql_ks_and_table(cql_driver):
 @pytest.mark.usefixtures("create_table")
 @pytest.mark.docker_scylla_args(docker_network="ycsb_net")
 def test_01_dynamodb_api(request, docker_scylla, prom_address, params):
+    """YCSB over the DynamoDB API publishes read/update gauges and reports positive mean and p99 latencies."""
     loader_set = LocalLoaderSetDummy(params=params)
 
     cmd = (
@@ -142,7 +148,7 @@ def test_01_dynamodb_api(request, docker_scylla, prom_address, params):
 
     check_metrics()
 
-    output, _ = ycsb_thread.parse_results()
+    output = require_stress_results(ycsb_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -153,6 +159,7 @@ def test_01_dynamodb_api(request, docker_scylla, prom_address, params):
 @pytest.mark.usefixtures("create_table")
 @pytest.mark.docker_scylla_args(docker_network="ycsb_net")
 def test_02_dynamodb_api_dataintegrity(request, docker_scylla, prom_address, events, params):
+    """YCSB data-integrity reads of rows written without it publish UNEXPECTED_STATE and ERROR events."""
     loader_set = LocalLoaderSetDummy(params=params)
 
     # 2. do write without dataintegrity=true
@@ -214,6 +221,7 @@ def test_02_dynamodb_api_dataintegrity(request, docker_scylla, prom_address, eve
 @pytest.mark.usefixtures("create_cql_ks_and_table")
 @pytest.mark.docker_scylla_args(docker_network="ycsb_net")
 def test_03_cql(request, docker_scylla, prom_address, params):
+    """YCSB over CQL publishes insert gauges and reports positive latencies and op rate."""
     params["docker_network"] = "ycsb_net"
     loader_set = LocalLoaderSetDummy(params=params)
 
@@ -247,7 +255,7 @@ def test_03_cql(request, docker_scylla, prom_address, params):
         assert any(float(i) > 0 for i in matches), output
 
     check_metrics()
-    results, _ = ycsb_thread.parse_results()
+    results = require_stress_results(ycsb_thread)
 
     assert float(results[0]["latency 99th percentile"]) > 0
     assert float(results[0]["latency mean"]) > 0
@@ -256,6 +264,7 @@ def test_03_cql(request, docker_scylla, prom_address, params):
 
 @pytest.mark.usefixtures("create_table")
 def test_04_insert_new_data(docker_scylla, alternator_api):
+    """Items batch-written through Alternator come back unchanged from a table scan."""
     schema = alternator.schemas.HASH_AND_STR_RANGE_SCHEMA
     schema_keys = [key_details["AttributeName"] for key_details in schema["KeySchema"]]
     new_items = [

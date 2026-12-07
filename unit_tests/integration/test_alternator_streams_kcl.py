@@ -18,6 +18,7 @@ import pytest
 
 from sdcm.kcl_thread import CompareTablesSizesThread, KclStressThread
 from sdcm.ycsb_thread import YcsbStressThread
+from unit_tests.integration.conftest import require_stress_results
 from unit_tests.lib.alternator_utils import ALTERNATOR_PORT
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
@@ -30,6 +31,7 @@ pytestmark = [
 
 @pytest.mark.skip("test isn't yet fully working")
 def test_01_kcl_with_ycsb(request, docker_scylla, events, params):
+    """YCSB loads Alternator alongside KCL with positive mean and p99 latencies, and adds nothing to error.log."""
     params.update(
         dict(
             dynamodb_primarykey_type="HASH_AND_RANGE",
@@ -79,7 +81,7 @@ def test_01_kcl_with_ycsb(request, docker_scylla, events, params):
     compare_sizes.run()
     compare_sizes.get_results()
 
-    output, _ = ycsb_thread.parse_results()
+    output = require_stress_results(ycsb_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 

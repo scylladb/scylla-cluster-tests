@@ -348,7 +348,7 @@ class GCENode(cluster.BaseNode):
                     case _:
                         GceInstanceEvent(entry, severity=Severity.WARNING).publish()
         except Exception as details:  # noqa: BLE001
-            self.log.warning("Error during getting spot termination notification %s", details)
+            self.log.warning("Failed to query GCE maintenance/preemption events from Cloud Logging: %s", details)
             self._last_logs_fetch_time = since
         return SPOT_TERMINATION_CHECK_DELAY
 

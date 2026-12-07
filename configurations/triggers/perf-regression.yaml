@@ -19,24 +19,28 @@ cron_triggers:
       job_folder: "scylla-master"
       labels_selector: "alternator-weekly"
       requested_by_user: "radoslawcybulski"
-  # 1st and 16th of the month, 06:00 UTC — exactly 2 runs/month.
+  # Master runs are scheduled the day after the PGO profile refresh
+  # (scylla-master/refresh-pgo-profiles runs on the 1st and 15th), so they test
+  # the first nightly build that carries the new profile, not a stale one.
+  # 2nd and 16th of the month, 06:00 UTC — exactly 2 runs/month.
   # NOT "*/14": day-of-month steps restart every month, so */14 fires on days
   # 1, 15 AND 29 (3 runs/month), with the 29th only 2-3 days before the next 1st.
-  - schedule: "00 6 1,16 * *"
+  - schedule: "00 6 2,16 * *"
     params:
       scylla_version: "{branch}:latest"
       job_folder: "scylla-master"
       labels_selector: "master-2weeks"
       requested_by_user: "juliayakovlev"
-  # 1st of the month, 23:00 UTC — 1 run/month.
+  # 2nd of the month, 23:00 UTC — 1 run/month.
   # Was "*/21", which fires on days 1 and 22, i.e. 2 runs/month.
-  - schedule: "0 23 1 * *"
+  - schedule: "0 23 2 * *"
     params:
       scylla_version: "{branch}:latest"
       job_folder: "scylla-master"
       labels_selector: "master-3weeks"
       requested_by_user: "juliayakovlev"
-  - schedule: "0 6 1 * *"
+  # 2nd of the month, 06:00 UTC — 1 run/month.
+  - schedule: "0 6 2 * *"
     params:
       scylla_version: "{branch}:latest"
       job_folder: "scylla-master"
@@ -107,6 +111,7 @@ jobs:
     include_versions: ["master"]
     labels: ["master-monthly"]
     job_throttle_category: "SCT-perf-eu-north-1-i8g"
+    disabled: true  # TEMPORARY pause, see SCT-1669 (comment 125822); remove to re-enable
     params:
       region: "eu-north-1"
       sub_tests: '["test_latency_mixed_with_nemesis", "test_latency_read_with_nemesis", "test_latency_write_with_nemesis"]'
@@ -117,6 +122,7 @@ jobs:
     exclude_versions: ["2025.4", "2025.3", "2025.2", "2025.1", "2024.2", "2024.1", "master"]
     labels: []
     job_throttle_category: "SCT-perf-eu-west-1-i8g"
+    disabled: true  # TEMPORARY pause, see SCT-1669 (comment 125822); remove to re-enable
     params:
       region: "eu-west-1"
       sub_tests: '["test_latency_mixed_with_nemesis"]'
@@ -425,6 +431,7 @@ jobs:
     include_versions: ["master"]
     labels: ["master-3weeks"]
     job_throttle_category: "SCT-perf-eu-north-1-i8g"
+    disabled: true  # TEMPORARY pause, see SCT-1669 (comment 125822); remove to re-enable
     params:
       region: "eu-north-1"
       sub_tests: '["test_latency_mixed_with_nemesis"]'
@@ -435,6 +442,7 @@ jobs:
     exclude_versions: ["2025.4", "2025.3", "2025.2", "2025.1", "2024.2", "2024.1", "master"]
     labels: []
     job_throttle_category: "SCT-perf-eu-west-2-i8g"
+    disabled: true  # TEMPORARY pause, see SCT-1669 (comment 125822); remove to re-enable
     params:
       region: "eu-west-2"
       sub_tests: '["test_latency_read_with_nemesis", "test_latency_mixed_with_nemesis"]'

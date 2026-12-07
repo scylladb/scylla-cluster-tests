@@ -26,6 +26,7 @@ class RegistryMetrics:
         self.registry = prometheus_client.CollectorRegistry()
 
     def create_gauge(self, name, desc, param_list):
+        """Return a Gauge registered in this private registry."""
         return prometheus_client.Gauge(name, desc, param_list, registry=self.registry)
 
 
@@ -37,7 +38,7 @@ class RegistryMetrics:
     ],
 )
 def test_cql_stress_exporter_skips_error_line_between_stats_rows(tmp_path, monkeypatch, log):
-    """An error line with commas after the stats header must not be parsed as a stats row (SCT-1511)."""
+    """The gauges take ops, latencies and errors from the last stats row, skipping the error line (SCT-1511)."""
     # The gauge cache is class-level; a cached gauge would live in another test's registry.
     monkeypatch.setattr(CqlStressCassandraStressExporter, "METRICS_GAUGES", {})
     log_file = tmp_path / "cql-stress.log"

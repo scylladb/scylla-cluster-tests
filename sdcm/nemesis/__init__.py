@@ -303,7 +303,9 @@ class NemesisRunner:
         self.log = SDCMAdapter(logger, extra={"prefix": str(self)})
         self.task_used_streaming = None
         self.filter_seed = self.cluster.params.get("nemesis_filter_seeds")
-        self.nemesis_seed = nemesis_seed if nemesis_seed is not None else random.randint(0, 1000)
+        # Seeds are resolved once by ClusterTester.resolve_nemesis_seeds, so they are in params and
+        # in the Argus run configuration; a runner built outside add_nemesis takes the first one.
+        self.nemesis_seed = nemesis_seed if nemesis_seed is not None else self.cluster.params.get("nemesis_seed")[0]
         self._target_node_pool_type = NEMESIS_TARGET_POOLS.data_nodes
         self.hdr_tags = []
 
@@ -2115,7 +2117,7 @@ class NemesisRunner:
         if is_tablets_feature_enabled(target_node):
             args = f"--incremental-mode {incremental_mode}" if incremental_mode else ""
             with (
-                temporarily_disable_auto_repair(self.cluster),
+                temporarily_disable_auto_repair(target_node),
                 adaptive_timeout(Operations.REPAIR, target_node, timeout=timeout) as repair_timeout,
                 self.action_log_scope("nodetool cluster repair", target=target_node.name),
             ):
@@ -2140,7 +2142,11 @@ class NemesisRunner:
         ignore_down_hosts: If True, consider only nodes that are up and normal.
         """
         mgr_cluster = self.cluster.get_cluster_manager()
-        with temporarily_disable_auto_repair(self.cluster), self.action_log_scope("Scylla Manager repair task"):
+        with (
+            self.node_allocator.run_nemesis(nemesis_label="ManagerRepair") as verification_node,
+            temporarily_disable_auto_repair(verification_node),
+            self.action_log_scope("Scylla Manager repair task"),
+        ):
             mgr_task = mgr_cluster.create_repair_task(
                 ignore_down_hosts=ignore_down_hosts, incremental_mode=incremental_mode
             )
@@ -2363,7 +2369,7 @@ class NemesisRunner:
 
         # Auto-repair sessions would false-positive the active-repair poll below and get aborted
         # by force_terminate_repair instead of the nemesis repair (SCT-905)
-        with temporarily_disable_auto_repair(self.cluster):
+        with temporarily_disable_auto_repair(self.target_node):
             with ThreadPoolExecutor(max_workers=1, thread_name_prefix="NodeToolRepairThread") as thread_pool:
                 thread = thread_pool.submit(silenced_nodetool_repair_to_fail)
                 wait.wait_for(
@@ -2451,8 +2457,20 @@ class NemesisRunner:
             text="Wait for target_node to be seen as UN by others",
         )
         self.actions_log.info("All other nodes see the target node as UN")
-        time.sleep(120)  # Wait to complete hints sending
-        assert self.tester.hints_sending_in_progress() is False, "Hints are sent too slow"
+        # The check reads a [1m] rate. Wait one full window, so that the hints sent after UN are in it.
+        time.sleep(60)
+        # wait_for retries every error for 600 s. Outside of it, an empty Prometheus answer fails in about 45 s.
+        if self.tester.hints_sending_in_progress():
+            try:
+                wait.wait_for(
+                    func=lambda: not self.tester.hints_sending_in_progress(),
+                    timeout=600,
+                    step=30,
+                    text="Wait for hints sending to finish",
+                    throw_exc=True,
+                )
+            except WaitForTimeoutError as exc:
+                raise AssertionError("Hints are sent too slow") from exc
         self.tester.verify_no_drops_and_errors(starting_from=start_time)
 
     def _validate_snapshot(self, nodetool_cmd: str, snapshot_content: namedtuple):
@@ -2946,7 +2964,7 @@ class NemesisRunner:
         destroy_data_and_restart_scylla(self, skip_sstables_with_tombstones=True)
         # Auto-repair session log lines would match the "Repair 1 out of" watcher below and
         # reboot the node before the nemesis repair even starts (SCT-905)
-        with temporarily_disable_auto_repair(self.cluster):
+        with temporarily_disable_auto_repair(self.target_node):
             trigger = partial(
                 self.target_node.run_nodetool,
                 sub_cmd="repair",

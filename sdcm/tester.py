@@ -186,6 +186,7 @@ from sdcm.utils.aws_utils import (
 )
 from sdcm.utils.ci_tools import get_job_name, get_job_url
 from sdcm.utils.cloud_catalog.cost import estimate_run_cost
+from sdcm.utils.cluster_config import ConfigScope, set_cluster_config
 from sdcm.utils.common import (
     change_default_password,
     download_dir_from_cloud,
@@ -433,6 +434,8 @@ class CriticalTestFailure(BaseException):
 
 
 def critical_failure_handler(signum, frame):
+    # SCT-1734: logged to time when the main thread acts on kill_test()'s SIGUSR2.
+    TEST_LOG.warning("SIGUSR2 handler running in thread %s", threading.current_thread().name)
     try:
         if TestConfig().tester_obj().teardown_started:
             TEST_LOG.info("A critical event happened during tearDown")
@@ -1096,8 +1099,15 @@ class ClusterTester(unittest.TestCase):
 
     def kill_test(self, backtrace_with_reason):
         test_pid = os.getpid()
+        # SCT-1734: logged to time each step from the CRITICAL event to the main thread stopping the test.
+        TEST_LOG.warning(
+            "Killing the test from thread %s: recording the failure, then sending SIGUSR2 to pid %s",
+            threading.current_thread().name,
+            test_pid,
+        )
         self.result.addFailure(self.test_config.tester_obj(), backtrace_with_reason)
         os.kill(test_pid, signal.SIGUSR2)
+        TEST_LOG.warning("Sent SIGUSR2 to pid %s", test_pid)
 
     def download_db_packages(self):
         # download rpms for update_db_packages
@@ -1372,6 +1382,7 @@ class ClusterTester(unittest.TestCase):
         self.scylla_hints_dir = os.path.join(self.scylla_dir, "hints")
         self._logs = {}
         self.timeout_thread = None
+        self.resolve_nemesis_seeds()
         self.init_argus_run()
         self.argus_heartbeat_stop_signal = self.start_argus_heartbeat_thread()
         PythonDriverReporter(argus_client=self.test_config.argus_client()).report()
@@ -1475,6 +1486,9 @@ class ClusterTester(unittest.TestCase):
             else:
                 self.set_system_auth_rf(db_cluster=self.db_cluster)
 
+            for option, value in (self.params.get("cluster_level_config") or {}).items():
+                set_cluster_config(self.db_cluster.data_nodes[0], option, value, ConfigScope.CLUSTER)
+
             if self.db_cluster.vector_store_cluster:
                 self.db_cluster.vector_store_cluster.configure_with_scylla_cluster(self.db_cluster)
                 self.db_cluster.vector_store_cluster.wait_for_init()
@@ -1505,8 +1519,17 @@ class ClusterTester(unittest.TestCase):
                 executor.submit(_create_gemini_cluster),
             ]
 
-            for future in as_completed(futures):
-                future.result()
+            # SCT-1734: a CRITICAL event during this wait took 43 minutes to stop the test. These two lines
+            # show when the main thread enters and leaves it, next to the kill_test() and SIGUSR2 handler logs.
+            self.log.info("Waiting for the cluster setup threads to finish")
+            try:
+                for future in as_completed(futures):
+                    future.result()
+            except BaseException as exc:
+                # Such as the CriticalTestFailure that kill_test()'s SIGUSR2 raises here; the threads may still run
+                self.log.warning("Stopped waiting for the cluster setup threads on %s", type(exc).__name__)
+                raise
+            self.log.info("The cluster setup threads finished")
 
             if self.loaders and self.monitors:
                 # The monitors' setup may have written the loader targets before the loaders picked their port
@@ -1636,6 +1659,20 @@ class ClusterTester(unittest.TestCase):
             if is_ttl_in_workload:
                 self.alternator.update_table_ttl(node=node, table_name=alternator.consts.TABLE_NAME)
                 self.alternator.update_table_ttl(node=node, table_name=alternator.consts.NO_LWT_TABLE_NAME)
+
+    def resolve_nemesis_seeds(self):
+        """Fill ``nemesis_seed`` when the job left it unset, before the configuration goes to Argus.
+
+        One seed per ``nemesis_class_name`` entry, and at least one, since the operations threads
+        and runners built outside ``add_nemesis`` read the first entry. Resolving here, once, makes
+        the "SCT Configuration" of the run in Argus show the seeds the nemesis threads use, so an
+        unseeded run can be replayed from it.
+        """
+        if self.params.get("nemesis_seed"):
+            return
+        seeds = [random.randint(0, 1000) for _ in range(max(1, len(self.params.get("nemesis_class_name") or [])))]
+        self.params["nemesis_seed"] = seeds
+        self.log.info("nemesis_seed is not set, using %s", seeds)
 
     def get_nemesis_class(self):
         """
@@ -4351,6 +4388,23 @@ class ClusterTester(unittest.TestCase):
         """
         self._set_perf_collector_running(running=True)
 
+    def _db_nodes_outlive_test(self) -> bool:
+        """Whether the DB nodes stay up after the test, by their post behavior.
+
+        `db_cluster` is still set after `clean_resources()` whenever the teardown did not destroy it,
+        which includes every run with `execute_post_behavior` off, the default: there the pipeline
+        applies the post behavior after the logs are collected, and destroys the nodes on `destroy`.
+        So the post behavior itself decides, as `clean_resources()` does when it applies it.
+        """
+        if not self.db_cluster:
+            return False
+        action = get_post_behavior_actions(self.params)["db_nodes"]["action"]
+        if action == "keep":
+            return True
+        return action == "keep-on-failure" and bool(
+            get_testrun_status(self.test_config.test_id(), self.logdir, only_critical=True)
+        )
+
     def _set_perf_collector_running(self, running: bool):
         if not self.db_cluster:
             return
@@ -4478,10 +4532,9 @@ class ClusterTester(unittest.TestCase):
             self.collect_test_artifacts()
         time.sleep(1)  # Sleep is needed to let events from artifact collection being processed
         self.clean_resources()
-        # clean_resources() drops db_cluster once it is destroyed, so it is still set only for
-        # nodes that outlive the test (kept, kept on failure, or post behavior not executed)
         with silence(parent=self, name="Starting perf-collector on the kept cluster"):
-            self.start_perf_collector()
+            if self._db_nodes_outlive_test():
+                self.start_perf_collector()
         time.sleep(1)  # Sleep is needed to let final event being saved into files
         self.argus_collect_gemini_results()
         self.destroy_localhost()
@@ -4738,11 +4791,11 @@ class ClusterTester(unittest.TestCase):
 
     @retrying(n=3, sleep_time=15, allowed_exceptions=(AssertionError,))
     def hints_sending_in_progress(self):
-        query = "sum(rate(scylla_hints_manager_sent{}[1m]))"
+        query = "sum(rate(scylla_hints_manager_sent_total{}[1m]))"
         now = time.time()
-        # check status of sending hints during last minute range
-        results = self.prometheus_db.query(query=query, start=now - 60, end=now)
-        self.log.debug("scylla_hints_manager_sent: %s", results)
+        # One point at now, so the [1m] rate window is the whole lookback.
+        results = self.prometheus_db.query(query=query, start=now, end=now)
+        self.log.debug("scylla_hints_manager_sent_total: %s", results)
         assert results, "No results from Prometheus"
         # if all are zeros the result will be False, otherwise we are still sending
         return any((float(v[1]) for v in results[0]["values"]))

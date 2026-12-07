@@ -9,6 +9,7 @@ import requests
 from sdcm.utils.azure_utils import AzureService
 from sdcm.utils.metaclasses import Singleton
 from sdcm.utils.minicloud.activation import (
+    MINICLOUD_IO_PROPERTIES,
     check_minicloud_reachability,
     set_minicloud_endpoint_env,
     validate_minicloud_params,
@@ -24,11 +25,13 @@ from unit_tests.unit.minicloud.conftest import _patch_probe_session
 
 
 def test_is_minicloud_active_from_aws_endpoint_url(monkeypatch):
+    """A localhost AWS_ENDPOINT_URL activates minicloud."""
     monkeypatch.setenv("AWS_ENDPOINT_URL", "http://localhost:5000")
     assert is_minicloud_active() is True
 
 
 def test_is_minicloud_active_from_sct_env(monkeypatch):
+    """SCT_MINICLOUD_ENDPOINT_URL activates minicloud."""
     monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
     assert is_minicloud_active() is True
 
@@ -46,25 +49,30 @@ def test_is_minicloud_active_from_params():
 
 
 def test_is_minicloud_inactive_for_empty_params():
+    """Empty params or an empty minicloud_endpoint_url leave minicloud inactive."""
     assert is_minicloud_active(params={}) is False
     assert is_minicloud_active(params={"minicloud_endpoint_url": ""}) is False
 
 
 def test_minicloud_endpoint_env_beats_params(monkeypatch):
+    """SCT_MINICLOUD_ENDPOINT_URL takes precedence over the minicloud_endpoint_url param."""
     monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:7000")
     assert get_minicloud_endpoint(params={"minicloud_endpoint_url": "http://localhost:6000"}) == "http://localhost:7000"
 
 
 def test_is_minicloud_inactive_by_default():
+    """With no endpoint env vars or params minicloud is inactive."""
     assert is_minicloud_active() is False
 
 
 def test_is_minicloud_inactive_for_real_aws_endpoint(monkeypatch):
+    """A real-cloud AWS_ENDPOINT_URL leaves minicloud inactive."""
     monkeypatch.setenv("AWS_ENDPOINT_URL", "https://ec2.us-east-1.amazonaws.com")
     assert is_minicloud_active() is False
 
 
 def test_get_minicloud_endpoint_from_env(monkeypatch):
+    """The endpoint resolves from a localhost AWS_ENDPOINT_URL."""
     monkeypatch.setenv("AWS_ENDPOINT_URL", "http://localhost:9999")
     assert get_minicloud_endpoint() == "http://localhost:9999"
 
@@ -87,10 +95,12 @@ def test_get_minicloud_endpoint_from_gce_env(monkeypatch):
 
 
 def test_get_minicloud_endpoint_default():
+    """The endpoint defaults to localhost on MINICLOUD_PORT."""
     assert get_minicloud_endpoint() == f"http://localhost:{MINICLOUD_PORT}"
 
 
 def test_check_minicloud_reachability_success():
+    """A 200 response to the DescribeVpcs probe reports minicloud reachable."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     patcher, session = _patch_probe_session(response=mock_response)
@@ -100,6 +110,7 @@ def test_check_minicloud_reachability_success():
 
 
 def test_check_minicloud_reachability_400_is_unhealthy():
+    """An HTTP 400 probe response raises RuntimeError."""
     mock_response = MagicMock()
     mock_response.status_code = 400
     mock_response.text = "<Error><Code>UnsupportedOperation</Code></Error>"
@@ -110,6 +121,7 @@ def test_check_minicloud_reachability_400_is_unhealthy():
 
 
 def test_check_minicloud_reachability_connection_error():
+    """A connection error during the probe raises RuntimeError saying minicloud is unreachable."""
     patcher, _ = _patch_probe_session(side_effect=requests.ConnectionError("refused"))
     with patcher:
         with pytest.raises(RuntimeError, match="minicloud is not reachable"):
@@ -117,6 +129,7 @@ def test_check_minicloud_reachability_connection_error():
 
 
 def test_check_minicloud_reachability_timeout():
+    """A probe timeout raises RuntimeError mentioning the timeout."""
     patcher, _ = _patch_probe_session(side_effect=requests.Timeout("timed out"))
     with patcher:
         with pytest.raises(RuntimeError, match="timed out"):
@@ -135,35 +148,56 @@ def test_check_minicloud_reachability_other_requests_errors_are_runtime_errors()
             check_minicloud_reachability("http://localhost:5000")
 
 
-def test_validate_minicloud_params_accepts_overlay_values():
+@pytest.mark.parametrize("instance_provision", ["on_demand", "spot", "spot_fleet"])
+def test_validate_minicloud_params_accepts_overlay_values(instance_provision):
+    """Overlay params (on_demand/spot/spot_fleet, private SSH, KMS off, no iotune, minicloud IO files) pass validation."""
     validate_minicloud_params(
         params={
-            "instance_provision": "on_demand",
+            "instance_provision": instance_provision,
             "ip_ssh_connections": "private",
             "enterprise_disable_kms": True,
             "force_run_iotune": False,
+            "scylla_d_overrides_files": ["configurations/minicloud/scylla.d/io.conf", MINICLOUD_IO_PROPERTIES],
         }
     )
 
 
 def test_validate_minicloud_params_rejects_missing_overlay():
-    """Default aws params (spot, KMS on) mean the overlay was not layered — fail fast."""
+    """Default params (public-IP SSH, KMS on) mean the overlay was not layered — fail fast."""
     with pytest.raises(MinicloudError, match="configurations/minicloud.yaml"):
         validate_minicloud_params(
             params={
                 "instance_provision": "spot",
-                "ip_ssh_connections": "private",
+                "ip_ssh_connections": "public",
                 "enterprise_disable_kms": False,
             }
         )
 
 
+@pytest.mark.parametrize("backend", ["aws", "gce", "azure"])
+def test_validate_minicloud_params_rejects_backend_defaults_without_overlay(backend):
+    """On aws, gce and azure the defaults pass every other check: only the IO properties show the overlay is missing."""
+    with pytest.raises(MinicloudError, match="scylla_d_overrides_files"):
+        validate_minicloud_params(
+            params={
+                "cluster_backend": backend,
+                "instance_provision": "spot",
+                "ip_ssh_connections": "private",
+                "enterprise_disable_kms": False,
+                "force_run_iotune": False,
+                "scylla_d_overrides_files": [],
+            }
+        )
+
+
 def test_validate_minicloud_params_allows_kms_on_minicloud_backends_only():
+    """KMS left enabled passes validation on aws, gce and azure and is rejected on other backends."""
     params = {
         "instance_provision": "on_demand",
         "ip_ssh_connections": "private",
         "enterprise_disable_kms": False,
         "force_run_iotune": False,
+        "scylla_d_overrides_files": [MINICLOUD_IO_PROPERTIES],
     }
     for backend in ("aws", "gce", "azure"):
         validate_minicloud_params(params={**params, "cluster_backend": backend})
@@ -172,6 +206,7 @@ def test_validate_minicloud_params_allows_kms_on_minicloud_backends_only():
 
 
 def test_set_endpoint_env_exports_azure_vars_for_azure_backend():
+    """For the azure backend the endpoint env exports AZURE_ENDPOINT_URL on the HTTPS port and the CA bundle."""
     set_minicloud_endpoint_env("http://localhost:5000", "azure", ca_bundle="/tmp/bundle.pem")
     assert os.environ["AZURE_ENDPOINT_URL"] == "https://localhost:5443"
     assert os.environ["REQUESTS_CA_BUNDLE"] == "/tmp/bundle.pem"
@@ -198,6 +233,7 @@ def fresh_azure_service(monkeypatch):
     ],
 )
 def test_every_arm_client_is_redirected(fresh_azure_service, monkeypatch, client_property, client_class):
+    """Every Azure ARM client is built with minicloud's fake credential, base URL and scopes, skipping KeyStore."""
     monkeypatch.setenv("AZURE_ENDPOINT_URL", "https://localhost:5443")
     with (
         patch("sdcm.utils.azure_utils.KeyStore") as keystore,
@@ -220,6 +256,7 @@ def test_every_arm_client_is_redirected(fresh_azure_service, monkeypatch, client
 
 
 def test_guard_refuses_arm_clients_before_activation(fresh_azure_service, monkeypatch):
+    """With minicloud active for azure and AZURE_ENDPOINT_URL unset, ARM clients raise MinicloudActivationError."""
     monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "azure")
     with (

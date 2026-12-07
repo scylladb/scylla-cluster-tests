@@ -1077,15 +1077,15 @@ class ScyllaCloudCluster(cluster.BaseScyllaCluster, cluster.BaseCluster):
         ]
 
     def _resolve_scaling_config(self) -> dict[str, Any]:
-        """Return a copy of xcloud_scaling_config with InstanceTypes names replaced by Cloud InstanceTypeIDs"""
+        """Return a copy of xcloud_scaling_config with instanceTypes names replaced by Cloud instanceTypeIDs"""
         scaling_config = copy.deepcopy(self.xcloud_scaling_config)
-        if "InstanceTypes" in scaling_config:
-            instance_types = scaling_config.pop("InstanceTypes")
-            scaling_config["InstanceTypeIDs"] = self.resolve_instance_type_ids(instance_types)
+        if "instanceTypes" in scaling_config:
+            instance_types = scaling_config.pop("instanceTypes")
+            scaling_config["instanceTypeIDs"] = self.resolve_instance_type_ids(instance_types)
             self.log.debug(
-                "Resolved scaling InstanceTypes %s -> InstanceTypeIDs %s",
+                "Resolved scaling instanceTypes %s -> instanceTypeIDs %s",
                 instance_types,
-                scaling_config["InstanceTypeIDs"],
+                scaling_config["instanceTypeIDs"],
             )
         return scaling_config
 
@@ -1106,7 +1106,7 @@ class ScyllaCloudCluster(cluster.BaseScyllaCluster, cluster.BaseCluster):
             "instanceFamilies": current_config.get("InstanceFamilies", []),
             "policies": scaling_policies_to_update_request_format(current_config.get("Policies", {})),
             # Scaling mode is not returned by the API, keep the one the cluster was created with
-            "mode": self.xcloud_scaling_config.get("Mode", "xcloud"),
+            "mode": self.xcloud_scaling_config.get("mode", "xcloud"),
         }
         anyconfig.merge(new_config, overrides, ac_merge=anyconfig.MS_DICTS)
         self.log.debug("Updating scaling config to: %s", new_config)

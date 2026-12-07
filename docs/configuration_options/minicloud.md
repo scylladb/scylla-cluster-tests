@@ -68,7 +68,7 @@ Explicit minicloud image override. Empty means the renovate-managed default from
 
 ## **minicloud_endpoint_url** / SCT_MINICLOUD_ENDPOINT_URL
 
-EC2 API endpoint URL for minicloud. When set, SCT adapts for minicloud limitations (no spot, no EIP, graceful TerminateInstances). Example: http://localhost:5000
+EC2 API endpoint URL for minicloud. When set, SCT adapts for minicloud limitations (no EIP, graceful TerminateInstances). Example: http://localhost:5000
 
 **default:** N/A
 

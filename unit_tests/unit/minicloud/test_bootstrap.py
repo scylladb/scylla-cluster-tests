@@ -7,6 +7,7 @@ from sdcm.utils.minicloud.bootstrap import ensure_minicloud_ready
 
 
 def test_ensure_minicloud_ready_retries_then_succeeds(monkeypatch):
+    """ensure_minicloud_ready retries the reachability check until it passes, then exports AWS_ENDPOINT_URL."""
     monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
 
     call_count = {"n": 0}
@@ -43,6 +44,7 @@ def test_ensure_minicloud_ready_healthy_path_sets_gce_endpoint(monkeypatch):
 
 
 def test_ensure_minicloud_ready_falls_through_to_auto_start(monkeypatch):
+    """An unreachable minicloud gets a full preflight, a start and region preparation from ensure_minicloud_ready."""
     monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
 
     def mock_check_always_fails(endpoint=None, timeout=5):
@@ -68,7 +70,7 @@ def test_ensure_minicloud_ready_validates_params_when_adopting_a_healthy_contain
 
     The healthy path returns before manager.preflight_check(), so a standalone
     provision-resources against an already-started container would otherwise proceed with
-    spot, public-IP SSH or KMS still enabled and fail on the unsupported operation instead of
+    public-IP SSH or KMS still enabled and fail on the unsupported operation instead of
     here.
     """
     monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")

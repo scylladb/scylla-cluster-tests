@@ -35,7 +35,10 @@ from unit_tests.lib.fake_tester import ClusterTesterForTests, FakeSCTConfigurati
 
 
 class SubtestAndTeardownFailsTest(ClusterTesterForTests):
+    """Fails two subtests and the main test with ValueError, and fails a silenced teardown step."""
+
     def test(self):
+        """Raise ValueError in each subtest and in the main test body."""
         with self.subTest("SUBTEST1"):
             # This wont create error in events
             raise ValueError("Subtest1 failed")
@@ -45,11 +48,15 @@ class SubtestAndTeardownFailsTest(ClusterTesterForTests):
 
     @silence()
     def collect_relocatable_package(self):
+        """Raise in teardown; silence() reports it as an ERROR event."""
         raise ValueError()
 
 
 class CriticalErrorNotCaughtTest(ClusterTesterForTests):
+    """Publishes a CRITICAL health event from a test body that passes."""
+
     def test(self):
+        """Publish a CRITICAL node status event and give the events device time to receive it."""
         try:
             ClusterHealthValidatorEvent.NodeStatus(
                 node="node-1",
@@ -65,7 +72,10 @@ class CriticalErrorNotCaughtTest(ClusterTesterForTests):
 
 
 class SubtestAssertAndTeardownFailsTest(ClusterTesterForTests):
+    """Fails two subtests and the main test with assertions, and fails a silenced teardown step."""
+
     def test(self):
+        """Fail an assertion in each subtest and in the main test body."""
         with self.subTest("SUBTEST1"):
             # This wont create error in events
             assert False, "Subtest1 failed"
@@ -75,40 +85,55 @@ class SubtestAssertAndTeardownFailsTest(ClusterTesterForTests):
 
     @silence()
     def collect_relocatable_package(self):
+        """Raise in teardown; silence() reports it as an ERROR event."""
         raise ValueError()
 
 
 class TeardownFailsTest(ClusterTesterForTests):
+    """Passes the test body and fails a silenced teardown step."""
+
     def test(self):
-        pass
+        """Empty test body: pass and publish no events."""
 
     @silence()
     def collect_relocatable_package(self):
+        """Raise in teardown; silence() reports it as an ERROR event."""
         raise ValueError()
 
 
 class SetupFailsTest(ClusterTesterForTests):
+    """Fails in setUp while preparing the KMS host."""
+
     def prepare_kms_host(self):
+        """Raise to fail the setUp stage."""
         raise RuntimeError("prepare_kms_host failed")
 
     def test(self):
-        pass
+        """Empty test body; setUp fails before it runs."""
 
 
 class TestErrorTest(ClusterTesterForTests):
+    """Publishes an ERROR TestFrameworkEvent from the test body."""
+
     def test(self):
+        """Publish an ERROR TestFrameworkEvent."""
         TestFrameworkEvent(
             source=self.__class__.__name__, source_method="test", message="Something went wrong"
         ).publish()
 
 
 class SuccessTest(ClusterTesterForTests):
+    """Passes with no error events."""
+
     def test(self):
-        pass
+        """Empty test body: pass and publish no events."""
 
 
 class SubtestsSuccessTest(ClusterTesterForTests):
+    """Passes two subtests with no error events."""
+
     def test(self):
+        """Run two passing subtests."""
         with self.subTest("SUBTEST1"):
             pass
         with self.subTest("SUBTEST2"):
@@ -189,6 +214,7 @@ class SubtestsSuccessTest(ClusterTesterForTests):
     ],
 )
 def test_tester_subclass(pytester, test_class, results, outcomes):
+    """Runs each ClusterTester subclass under pytester and checks the outcomes, event summary and test status."""
     # pytester sets HOME to its temp path; create a mock SSH key file
     # so the ExistingFile validator for user_credentials_path succeeds.
     ssh_dir = pytester.path / ".ssh"
@@ -419,6 +445,7 @@ class TestGatherFailureStatistics:
 
 
 def test_teardown_without_params_runs_reduced_teardown(tmp_path, caplog):
+    """Runs a reduced teardown with no errors and no resource cleanup when setUp failed before params."""
     tester = ClusterTesterForTests()
     tester._init_logging(tmp_path / "test_teardown_no_params")
     tester.logdir = str(tmp_path)
@@ -631,6 +658,7 @@ def test_stop_perf_collector_no_db_cluster(tmp_path):
 
 
 def test_stop_perf_collector_stops_the_service(tmp_path):
+    """Stops the scylla-perf-collector service on the db node, ignoring its status."""
     tester, mock_node = _perf_collector_tester(tmp_path, "test_perf_collector_stop")
 
     tester.stop_perf_collector()
@@ -658,6 +686,7 @@ def test_stop_perf_collector_skips_node_without_the_service(tmp_path):
     ),
 )
 def test_stop_perf_collector_skips_nodes_without_systemd(tmp_path, node_attrs):
+    """Leaves a k8s, docker or xcloud node untouched: no service check and no stop, as it runs no systemd."""
     tester, mock_node = _perf_collector_tester(tmp_path, "test_perf_collector_no_systemd", node_attrs)
 
     tester.stop_perf_collector()
@@ -686,6 +715,7 @@ def test_stop_perf_collector_tolerates_an_unreachable_node(tmp_path):
 
 
 def test_start_perf_collector_starts_the_service(tmp_path):
+    """Starts the scylla-perf-collector service on the db node, ignoring its status."""
     tester, mock_node = _perf_collector_tester(tmp_path, "test_perf_collector_start")
 
     tester.start_perf_collector()
@@ -695,6 +725,7 @@ def test_start_perf_collector_starts_the_service(tmp_path):
 
 
 def test_start_perf_collector_tolerates_an_unreachable_node(tmp_path):
+    """Swallows the failure to start the collector on an unreachable node."""
     tester, mock_node = _perf_collector_tester(
         tmp_path,
         "test_perf_collector_start_unreachable",
@@ -726,30 +757,46 @@ def test_teardown_stops_perf_collector_after_the_nemesis(tmp_path):
     assert calls == ["stop_nemesis", "stop_perf_collector"]
 
 
-@pytest.mark.parametrize("cluster_kept", (pytest.param(True, id="kept"), pytest.param(False, id="destroyed")))
-def test_teardown_restarts_perf_collector_only_on_a_kept_cluster(tmp_path, cluster_kept):
-    """After log collection the collector is started again, but only where the nodes live on."""
+@pytest.mark.parametrize(
+    ("post_behavior", "critical_events", "destroyed_in_teardown", "restarted"),
+    (
+        pytest.param("keep", [], False, True, id="keep"),
+        pytest.param("keep-on-failure", ["CRITICAL event"], False, True, id="keep-on-failure-failed"),
+        pytest.param("keep-on-failure", [], False, False, id="keep-on-failure-passed"),
+        # execute_post_behavior off, the default: the nodes are still up, and the pipeline destroys them later
+        pytest.param("destroy", [], False, False, id="destroy-by-the-pipeline"),
+        pytest.param("destroy", [], True, False, id="destroyed-in-teardown"),
+    ),
+)
+def test_teardown_restarts_perf_collector_only_on_a_kept_cluster(
+    tmp_path, post_behavior, critical_events, destroyed_in_teardown, restarted
+):
+    """After log collection the collector is started again, but only where the post behavior keeps the nodes."""
     tester, mock_node = _perf_collector_tester(tmp_path, "test_teardown_perf_collector_kept")
     tester.monitors = MagicMock()
     tester.kafka_cluster = None
     tester.params = FakeSCTConfiguration()
+    tester.params["post_behavior_db_nodes"] = post_behavior
     tester.start_time = time.time()
     tester.stop_nemesis = MagicMock()
 
     def clean_resources():
         # the collector must not be started again before the logs are collected
         mock_node.start_service.assert_not_called()
-        if not cluster_kept:
+        if destroyed_in_teardown:
             tester.db_cluster = None
 
     tester.clean_resources = clean_resources
 
-    with make_fake_events():
+    with (
+        make_fake_events(),
+        unittest.mock.patch("sdcm.tester.get_testrun_status", return_value=critical_events),
+    ):
         tester.events_processes_registry = SctEvent._events_processes_registry
         tester.tearDown()
 
     mock_node.stop_service.assert_called_once()
-    assert mock_node.start_service.called == cluster_kept
+    assert mock_node.start_service.called == restarted
 
 
 class TestEmrCleanResources:
@@ -847,7 +894,7 @@ def tester_with_argus(monkeypatch):
 
     Uses MagicMock as `self` because ClusterTester.__init__ has heavy side effects
     (events system, monitoring, cloud provisioning) that cannot be trivially mocked.
-    We bind only the method under test to preserve real logic while isolating I/O.
+    We bind only the methods under test to preserve real logic while isolating I/O.
 
     The bound init_argus_run already wraps all external I/O functions (git, network)
     so tests can simply call ``tester.init_argus_run()`` without extra patching.
@@ -889,6 +936,7 @@ def tester_with_argus(monkeypatch):
     monkeypatch.setattr("sdcm.tester.get_my_ip", lambda: "10.0.0.1")
 
     tester.init_argus_run = types.MethodType(ClusterTester.init_argus_run, tester)
+    tester.resolve_nemesis_seeds = types.MethodType(ClusterTester.resolve_nemesis_seeds, tester)
 
     return tester, mock_argus_client
 
@@ -930,6 +978,41 @@ def test_init_argus_run_config_excludes_internal_fields(tester_with_argus):
     assert "multi_region_params" not in parsed
     assert "regions_data" not in parsed
     assert "target_db_image_ids" not in parsed
+
+
+@pytest.mark.parametrize(
+    "class_names",
+    [
+        pytest.param([], id="no-nemesis-thread"),
+        pytest.param(["SisyphusMonkey"], id="one-thread"),
+        pytest.param(["SisyphusMonkey"] * 3, id="three-threads"),
+    ],
+)
+def test_resolve_nemesis_seeds_puts_one_seed_per_thread_in_the_argus_config(tester_with_argus, class_names):
+    """An unset nemesis_seed becomes one seed per nemesis_class_name entry, at least one, before the
+    configuration is submitted, so the "SCT Configuration" in Argus shows the seeds the run uses.
+    """
+    tester, mock_argus_client = tester_with_argus
+    tester.params["nemesis_class_name"] = class_names
+
+    tester.resolve_nemesis_seeds()
+    tester.init_argus_run()
+
+    seeds = tester.params.get("nemesis_seed")
+    assert len(seeds) == max(1, len(class_names))
+    content = mock_argus_client.sct_submit_config.call_args.kwargs["content"]
+    assert json.loads(content)["nemesis_seed"] == seeds
+
+
+def test_resolve_nemesis_seeds_keeps_a_configured_seed(tester_with_argus):
+    """A job that pins nemesis_seed keeps its value, so a replay runs with the seed it asked for."""
+    tester, _ = tester_with_argus
+    tester.params["nemesis_class_name"] = ["SisyphusMonkey", "SisyphusMonkey"]
+    tester.params["nemesis_seed"] = [5]
+
+    tester.resolve_nemesis_seeds()
+
+    assert tester.params.get("nemesis_seed") == [5]
 
 
 # get_cluster_docker: the monitoring set follows 'n_monitor_nodes', as on every other backend
@@ -1055,6 +1138,7 @@ def test_run_latte_thread_forwards_the_files_to_stage():
 
 
 def test_run_latte_thread_stages_nothing_by_default():
+    """Without extra files, passes extra_files_to_stage=None and the resolved timeout to LatteStressThread."""
     with (
         patch.object(LatteStressThread, "__init__", return_value=None) as mock_init,
         patch.object(LatteStressThread, "run", return_value="thread-pool") as mock_run,
@@ -1102,6 +1186,7 @@ ENFORCE_RACK_LIST = {"enforce_rack_list": True}
     ],
 )
 def test_reliable_replication_factor(tablets_enabled, append_scylla_yaml, n_db_nodes, racks_count, expected_rf):
+    """With tablets and a rack-bound scylla.yaml option, the RF is bounded by the rack count and kept at 1 or more."""
     rf = _rf_tester(
         n_db_nodes=n_db_nodes,
         racks_count=racks_count,
@@ -1150,6 +1235,7 @@ def test_reliable_replication_factor(tablets_enabled, append_scylla_yaml, n_db_n
     ],
 )
 def test_run_latte_thread_duration_overrides_time_based_duration(stress_cmd, expected_cmd):
+    """Replaces a time-based latte --duration with the given duration and keeps a cycle count."""
     tester = ClusterTesterForTests()
     tester.params = FakeSCTConfiguration()
     tester.loaders = MagicMock()
@@ -1188,6 +1274,7 @@ def test_run_latte_thread_duration_overrides_time_based_duration(stress_cmd, exp
     ],
 )
 def test_run_latte_thread_stress_duration_overrides_time_based_duration(stress_cmd, expected_cmd):
+    """Replaces a time-based latte --duration with the stress_duration param and keeps a cycle count."""
     tester = ClusterTesterForTests()
     tester.params = FakeSCTConfiguration()
     tester.loaders = MagicMock()
@@ -1216,6 +1303,7 @@ def test_run_latte_thread_forwards_record_hdr(record_hdr):
 
 
 def test_run_latte_thread_forwards_the_loader():
+    """Passes the requested loader to LatteStressThread."""
     with (
         patch.object(LatteStressThread, "__init__", return_value=None) as mock_init,
         patch.object(LatteStressThread, "run", return_value="thread-pool"),
@@ -1225,3 +1313,35 @@ def test_run_latte_thread_forwards_the_loader():
         )
 
     assert mock_init.call_args.kwargs["loader"] == "loader-2"
+
+
+# hints_sending_in_progress: the rate of sent hints in the last minute only
+
+
+@pytest.mark.parametrize(
+    "rate, in_progress",
+    [
+        pytest.param("0", False, id="no-hints-sent"),
+        pytest.param("12.5", True, id="hints-sent"),
+    ],
+)
+def test_hints_sending_in_progress_checks_the_last_minute_only(rate, in_progress):
+    """The 1m hints-sent rate decides the result, queried at a single point in time."""
+    tester = MagicMock()
+    tester.prometheus_db.query.return_value = [{"metric": {}, "values": [[1.0, rate]]}]
+
+    assert ClusterTester.hints_sending_in_progress(tester) is in_progress
+
+    query_kwargs = tester.prometheus_db.query.call_args.kwargs
+    assert query_kwargs["query"] == "sum(rate(scylla_hints_manager_sent_total{}[1m]))"
+    # a range wider than one point adds its width to the 1m rate window
+    assert query_kwargs["start"] == query_kwargs["end"]
+
+
+def test_hints_sending_in_progress_fails_without_prometheus_results():
+    """An empty Prometheus answer raises "No results from Prometheus"."""
+    tester = MagicMock()
+    tester.prometheus_db.query.return_value = []
+
+    with patch("time.sleep"), pytest.raises(AssertionError, match="No results from Prometheus"):
+        ClusterTester.hints_sending_in_progress(tester)

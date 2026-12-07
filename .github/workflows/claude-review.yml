@@ -84,6 +84,9 @@ jobs:
           # The job token is read-only; passing it also skips the OIDC exchange that fails
           # for some actors (anthropics/claude-code-action#1017).
           github_token: ${{ github.token }}
+          # Since v1.0.290 the action skips fork pull requests unless this is set. Most SCT
+          # pull requests come from forks; the job is built for them (see the header).
+          allow_fork_prs: "true"
           claude_args: >-
             --model claude-sonnet-5-5
             --max-turns 40
@@ -102,7 +105,10 @@ jobs:
 
       - name: Pass the review to the post job
         id: result
-        run: echo "review=$(base64 -w0 review.json)" >> "$GITHUB_OUTPUT"
+        # The action can skip without failing (e.g. a fork pull request) and leave no file.
+        run: |
+          test -s review.json || { echo "::error::Claude wrote no review.json; see the Review step log"; exit 1; }
+          echo "review=$(base64 -w0 review.json)" >> "$GITHUB_OUTPUT"
 
   post:
     needs: review

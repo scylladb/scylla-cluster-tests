@@ -57,6 +57,18 @@ from unit_tests.lib.dummy_remote import LocalNode, LocalScyllaClusterDummy
 
 LOGGER = logging.getLogger(__name__)
 
+
+@pytest.fixture(name="params")
+def fixture_integration_params(params):
+    """The parent `params`, with a 2 GiB memory limit on every RemoteDocker container (Scylla and the stress tools).
+
+    Scylla and the JVM stress tools size their memory from the host RAM unless the container is limited.
+    The limit keeps one test at a few GiB instead of most of a developer machine.
+    """
+    params["stress_docker_memory_limit"] = "2g"
+    return params
+
+
 # Inherit UNIT_TESTS_DIR from the parent conftest so we don't use __file__ here.
 _REPO_ROOT: Path = Path(__file__).parent.parent.parent
 
@@ -99,8 +111,21 @@ def mock_remote_scylla_yaml(scylla_node):
         LOGGER.error("Error in mock_remote_scylla_yaml: %s", e)
 
 
+def require_stress_results(stress_thread) -> list:
+    """Return the parsed results of a finished stress thread, asserting that there are some.
+
+    A stress command that exits with an error yields no results. The error text the thread
+    collected is then the failure message, so the test report names the cause
+    (e.g. a lost connection to the DB) instead of an IndexError on the empty results.
+    """
+    results, errors = stress_thread.parse_results()
+    assert results, f"{type(stress_thread).__name__} produced no results; errors per loader: {errors}"
+    return results
+
+
 @contextmanager
 def create_ssl_dir(test_id: str, base_dir: Path | None = None):
+    """Yield a per-test copy of the data_dir ssl_conf files, creating the shared CA if missing; remove it on exit."""
     parent = base_dir if base_dir is not None else (_REPO_ROOT / "data_dir")
     ssl_dir = (parent / f"ssl_conf_{test_id}").absolute()
     ssl_dir.mkdir(parents=True, exist_ok=True)
@@ -111,11 +136,14 @@ def create_ssl_dir(test_id: str, base_dir: Path | None = None):
     for file_path in Path(get_data_dir_path("ssl_conf")).glob("*"):
         if file_path.is_file():
             shutil.copy2(file_path, ssl_dir)
-    yield ssl_dir
-    shutil.rmtree(ssl_dir, ignore_errors=True)
+    try:
+        yield ssl_dir
+    finally:
+        shutil.rmtree(ssl_dir, ignore_errors=True)
 
 
 def configure_scylla_node(docker_scylla_args: dict, params, ssl_dir: Path | None = None):  # noqa: PLR0914
+    """Start a Scylla docker node from the `docker_scylla_args` options, wait for CQL and Alternator, and return it."""
     ssl = docker_scylla_args.get("ssl")
     docker_network = docker_scylla_args.get("docker_network")
     base_dir = os.environ.get("_SCT_BASE_DIR", None)
@@ -217,6 +245,7 @@ def configure_scylla_node(docker_scylla_args: dict, params, ssl_dir: Path | None
 
 @pytest.fixture(name="docker_scylla", scope="function")
 def fixture_docker_scylla(request: pytest.FixtureRequest, params, tmp_path):  # noqa: PLR0914
+    """Yield a Scylla docker node configured by the `docker_scylla_args` marker; kill it after the test."""
     docker_scylla_args = {}
     if test_marker := request.node.get_closest_marker("docker_scylla_args"):
         docker_scylla_args = test_marker.kwargs
@@ -233,6 +262,7 @@ def fixture_docker_scylla(request: pytest.FixtureRequest, params, tmp_path):  # 
 
 @pytest.fixture(name="docker_scylla_2", scope="function")
 def fixture_docker_2_scylla(request: pytest.FixtureRequest, docker_scylla, params, tmp_path):  # noqa: PLR0914
+    """Yield a second Scylla docker node seeded from `docker_scylla`; kill it after the test."""
     docker_scylla_args = {}
     if test_marker := request.node.get_closest_marker("docker_scylla_args"):
         docker_scylla_args = test_marker.kwargs
@@ -250,6 +280,7 @@ def fixture_docker_2_scylla(request: pytest.FixtureRequest, docker_scylla, param
 
 @pytest.fixture(name="docker_vector_store", scope="function")
 def fixture_docker_vector_store(request: pytest.FixtureRequest, docker_scylla, params):
+    """Yield a one-node Vector Store docker cluster attached to `docker_scylla`, or None without `vs_docker_image`."""
     docker_scylla_args = {}
     if test_marker := request.node.get_closest_marker("docker_scylla_args"):
         docker_scylla_args = test_marker.kwargs

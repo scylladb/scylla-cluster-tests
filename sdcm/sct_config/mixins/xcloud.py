@@ -72,24 +72,24 @@ class XcloudConfigMixin(BaseModel):
         description="""Scaling policy configuration. The payload should follow the following structure:
 
         {
-            "InstanceFamilies": ["i8g"],
-            "Mode": "xcloud",
-            "Policies": {
-                "Storage": {"Min": 0, "TargetUtilization": 0.8},
-                "VCPU": {"Min": 0}
+            "instanceFamilies": ["i8g"],
+            "mode": "xcloud",
+            "policies": {
+                "storage": {"min": 0, "targetUtilization": 0.8},
+                "vcpu": {"min": 0}
             }
         }
 
-        - InstanceFamilies(list): instance families to use for scaling (e.g., ["i4i", "i8g"])
-        - InstanceTypes(list): specific instance types to use for scaling (e.g., ["i8g.large"]).
-          SCT-specific key: SCT resolves the names into `InstanceTypeIDs` expected by Cloud API
-        - Mode(str): scaling mode, always "xcloud"
-        - Policies(dict): scaling policies with the following keys:
-            - Storage(dict):
-                - Min(int): minimum storage in TB to maintain
-                - TargetUtilization(float): target storage utilization from 0.7 to 0.9 with 0.05 step
-            - VCPU(dict):
-                - Min(int): minimum number of virtual CPUs to maintain
+        - instanceFamilies(list): instance families to use for scaling (e.g., ["i4i", "i8g"])
+        - instanceTypes(list): specific instance types to use for scaling (e.g., ["i8g.large"]).
+          SCT-specific key: SCT resolves the names into `instanceTypeIDs` expected by Cloud API
+        - mode(str): scaling mode, always "xcloud"
+        - policies(dict): scaling policies with the following keys:
+            - storage(dict):
+                - min(int): minimum storage in TB to maintain
+                - targetUtilization(float): target storage utilization from 0.7 to 0.9 with 0.05 step
+            - vcpu(dict):
+                - min(int): minimum number of virtual CPUs to maintain
 
         For more details, see `scaling` parameter description in Cloud REST API documentation:
         https://cloud.docs.scylladb.com/stable/api.html#tag/Cluster/operation/createCluster""",

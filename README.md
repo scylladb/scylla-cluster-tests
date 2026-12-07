@@ -310,8 +310,9 @@ performance and artifact jobs run the same stages in parallel branches; see
 on-demand Claude review (scylladb org members and collaborators).
 [How it works](docs/faq.md#how-does-the-claude-ai-code-review-work).
 
-**Development plans:** active implementation plans are tracked in [docs/plans/MASTER.md](docs/plans/MASTER.md).
-To write a new one, see [docs/plans/INSTRUCTIONS.md](docs/plans/INSTRUCTIONS.md).
+**Development plans:** new changes are planned with an intent and a spec, see
+[docs/development-flow.md](docs/development-flow.md). Older implementation plans are tracked in
+[docs/plans/MASTER.md](docs/plans/MASTER.md).
 
 ![Progress Roadmap](docs/plans/assets/progress-roadmap.svg)
 

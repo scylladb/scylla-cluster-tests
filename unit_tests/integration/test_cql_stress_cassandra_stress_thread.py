@@ -18,6 +18,7 @@ import requests
 
 from sdcm.cql_stress_cassandra_stress_thread import CqlStressCassandraStressThread
 from sdcm.utils.decorators import timeout
+from unit_tests.integration.conftest import require_stress_results
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
 
 pytestmark = [
@@ -28,6 +29,7 @@ pytestmark = [
 
 
 def test_01_cql_stress_cassandra_stress(request, docker_scylla, prom_address, params):
+    """A cql-stress c-s write publishes positive Prometheus write gauges and reports positive mean and p99 latencies."""
     loader_set = LocalLoaderSetDummy(params=params)
 
     cmd = (
@@ -57,7 +59,7 @@ def test_01_cql_stress_cassandra_stress(request, docker_scylla, prom_address, pa
 
     check_metrics()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -66,6 +68,7 @@ def test_01_cql_stress_cassandra_stress(request, docker_scylla, prom_address, pa
 
 
 def test_02_cql_stress_cassandra_stress_multi_region(request, docker_scylla, params):
+    """cql-stress c-s in multi-region mode against a single node reports positive mean and p99 latencies."""
     loader_set = LocalLoaderSetDummy(params=params)
     loader_set.test_config.set_multi_region(True)
     request.addfinalizer(lambda: loader_set.test_config.set_multi_region(False))
@@ -85,7 +88,7 @@ def test_02_cql_stress_cassandra_stress_multi_region(request, docker_scylla, par
 
     cs_thread.run()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 
@@ -94,6 +97,7 @@ def test_02_cql_stress_cassandra_stress_multi_region(request, docker_scylla, par
 
 
 def test_03_cql_stress_cassandra_stress_mixed(request, docker_scylla, prom_address, params):
+    """A cql-stress c-s mixed run after a write load publishes positive mixed gauges and positive latencies."""
     loader_set = LocalLoaderSetDummy(params=params)
 
     cmd = (
@@ -142,7 +146,7 @@ def test_03_cql_stress_cassandra_stress_mixed(request, docker_scylla, prom_addre
 
     check_metrics()
 
-    output, _ = cs_thread.parse_results()
+    output = require_stress_results(cs_thread)
     assert "latency mean" in output[0]
     assert float(output[0]["latency mean"]) > 0
 

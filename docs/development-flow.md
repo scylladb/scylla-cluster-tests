@@ -4,6 +4,10 @@ A change can go through three written documents before the code: the intent,
 the spec, and the plan. The flow is optional. The author decides for each
 change.
 
+When a change gets planning documents, they are the documents of this flow.
+Do not write new 7-section plans or mini-plans. The ones in `docs/plans/`
+stay as they are, see [Older plan formats](#older-plan-formats).
+
 The documents help the reviewers most. A reviewer reads the problem and the
 design first, and then checks the code against them.
 
@@ -47,9 +51,7 @@ the diff carry the plan. A spec reads the intent when it exists.
 on your machine. You do not have to commit it.
 
 These documents do not get frontmatter. They are not registered in
-`docs/plans/MASTER.md` or `docs/plans/progress.json`. The full 7-section plans
-and the mini-plans in [plans/INSTRUCTIONS.md](plans/INSTRUCTIONS.md) keep
-their own rules.
+`docs/plans/MASTER.md` or `docs/plans/progress.json`.
 
 ## Status
 
@@ -122,7 +124,25 @@ A decision during the build that changes the design updates `spec.md` in the
 same commit. Add a line to its `Decisions` section when the design does not
 state the reason.
 
+## Older plan formats
+
+Before this flow, plans were 7-section files with frontmatter, registered in
+`docs/plans/MASTER.md` and `docs/plans/progress.json`, or mini-plans in
+`docs/plans/mini-plans/`. [plans/INSTRUCTIONS.md](plans/INSTRUCTIONS.md)
+describes them.
+
+- Do not start a new plan in these formats. Write an intent and a spec.
+- An existing plan keeps its format. Update its status, its checkboxes, and
+  its tracking entries as its phases land.
+- A new change that continues an existing plan, such as its next phase, can
+  get a flow directory that links the plan.
+
 ## Review
 
 [REVIEW.md](../REVIEW.md) holds the review guide. When the pull request
 carries a flow directory, the reviewer checks the code against its spec.
+A pull request that adds a new plan in an older format gets a review finding.
+
+During a review, the author folds each fix into its commit and
+force-pushes. The `pr-range-diff` workflow posts the changes of each
+force-push as a comment on the pull request.
