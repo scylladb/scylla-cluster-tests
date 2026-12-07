@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -426,3 +427,32 @@ def test_three_node_cycle_fully_reported():
         ("sdcm.b", "sdcm.c"),
         ("sdcm.c", "sdcm.a"),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Scenario 11 — only git-tracked files take part in a git checkout
+# ---------------------------------------------------------------------------
+
+
+def test_git_checkout_ignores_untracked_files(tmp_path):
+    """In a git checkout only tracked source files count: untracked files, tracked files under
+    excluded directories and tracked files deleted from the work tree are not parsed.
+    """
+    root = _make_project(tmp_path)
+    sdcm = root / "sdcm"
+    (sdcm / "foo.py").write_text("from sdcm.bar import X\n", encoding="utf-8")
+    (sdcm / "bar.py").write_text("", encoding="utf-8")
+    (sdcm / "gone.py").write_text("", encoding="utf-8")
+    (root / ".venv").mkdir()
+    (root / ".venv" / "broken.py").write_text("def broken(:\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-f", "sdcm", ".venv"], check=True)
+    (sdcm / "gone.py").unlink()
+    (sdcm / "scratch.py").write_text("def broken(:\n", encoding="utf-8")
+
+    graph, _edges, parse_errors = extract_imports(root)
+
+    assert parse_errors == []
+    assert "sdcm.scratch" not in graph
+    assert "sdcm.gone" not in graph
+    assert "sdcm.bar" in graph["sdcm.foo"]
