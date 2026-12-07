@@ -186,3 +186,79 @@ def test_wait_for_started_upload_stage_keeps_waiting_before_the_upload(stage):
         pytest.raises(BackupStageNotReachedError),
     ):
         task.wait_for_started_upload_stage(timeout=10)
+
+
+STATUS_TITLES = ["", "CQL", "REST", "Address", "Scylla", "Agent"]
+
+
+def _status_row(address, scylla_version):
+    return ["UN", "UP (1ms)", "UP (1ms)", address, scylla_version, "3.11.2"]
+
+
+def _manager_cluster_with_status(status_tables):
+    cluster = ManagerCluster(manager_node=_manager_node_mock(is_docker=False), cluster_id="c1")
+    cluster.sctool.run = mock.MagicMock(return_value=status_tables)
+    return cluster
+
+
+@pytest.mark.parametrize(
+    "status_tables, expected",
+    [
+        pytest.param(
+            {"dc1": [STATUS_TITLES, _status_row("10.0.0.1", "2026.3.0~dev"), _status_row("10.0.0.2", "2026.2.1")]},
+            "2026.3.0~dev",
+            id="all-hosts-known",
+        ),
+        pytest.param(
+            {"dc1": [STATUS_TITLES, _status_row("10.0.0.1", "-"), _status_row("10.0.0.2", "2026.3.0~dev")]},
+            "2026.3.0~dev",
+            id="first-host-unknown",
+        ),
+        pytest.param(
+            {
+                "dc1": [STATUS_TITLES, _status_row("10.0.0.1", "-")],
+                "dc2": [STATUS_TITLES, _status_row("10.0.1.1", "2026.3.0~dev")],
+            },
+            "2026.3.0~dev",
+            id="first-dc-unknown",
+        ),
+        pytest.param(
+            {"dc1": [STATUS_TITLES, _status_row("10.0.0.1", "-"), _status_row("10.0.0.2", "-")]},
+            None,
+            id="no-host-known",
+        ),
+        pytest.param(
+            {"dc1": [["", "CQL", "REST", "Address"], ["UN", "UP (1ms)", "UP (1ms)", "10.0.0.1"]]},
+            None,
+            id="no-scylla-column",
+        ),
+    ],
+)
+def test_scylla_version_skips_hosts_without_a_known_version(status_tables, expected):
+    """scylla_version takes the first version a host shows and skips the "-" of an unknown version."""
+    assert _manager_cluster_with_status(status_tables).scylla_version == expected
+
+
+def test_scylla_version_reads_the_status_again_after_no_host_was_known():
+    """A read during a restart, when no host shows a version, does not hide the version from a later read."""
+    cluster = _manager_cluster_with_status(None)
+    cluster.sctool.run.side_effect = [
+        {"dc1": [STATUS_TITLES, _status_row("10.0.0.1", "-")]},
+        {"dc1": [STATUS_TITLES, _status_row("10.0.0.1", "2026.3.0~dev")]},
+    ]
+
+    assert cluster.scylla_version is None
+    assert cluster.scylla_version == "2026.3.0~dev"
+
+
+def test_create_restore_task_with_an_unknown_first_host_version_excludes_the_cdc_table():
+    """create_restore_task reads the version of a known host when the first host shows "-" (SCT-666)."""
+    status_tables = {"dc1": [STATUS_TITLES, _status_row("10.0.0.1", "-"), _status_row("10.0.0.2", "2026.3.0~dev")]}
+    cluster = _manager_cluster_with_status(None)
+    cluster.sctool.run.side_effect = [status_tables, mock.MagicMock(stdout="task-id\n")]
+
+    cluster.create_restore_task(restore_data=True, location_list=["s3:bucket"], snapshot_tag="sm_tag")
+
+    assert cluster.sctool.run.call_count == 2
+    restore_cmd = cluster.sctool.run.call_args.kwargs["cmd"]
+    assert "--keyspace '*,!system_distributed_everywhere.cdc_generation_descriptions_v2'" in restore_cmd
