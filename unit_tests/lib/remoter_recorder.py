@@ -61,7 +61,7 @@ class RemoterRecorder(RemoteCmdRunner):
         return output
 
     def get_responses(self):
-        return json.dumps(Pickler.from_data(self.responses))
+        return json.dumps(Pickler.to_data(self.responses))
 
     def save_responses_to_file(self, filepath):
         Pickler.save_to_file(filepath, self.responses)

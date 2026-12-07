@@ -135,8 +135,10 @@ def create_ssl_dir(test_id: str, base_dir: Path | None = None):
     for file_path in Path(get_data_dir_path("ssl_conf")).glob("*"):
         if file_path.is_file():
             shutil.copy2(file_path, ssl_dir)
-    yield ssl_dir
-    shutil.rmtree(ssl_dir, ignore_errors=True)
+    try:
+        yield ssl_dir
+    finally:
+        shutil.rmtree(ssl_dir, ignore_errors=True)
 
 
 def configure_scylla_node(docker_scylla_args: dict, params, ssl_dir: Path | None = None):  # noqa: PLR0914
