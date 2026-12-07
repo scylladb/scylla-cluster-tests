@@ -584,7 +584,7 @@ Under `jenkins-pipelines/oss/artifacts/minicloud/`:
 
 | job | covers |
 |---|---|
-| `artifacts-<os>-minicloud` | eight lab copies of the daily `.rpm`/`.deb` artifacts jobs of master, on the lab hosts of label `minicloud-kvm-builders-pkg-artifacts`. scylla-pkg starts them with the cloud jobs (SCT-998) |
+| `artifacts-<os>-minicloud` | lab copies of the daily `.rpm`/`.deb` artifacts jobs of master, on the lab hosts of label `minicloud-kvm-builders-pkg-artifacts`. scylla-pkg starts them with the cloud jobs (SCT-998) |
 
 Job knobs: `minicloud_docker` selects the image for one run
 (`-s minicloud_docker=ghcr.io/scylladb/minicloud:master-<sha>` via `staging_trigger.py`) - the

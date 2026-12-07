@@ -41,7 +41,7 @@ Optionally, you can override default cloud instance type by providing `instance_
 
 ## Lab copies on minicloud
 
-Eight `.rpm`/`.deb` jobs of master also have a lab copy, `minicloud/artifacts-<os>-minicloud.jenkinsfile`. A lab copy runs the test-case of its cloud job on minicloud, on a lab KVM host (see [minicloud.md](minicloud.md)). scylla-pkg starts it with the same `scylla_repo` as the cloud job. A lab copy sets no `scylla_version`, because a version wins over `scylla_repo`. amazon2023 has no lab copy: its AMI does not boot on minicloud yet (QATOOLS-723).
+Some `.rpm`/`.deb` jobs of master also have a lab copy, `minicloud/artifacts-<os>-minicloud.jenkinsfile`. A lab copy runs the test-case of its cloud job on minicloud, on a lab KVM host (see [minicloud.md](minicloud.md)). scylla-pkg starts it with the same `scylla_repo` as the cloud job. A lab copy sets no `scylla_version`, because a version wins over `scylla_repo`.
 
 # How to run artifacts tests using `hydra`
 
