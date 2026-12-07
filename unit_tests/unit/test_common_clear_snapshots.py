@@ -23,6 +23,7 @@ Total TrueDiskSpaceUsed: 0 bytes
 
 def make_node(listsnapshots_output: str) -> MagicMock:
     node = MagicMock()
+    node.db_up.return_value = True
     node.run_nodetool.side_effect = lambda sub_cmd, args="": MagicMock(
         stdout=listsnapshots_output if sub_cmd == "listsnapshots" else ""
     )
@@ -92,3 +93,13 @@ def test_clear_snapshots_logs_node_failure(caplog):
     assert cleared(node) == ["-t pre-drop-111 ks1"]
     assert "Failed to clear snapshots" in caplog.text
     assert "nodetool failed" in caplog.text
+
+
+def test_clear_snapshots_skips_node_with_cql_down(caplog):
+    starting = make_node(LISTSNAPSHOTS_OUTPUT)
+    starting.db_up.return_value = False
+    node = make_node(LISTSNAPSHOTS_OUTPUT)
+    clear_snapshots([starting, node], "pre-drop-", "ks1", "tbl_view")
+    starting.run_nodetool.assert_not_called()
+    assert cleared(node) == ["-t pre-drop-111 ks1"]
+    assert f"Skip clearing snapshots on {starting.name}: CQL is down" in caplog.text
