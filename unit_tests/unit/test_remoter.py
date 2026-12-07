@@ -453,7 +453,7 @@ class TestSudoAndRunShellScript:
 
     def test_sudo_root(self):
         remoter = self.remoter_cls("localhost", user="root")
-        remoter.run("true")
+        remoter.sudo("true")
         assert remoter.command_to_run == "true"
 
     def test_sudo_non_root(self):
