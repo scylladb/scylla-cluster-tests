@@ -25,6 +25,7 @@ import requests
 from sdcm.argus_results import send_iotune_results_to_argus
 from sdcm.sct_events import Severity
 from sdcm.provision.helpers.certificate import c_s_transport_str
+from sdcm.provision.user_data import KHO_FIRST_BOOT_PATH
 from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.tester import ClusterTester
 from sdcm.utils.adaptive_timeouts import NodeLoadInfoServices
@@ -116,7 +117,8 @@ class ArtifactsTest(ClusterTester):
         # We can't ship the image with Scylla internal users inside. So we
         # need to verify that mistakenly we didn't create all the users that we have project wide in the image
         self.log.info("Checking that all existent users except centos were created after boot")
-        uptime = self.node.remoter.run(cmd="uptime -s").stdout.strip()
+        # After the Kexec HandOver reboot, `uptime -s` is later than the users created on the first boot
+        uptime = self.node.remoter.run(cmd=f"cat {KHO_FIRST_BOOT_PATH} 2>/dev/null || uptime -s").stdout.strip()
         datetime_format = "%Y-%m-%d %H:%M:%S"
         instance_start_time = datetime.datetime.strptime(uptime, datetime_format)
         self.log.info("Instance started at: %s", instance_start_time)

@@ -30,6 +30,7 @@ from sdcm.sct_provision.user_data_objects.vector_dev import VectorDevUserDataObj
 from sdcm.sct_provision.user_data_objects.walinuxagent import EnableWaLinuxAgent
 from sdcm.sct_provision.user_data_objects.docker_service import DockerUserDataObject
 from sdcm.sct_provision.user_data_objects.firewall import DisableFirewallUserDataObject
+from sdcm.sct_provision.user_data_objects.kexec_handover import DisableKexecHandoverUserDataObject
 from sdcm.sct_provision.user_data_objects.sct_agent import SctAgentUserDataObject
 from sdcm.test_config import TestConfig
 
@@ -242,6 +243,7 @@ class DefinitionBuilder(abc.ABC):
         user_data_object_classes: List[Type[SctUserDataObject]] = [
             DisableFirewallUserDataObject,
             DisableAptTriggersUserDataObject,
+            DisableKexecHandoverUserDataObject,
             SyslogNgUserDataObject,
             SyslogNgExporterUserDataObject,
             VectorDevUserDataObject,
