@@ -3253,11 +3253,6 @@ class NemesisRunner:
             self._k8s_disrupt_memory_stress()
             return
 
-        if SkipPerIssues("scylladb/scylladb#11807", params=self.tester.params):
-            # since we might get into uncontrolled situations with this nemesis
-            # see https://github.com/scylladb/scylla-cluster-tests/issues/6928
-            raise UnsupportedNemesis("Disabled cause of https://github.com/scylladb/scylla-cluster-tests/issues/6928")
-
         if self.target_node.distro.is_rhel_like:
             self.target_node.install_epel()
             self.target_node.remoter.sudo("yum install -y stress-ng")
