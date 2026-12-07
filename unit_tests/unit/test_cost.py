@@ -654,8 +654,9 @@ def test_an_on_demand_run_never_claims_it_may_fall_back():
 
 
 @pytest.mark.parametrize("role", ["loader", "monitor"])
-def test_an_on_demand_run_with_a_spot_role_may_fall_back(monkeypatch, role):
-    """An on-demand run whose loaders or monitor are on spot may fall back to on-demand, and reports it."""
+@pytest.mark.parametrize(("role_provision", "may_fall_back"), [("spot", True), ("spot_fleet", False)])
+def test_an_on_demand_run_with_a_spot_role_may_fall_back(monkeypatch, role, role_provision, may_fall_back):
+    """An on-demand run whose loaders or monitor are on spot may fall back to on-demand; on spot_fleet they never do."""
     monkeypatch.setattr(
         "sdcm.utils.cloud_catalog.cost.resolve_spot_rates",
         lambda backend, region, types: {t: InstanceRate(price_per_hour=0.25, is_spot=True) for t in types},
@@ -664,10 +665,22 @@ def test_an_on_demand_run_with_a_spot_role_may_fall_back(monkeypatch, role):
         _aws_params(
             instance_provision="on_demand",
             instance_provision_fallback_on_demand=True,
-            **{f"instance_provision_{role}": "spot"},
+            **{f"instance_provision_{role}": role_provision},
         )
     )
-    assert (estimate.is_spot, estimate.may_fall_back) == (True, True)
+    assert (estimate.is_spot, estimate.may_fall_back) == (True, may_fall_back)
+
+
+def test_a_spot_fleet_run_never_claims_it_may_fall_back(monkeypatch):
+    """spot_fleet is spot or nothing, so even with on-demand fallback enabled the run cannot fall back."""
+    monkeypatch.setattr(
+        "sdcm.utils.cloud_catalog.cost.resolve_spot_rates",
+        lambda backend, region, types: {t: InstanceRate(price_per_hour=0.25, is_spot=True) for t in types},
+    )
+    estimate = estimate_run_cost(
+        _aws_params(instance_provision="spot_fleet", instance_provision_fallback_on_demand=True)
+    )
+    assert (estimate.is_spot, estimate.may_fall_back) == (True, False)
 
 
 def test_fallback_flag_is_carried_into_the_json(monkeypatch):

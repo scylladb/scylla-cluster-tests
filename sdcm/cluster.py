@@ -171,7 +171,7 @@ from sdcm.utils.aws_kms import AwsKms
 from sdcm.utils.azure_utils import AzureService
 from sdcm.utils.benchmarks import ScyllaClusterBenchmarkManager
 from sdcm.utils.ci_tools import get_test_name
-from sdcm.utils.cloud_backends import backend_to_cloud
+from sdcm.utils.cloud_backends import backend_to_cloud, instance_provision_for
 from sdcm.utils.cloud_catalog.cost import InstanceRate, get_hourly_rate
 from sdcm.utils.common import (
     PageFetcher,
@@ -4983,6 +4983,8 @@ class BaseCluster:
 
     # How the runner reaches this cluster's nodes, when it differs from the run's `ip_ssh_connections`
     ip_ssh_connections: str | None = None
+    # The role whose `instance_provision_<role>` option, when it is set, overrides `instance_provision`
+    _INSTANCE_PROVISION_ROLE: str | None = None
 
     def __init__(
         self,
@@ -5082,7 +5084,7 @@ class BaseCluster:
 
     def _initial_instance_provision(self, params) -> str:
         """Return how this cluster's nodes are provisioned: spot, on_demand or spot_fleet."""
-        return params.get("instance_provision")
+        return instance_provision_for(params, self._INSTANCE_PROVISION_ROLE)
 
     @lru_cache(maxsize=None)
     def get_keyspace_info(self, keyspace_name: str, db_node: BaseNode):

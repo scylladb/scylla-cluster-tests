@@ -70,6 +70,25 @@ SIZING_ROLE_PARAMS: dict[str, dict[str, str]] = {
 }
 
 
+#: The options that override `instance_provision` for one role's nodes. AWS only: the other clouds
+#: provision every node type with one pricing model.
+AWS_ROLE_INSTANCE_PROVISION_PARAMS: dict[str, str] = {
+    "loader": "instance_provision_loader",
+    "monitor": "instance_provision_monitor",
+}
+
+
+def role_instance_provision(params, role: str | None) -> str | None:
+    """Return the `instance_provision` override set for `role`'s AWS nodes, or None when there is none."""
+    param = AWS_ROLE_INSTANCE_PROVISION_PARAMS.get(role) if role else None
+    return (param and params.get(param)) or None
+
+
+def instance_provision_for(params, role: str | None) -> str:
+    """Return how `role`'s AWS nodes are provisioned: the role's own option when it is set, else `instance_provision`."""
+    return role_instance_provision(params, role) or params.get("instance_provision")
+
+
 def oracle_cluster_in_use(db_type: str | None) -> bool:
     """Whether a run has an oracle cluster at all.
 
