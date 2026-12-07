@@ -58,7 +58,8 @@ sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
   memory: '>=32'
 
 nemesis_class_name: ['SisyphusMonkey', 'SisyphusMonkey']
-nemesis_selector: ["topology_changes", "schema_changes and not disruptive"]
+# keyspace1.standard1 gets ICS with space_amplification_goal 1.2 in post_prepare_cql_cmds; keep it for the whole run
+nemesis_selector: ["topology_changes", "schema_changes and not disruptive and not ModifyTableCompactionMonkey and not ToggleTableIcsMonkey"]
 nemesis_interval: 10
 nemesis_during_prepare: false
 
