@@ -1492,6 +1492,8 @@ class SCTConfiguration(*CONFIG_GROUPS):
                             list_value.insert(int(path[0]), nested_value)
                         else:
                             set_nested_env_value(dict_value, path, nested_value, key)
+                    if list_value and dict_value:
+                        raise ValueError(f"{field_env} env vars set both list items and dict keys")
                     current_value = environment_vars.get(field_name)
                     if current_value and isinstance(current_value, dict):
                         anyconfig.merge(current_value, dict_value, ac_merge=anyconfig.MS_DICTS)
