@@ -12,11 +12,14 @@
 # Copyright (c) 2022 ScyllaDB
 
 import pytest
+from invoke import Result
+from invoke.exceptions import UnexpectedExit
 
 from sdcm.stress_thread import (
     CassandraStressThread,
     apply_gemini_stress_duration,
     extract_gemini_seed,
+    format_cs_stress_cmd_error,
     get_timeout_from_stress_cmd,
 )
 from sdcm.utils.common import time_period_str_to_seconds
@@ -363,3 +366,33 @@ def test_extract_gemini_seed(gemini_cmd, expected_seed):
 def test_docker_memory_opts(mem_total_kib, percent, expected):
     """Limits the container memory and swap to the given percent of the loader memory, in KiB."""
     assert CassandraStressThread._docker_memory_opts(mem_total_kib, percent) == expected
+
+
+@pytest.mark.parametrize(
+    "stderr,expected_message",
+    (
+        pytest.param(
+            "TransportException: [/10.4.10.33:9042] Connection has been closed\n"
+            "OperationTimedOutException: [/10.4.11.40:9042] Timed out waiting for server response\n"
+            "ReadFailureException: Cassandra failure during read query at consistency QUORUM\n"
+            "java.io.IOException: Operation x10 on key(s) [153689]: Error executing: (ReadFailureException)\n",
+            "ReadFailureException: Cassandra failure during read query at consistency QUORUM\n"
+            "java.io.IOException: Operation x10 on key(s) [153689]: Error executing: (ReadFailureException)",
+            id="old-errors-skipped",
+        ),
+        pytest.param(
+            "TransportException: [/10.4.10.33:9042] Connection has been closed\n"
+            "java.io.IOException: Operation x10 on key(s) [153689]: Error executing: (ReadFailureException)\n"
+            "\tat org.apache.cassandra.stress.Operation.error(Operation.java:141)\n"
+            "\t... 3 more\n"
+            "\n",
+            "TransportException: [/10.4.10.33:9042] Connection has been closed\n"
+            "java.io.IOException: Operation x10 on key(s) [153689]: Error executing: (ReadFailureException)",
+            id="stack-frames-skipped",
+        ),
+    ),
+)
+def test_format_cs_stress_cmd_error_long_stderr_reports_last_lines(stderr, expected_message):
+    """Reports the last c-s error lines of stderr, because the first lines of a long run are old driver errors."""
+    exc = UnexpectedExit(Result(stderr=stderr, exited=1))
+    assert format_cs_stress_cmd_error(exc) == f"Stress command completed with bad status 1: {expected_message}"
