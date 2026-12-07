@@ -44,6 +44,7 @@ from sdcm.sct_provision.aws.instance_parameters_builder import (
 )
 from sdcm.sct_provision.aws.user_data import AWSInstanceUserDataBuilder, ScyllaUserDataBuilder
 from sdcm.test_config import TestConfig
+from sdcm.utils.cloud_backends import instance_provision_for
 
 LOGGER = logging.getLogger(__name__)
 
@@ -82,8 +83,8 @@ class ClusterBase(BaseModel):
     _INSTANCE_PARAMS_BUILDER = None
     _USER_PARAM = None
     _USE_PLACEMENT_GROUP = True
-    # The option that overrides `instance_provision` for this cluster's nodes, when it is set
-    _INSTANCE_PROVISION_PARAM_NAME = None
+    # The role whose `instance_provision_<role>` option, when it is set, overrides `instance_provision`
+    _INSTANCE_PROVISION_ROLE = None
     # tracks instances launched by this cluster (so that AZ-fallback can terminate
     # partial provisions when a later AZ fails)
     _provisioned_instances: list = PrivateAttr(default_factory=list)
@@ -167,9 +168,7 @@ class ClusterBase(BaseModel):
 
     @property
     def _instance_provision(self):
-        return (
-            self._INSTANCE_PROVISION_PARAM_NAME and self.params.get(self._INSTANCE_PROVISION_PARAM_NAME)
-        ) or self.params.get("instance_provision")
+        return instance_provision_for(self.params, self._INSTANCE_PROVISION_ROLE)
 
     @property
     @abc.abstractmethod
@@ -520,7 +519,7 @@ class LoaderCluster(ClusterBase):
     _NODE_NUM_PARAM_NAME = "n_loaders"
     _INSTANCE_PARAMS_BUILDER = LoaderInstanceParamsBuilder
     _USER_PARAM = "ami_loader_user"
-    _INSTANCE_PROVISION_PARAM_NAME = "instance_provision_loader"
+    _INSTANCE_PROVISION_ROLE = "loader"
 
     @property
     def _user_data(self) -> str:
@@ -542,7 +541,7 @@ class MonitoringCluster(ClusterBase):
     _NODE_NUM_PARAM_NAME = "n_monitor_nodes"
     _INSTANCE_PARAMS_BUILDER = MonitorInstanceParamsBuilder
     _USER_PARAM = "ami_monitor_user"
-    _INSTANCE_PROVISION_PARAM_NAME = "instance_provision_monitor"
+    _INSTANCE_PROVISION_ROLE = "monitor"
     # disable placement group for monitor nodes, because it doesn't need low-latency network performance
     _USE_PLACEMENT_GROUP = False
 

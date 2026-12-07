@@ -1714,6 +1714,18 @@ def output_conf(config_files, backend):
     sys.exit(0)
 
 
+def _estimate_lifecycle(estimate: RunCostEstimate) -> str:
+    """Name the rates the estimate is priced at: "spot", "on-demand", or "spot and on-demand" when roles mix them.
+
+    The loaders and the monitor can have their own instance_provision, so a run can mix the two. A role whose rate
+    is unknown says nothing about its lifecycle (`InstanceRate.unknown()` is not spot), so it is left out.
+    """
+    role_lifecycles = {role.rate.is_spot for role in estimate.roles if role.known} or {estimate.is_spot}
+    if len(role_lifecycles) > 1:
+        return "spot and on-demand"
+    return "spot" if estimate.is_spot else "on-demand"
+
+
 def _report_estimate_to_argus(config: SCTConfiguration, estimate: RunCostEstimate) -> None:
     """Attach the estimate to the run's Argus record. Never raises: the estimate is advisory."""
     test_id = config.get("test_id")
@@ -1786,10 +1798,7 @@ def estimate_cost(config_files, backend, duration, output_file, report_to_argus)
     # The duration drives the whole figure, and it comes from config rather than from anything
     # the reader chose here — so state it. A cost with no timespan attached invites being read
     # as a rate, or as the cost of something shorter than the run actually is.
-    # The loaders and the monitor can have their own instance_provision, so a run can mix the two.
-    role_lifecycles = {role.rate.is_spot for role in estimate.roles} or {estimate.is_spot}
-    lifecycle = "spot and on-demand" if len(role_lifecycles) > 1 else "spot" if estimate.is_spot else "on-demand"
-    basis = f"{estimate.duration_hours:,.2f} hours at {lifecycle} rates"
+    basis = f"{estimate.duration_hours:,.2f} hours at {_estimate_lifecycle(estimate)} rates"
     # Only mention the ceiling when the run can actually reach it. With fallback disabled the
     # spot figure is the whole story, and naming a higher number would be noise.
     if estimate.may_fall_back:

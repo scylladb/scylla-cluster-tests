@@ -29,7 +29,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-from sdcm.utils.cloud_backends import SIZING_ROLE_PARAMS, backend_to_cloud, oracle_cluster_in_use
+from sdcm.utils.cloud_backends import (
+    SIZING_ROLE_PARAMS,
+    backend_to_cloud,
+    oracle_cluster_in_use,
+    role_instance_provision,
+)
 from sdcm.utils.cloud_catalog.lifecycle import InstanceLifecycle
 from sdcm.utils.cloud_catalog.pricing import (
     AWSPricing,
@@ -198,13 +203,6 @@ _ROLE_PARAMS: dict[str, dict[str, tuple[str, str]]] = {
     for cloud, roles in SIZING_ROLE_PARAMS.items()
 }
 
-#: The options that override `instance_provision` for one role's nodes. AWS only: the other clouds
-#: provision every node type with one pricing model.
-_AWS_ROLE_INSTANCE_PROVISION_PARAMS: dict[str, str] = {
-    "loader": "instance_provision_loader",
-    "monitor": "instance_provision_monitor",
-}
-
 #: Roles that Scylla Cloud runs for an xcloud backend. It never runs them on spot (`CloudNode.is_spot`
 #: is always False), so `instance_provision` - which xcloud inherits from the provider's defaults,
 #: where it is spot - only reaches the loaders and monitor SCT provisions itself.
@@ -362,6 +360,11 @@ def estimate_run_cost(config: "SCTConfiguration", duration_minutes: float | None
 
     # Gather every instance type first so spot can be resolved in one batch. Resolving per
     # role would turn one API call into one per role, which is the whole thing this avoids.
+    def provision_of(role: str) -> str:
+        if cloud == "aws" and (role_provision := role_instance_provision(config, role)):
+            return role_provision.lower()
+        return str(config.get("instance_provision") or "").lower()
+
     def role_is_spot(role: str, instance_type: str) -> bool:
         if backend == "xcloud" and role in _XCLOUD_MANAGED_ROLES:
             return False
@@ -369,10 +372,7 @@ def estimate_run_cost(config: "SCTConfiguration", duration_minutes: float | None
         # cannot have, so SCT's GCE provisioning always requests them on-demand.
         if cloud == "gce" and is_bundled_local_ssd_family(instance_type):
             return False
-        role_param = _AWS_ROLE_INSTANCE_PROVISION_PARAMS.get(role) if cloud == "aws" else None
-        if role_param and (role_provision := config.get(role_param)):
-            return "spot" in role_provision
-        return is_spot
+        return "spot" in provision_of(role)
 
     planned: list[tuple[str, str, int]] = []
     for role, (type_param, count_param) in _ROLE_PARAMS[cloud].items():
@@ -437,11 +437,13 @@ def estimate_run_cost(config: "SCTConfiguration", duration_minutes: float | None
     return RunCostEstimate(
         total=sum(priced) if priced else None,
         duration_hours=duration_hours,
-        # A role on spot through its own option (instance_provision_loader/_monitor) can fall back
-        # to on-demand too, also on an otherwise on-demand run.
+        # A role on spot through its own option (instance_provision_loader/_monitor) makes the run a spot
+        # run too, also when instance_provision is on_demand.
         is_spot=is_spot or any(r.rate.is_spot for r in roles),
         roles=tuple(roles),
         partial=any(not r.known for r in roles) or not roles,
         on_demand_total=sum(known_ceilings) if known_ceilings else None,
-        fallback_to_on_demand=fallback,
+        # spot_fleet is spot or nothing (ProvisionPlanBuilder never falls back for it), so only a role on
+        # plain spot can fall back to on-demand.
+        fallback_to_on_demand=fallback and any(r.rate.is_spot and provision_of(r.role) == "spot" for r in roles),
     )

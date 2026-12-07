@@ -1568,6 +1568,8 @@ class CassandraAWSCluster(BaseCassandraCluster, AWSCluster):
 
 
 class LoaderSetAWS(cluster.BaseLoaderSet, AWSCluster):
+    _INSTANCE_PROVISION_ROLE = "loader"
+
     def __init__(
         self,
         ec2_ami_id,
@@ -1606,11 +1608,10 @@ class LoaderSetAWS(cluster.BaseLoaderSet, AWSCluster):
             node_type=node_type,
         )
 
-    def _initial_instance_provision(self, params) -> str:
-        return params.get("instance_provision_loader") or super()._initial_instance_provision(params)
-
 
 class MonitorSetAWS(cluster.BaseMonitorSet, AWSCluster):
+    _INSTANCE_PROVISION_ROLE = "monitor"
+
     def __init__(  # noqa: PLR0913
         self,
         ec2_ami_id,
@@ -1655,9 +1656,6 @@ class MonitorSetAWS(cluster.BaseMonitorSet, AWSCluster):
             node_type=node_type,
             add_nodes=add_nodes,
         )
-
-    def _initial_instance_provision(self, params) -> str:
-        return params.get("instance_provision_monitor") or super()._initial_instance_provision(params)
 
 
 class VectorStoreAWSNode(VectorStoreNodeMixin, AWSNode):

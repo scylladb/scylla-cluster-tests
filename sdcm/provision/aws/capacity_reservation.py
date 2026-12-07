@@ -23,6 +23,7 @@ from sdcm.exceptions import CapacityReservationError
 from sdcm.test_config import TestConfig
 from sdcm.utils.aws_region import AwsRegion
 from sdcm.utils.aws_utils import tags_as_ec2_tags
+from sdcm.utils.cloud_backends import instance_provision_for
 from sdcm.utils.common import all_aws_regions
 from sdcm.utils.parallel_object import ParallelObject
 
@@ -69,7 +70,7 @@ class SCTCapacityReservation:
         ):
             instance_counts[instance_type_db_oracle] += _to_int_sum(params.get("n_test_oracle_db_nodes"))
         # Only on-demand instances launch into a reservation, so spot loaders (instance_provision_loader) get none
-        if (params.get("instance_provision_loader") or params.get("instance_provision")) == "on_demand":
+        if instance_provision_for(params, "loader") == "on_demand":
             instance_counts[params.get("instance_type_loader")] += sum(params.get("n_loaders"))
         # don't reserve capacity for monitor - as usually it's not a problem to spin it
         duration = params.get("test_duration")

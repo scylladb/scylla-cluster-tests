@@ -19,6 +19,7 @@ import pytest
 
 from sdcm.cluster_aws import LoaderSetAWS, MonitorSetAWS, ScyllaAWSCluster
 from sdcm.sct_provision.aws.cluster import DBCluster, LoaderCluster, MonitoringCluster
+from sdcm.utils.cloud_backends import instance_provision_for, role_instance_provision
 
 UPFRONT_CLUSTERS = {"loader": LoaderCluster, "monitor": MonitoringCluster}
 TEST_CREATED_CLUSTERS = {"loader": LoaderSetAWS, "monitor": MonitorSetAWS}
@@ -90,3 +91,20 @@ def test_db_nodes_created_by_the_test_ignore_the_role_instance_provisions():
         "instance_provision_monitor": "on_demand",
     }
     assert object.__new__(ScyllaAWSCluster)._initial_instance_provision(params) == "spot_fleet"
+
+
+@pytest.mark.parametrize(
+    ("role", "expected_override", "expected_provision"),
+    [
+        pytest.param("loader", "on_demand", "on_demand", id="loader-option"),
+        pytest.param("monitor", None, "spot", id="monitor-unset"),
+        pytest.param("db", None, "spot", id="role-without-an-option"),
+        pytest.param(None, None, "spot", id="no-role"),
+    ],
+)
+def test_the_role_rule_is_one_helper(role, expected_override, expected_provision):
+    """All the paths (both cluster kinds, capacity reservation, cost estimate) share this one rule."""
+    params = {"instance_provision": "spot", "instance_provision_loader": "on_demand", "instance_provision_monitor": ""}
+
+    assert role_instance_provision(params, role) == expected_override
+    assert instance_provision_for(params, role) == expected_provision
