@@ -165,8 +165,10 @@ class DockerBasedStressThread:
             return node_to_query.cql_address
         return self.node_list[0].cql_address
 
-    def configure_event_on_failure(self, stress_event: StressEvent, exc: Exception | Failure):
-        error_msg = format_stress_cmd_error(exc)
+    def configure_event_on_failure(
+        self, stress_event: StressEvent, exc: Exception | Failure, error_msg: str | None = None
+    ):
+        error_msg = error_msg or format_stress_cmd_error(exc)
         if (hasattr(exc, "result") and exc.result.failed) and exc.result.exited == 137:
             error_msg = f"Stress killed by test/teardown\n{error_msg}"
             stress_event.severity = Severity.WARNING

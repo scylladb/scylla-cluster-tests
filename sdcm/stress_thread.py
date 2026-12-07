@@ -19,10 +19,13 @@ import time
 from itertools import chain
 from typing import Any
 
+from invoke.exceptions import Failure
+
 from sdcm.db_stats import get_stress_cmd_params
 from sdcm.loader import CassandraStressExporter, CassandraStressHDRExporter
 from sdcm.prometheus import nemesis_metrics_obj
 from sdcm.provision.helpers.certificate import SCYLLA_SSL_CONF_DIR, c_s_transport_str
+from sdcm.remote.libssh2_client.exceptions import Failure as Libssh2Failure
 from sdcm.reporting.tooling_reporter import CassandraStressVersionReporter
 from sdcm.sct_events.base import publish_log_line_event
 from sdcm.sct_events.loaders import CS_ERROR_EVENTS_PATTERNS, CS_NORMAL_EVENTS_PATTERNS, CassandraStressEvent
@@ -34,6 +37,15 @@ from sdcm.utils.remote_logger import HDRHistogramFileLogger
 from sdcm.utils.user_profile import get_profile_content, replace_scylla_qa_internal_path
 
 LOGGER = logging.getLogger(__name__)
+JAVA_STACK_FRAME = re.compile(r"\s+(at \S|\.\.\. \d+ more)")
+
+
+def format_cs_stress_cmd_error(exc: Failure | Libssh2Failure) -> str:
+    """Format a failed cassandra-stress command with the last error lines of stderr."""
+    # The stderr of a long c-s run keeps old driver errors. The last lines show why c-s stopped.
+    lines = [line for line in exc.result.stderr.splitlines() if line.strip() and not JAVA_STACK_FRAME.match(line)]
+    message = "\n".join(lines[-2:])
+    return f"Stress command completed with bad status {exc.result.exited}: {message}"
 
 
 class CassandraStressEventsPublisher(FileFollowerThread):
@@ -527,7 +539,10 @@ class CassandraStressThread(DockerBasedStressThread):
                         cmd=node_cmd, timeout=self.hard_timeout, log_file=log_file_name, retry=0, timestamp_logs=True
                     )
             except Exception as exc:  # noqa: BLE001
-                self.configure_event_on_failure(stress_event=cs_stress_event, exc=exc)
+                # The invoke runners (SSH, local, Kubernetes, Docker) and the libssh2 runner raise these.
+                failed_cmd = isinstance(exc, (Failure, Libssh2Failure)) and exc.result.failed
+                error_msg = format_cs_stress_cmd_error(exc) if failed_cmd else None
+                self.configure_event_on_failure(stress_event=cs_stress_event, exc=exc, error_msg=error_msg)
 
         if remote_safepoint_log_full_path:
             self._collect_safepoint_log(
