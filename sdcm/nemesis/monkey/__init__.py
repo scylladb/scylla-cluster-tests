@@ -4,6 +4,7 @@ Classes can be used in nemesis_selector
 """
 
 from sdcm.nemesis import NemesisBaseClass, target_all_nodes, target_data_nodes
+from sdcm.utils.issues import SkipPerIssues
 
 
 @target_all_nodes
@@ -605,6 +606,15 @@ class MemoryStressMonkey(NemesisBaseClass):
 
     disruptive = True
     free_tier_set = True
+
+    def precheck(self, node) -> str | None:
+        """Skip outside Kubernetes while SCT-1799 is open."""
+        # stress-ng swaps out the node for 100s, and client reads time out
+        if not self.runner._is_it_on_kubernetes() and SkipPerIssues(
+            "https://scylladb.atlassian.net/browse/SCT-1799", params=self.runner.tester.params
+        ):
+            return "Disabled cause of https://scylladb.atlassian.net/browse/SCT-1799"
+        return None
 
     def disrupt(self):
         """Run a memory stress on the node."""
