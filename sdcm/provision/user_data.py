@@ -27,6 +27,23 @@ from sdcm.utils.apt import APT_DEFAULTS
 CLOUD_INIT_SCRIPTS_PATH = "/var/lib/sct/cloud-init"
 # what cloud-init recognizes a gzipped part by, once unpacked
 CLOUD_INIT_HEADERS = ("#!", "#cloud-config")
+# The boot time of the first boot, written by DISABLE_KHO_BOOTCMD before its reboot
+KHO_FIRST_BOOT_PATH = "/var/lib/sct/kho-first-boot"
+# Scylla refuses to start while Kexec HandOver is enabled (SCYLLADB-6105), and kho=off on the kernel command line
+# takes effect only after a reboot. bootcmd runs before sshd starts, so SCT connects only after the reboot.
+# It writes the same GRUB drop-in as scylla_kernel_memory_setup, and reboots only once.
+DISABLE_KHO_BOOTCMD = f"""\
+if grep -qx CONFIG_KEXEC_HANDOVER_ENABLE_DEFAULT=y /boot/config-$(uname -r) && ! grep -qw kho=off /proc/cmdline \\
+    && [ ! -e {KHO_FIRST_BOOT_PATH} ]; then
+  if command -v update-grub >/dev/null; then
+    mkdir -p /etc/default/grub.d
+    echo 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX kho=off"' > /etc/default/grub.d/99-scylla-kho.cfg
+    update-grub
+  else
+    grubby --update-kernel=ALL --args=kho=off
+  fi && mkdir -p /var/lib/sct && uptime -s > {KHO_FIRST_BOOT_PATH} && reboot
+fi
+"""
 
 
 def gzipped_mime_part(content: str, filename: str) -> MIMEApplication:
@@ -85,6 +102,11 @@ class UserDataObject(abc.ABC):
     @property
     def script_to_run(self) -> str:
         """Specifies script that is going to be executed after first boot of VM instance"""
+        return ""
+
+    @property
+    def bootcmd(self) -> str:
+        """Specifies a command that cloud-init runs early on every boot, before sshd starts"""
         return ""
 
     @property
@@ -151,8 +173,10 @@ class UserDataBuilder:
         # in case of problems with creating scripts, cloud-init won't run anything and will not report any error
         # to fix it create 'done' file as last step to enable further verification if executed at all
         runcmds.append(f"mkdir -p {CLOUD_INIT_SCRIPTS_PATH} && touch {CLOUD_INIT_SCRIPTS_PATH}/done")
+        bootcmds = [obj.bootcmd for obj in self.user_data_objects if obj.bootcmd]
         user_data_yaml = yaml.dump(
             data={"packages": list(packages), "write_files": scripts, "runcmd": runcmds}
+            | ({"bootcmd": bootcmds} if bootcmds else {})
             | self.yum_repos
             | self.apt_configuration,
             width=float("inf"),  # prevent YAML from breaking long lines with newlines

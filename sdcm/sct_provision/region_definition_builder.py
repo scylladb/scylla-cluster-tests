@@ -24,6 +24,7 @@ from sdcm.sct_provision.user_data_objects import SctUserDataObject
 from sdcm.sct_provision.user_data_objects.apt_daily_triggers import DisableAptTriggersUserDataObject
 from sdcm.sct_provision.user_data_objects.docker_service import DockerUserDataObject
 from sdcm.sct_provision.user_data_objects.firewall import DisableFirewallUserDataObject
+from sdcm.sct_provision.user_data_objects.kexec_handover import DisableKexecHandoverUserDataObject
 from sdcm.sct_provision.user_data_objects.sct_agent import SctAgentUserDataObject
 from sdcm.sct_provision.user_data_objects.scylla import ScyllaUserDataObject
 from sdcm.sct_provision.user_data_objects.sshd import SshdUserDataObject
@@ -241,6 +242,7 @@ class DefinitionBuilder(abc.ABC):
         user_data_object_classes: List[Type[SctUserDataObject]] = [
             DisableFirewallUserDataObject,
             DisableAptTriggersUserDataObject,
+            DisableKexecHandoverUserDataObject,
             SyslogNgUserDataObject,
             SyslogNgExporterUserDataObject,
             VectorDevUserDataObject,

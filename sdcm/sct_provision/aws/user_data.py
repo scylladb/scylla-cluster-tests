@@ -5,6 +5,7 @@ from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from typing import Any, Union
 
+import yaml
 from pydantic import BaseModel, Field, InstanceOf, computed_field
 
 from sdcm.provision.aws.configuration_script import AWSConfigurationScriptBuilder
@@ -17,7 +18,7 @@ from sdcm.provision.common.user_data import (
 from sdcm.provision.common.utils import guest_firewall_needs_disabling
 from sdcm.provision.network_configuration import is_ip_ssh_connections_ipv6, network_interfaces_count
 from sdcm.provision.scylla_yaml import ScyllaYaml
-from sdcm.provision.user_data import gzipped_mime_part
+from sdcm.provision.user_data import DISABLE_KHO_BOOTCMD, gzipped_mime_part
 
 LOGGER = logging.getLogger()
 
@@ -32,6 +33,8 @@ class ScyllaUserDataBuilder(ScyllaUserDataBuilderBase):
     test_config: Any = Field(exclude=True)
     install_docker: bool = Field(default=False, exclude=True)
     install_agent: bool = Field(default=False, exclude=True)
+    # Only format 3 carries a cloud-config, where the boot command goes
+    disable_kexec_handover: bool = Field(default=False, exclude=True)
 
     @computed_field
     @property
@@ -101,6 +104,8 @@ class ScyllaUserDataBuilder(ScyllaUserDataBuilderBase):
         msg.attach(part)
 
         cloud_config = "#cloud-config\ncloud_final_modules:\n- [scripts-user, always]\n"
+        if self.disable_kexec_handover:
+            cloud_config += yaml.dump({"bootcmd": [DISABLE_KHO_BOOTCMD]}, width=float("inf"))
         part = MIMEBase("text", "cloud-config")
         part.set_payload(cloud_config)
         part.add_header("Content-Disposition", 'attachment; filename="cloud-config.txt"')

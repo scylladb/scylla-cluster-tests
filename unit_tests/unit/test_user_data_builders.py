@@ -4,7 +4,9 @@ import json
 from email import message_from_string
 
 import pytest
+import yaml
 
+from sdcm.provision.user_data import DISABLE_KHO_BOOTCMD
 from sdcm.sct_provision.aws.user_data import ScyllaUserDataBuilder
 from sdcm.utils.sct_cmd_helpers import get_test_config
 
@@ -76,3 +78,22 @@ def test_user_data_format_version_v3_building(logs_transport, test_config):
     script = gzip.decompress(parts["application/x-gzip"].get_payload(decode=True)).decode()
     assert script == base64.b64decode(builder.post_configuration_script).decode()
     assert script.startswith("#!/bin/bash")
+
+
+@pytest.mark.parametrize("disable_kexec_handover", [True, False], ids=["db", "loader-or-monitor"])
+def test_user_data_format_version_v3_kexec_handover_bootcmd(logs_transport, test_config, disable_kexec_handover):
+    """AWS user data format 3 adds the Kexec HandOver bootcmd to its cloud-config only when asked to."""
+    builder = ScyllaUserDataBuilder(
+        cluster_name="test",
+        user_data_format_version="3",
+        syslog_host_port=("0.0.0.0", 1234),
+        test_config=test_config,
+        params={"data_volume_disk_num": 0, "logs_transport": logs_transport},
+        disable_kexec_handover=disable_kexec_handover,
+    )
+
+    parts = {part.get_content_type(): part for part in message_from_string(builder.to_string()).walk()}
+    cloud_config = yaml.safe_load(parts["text/cloud-config"].get_payload())
+
+    assert cloud_config["cloud_final_modules"] == [["scripts-user", "always"]]
+    assert cloud_config.get("bootcmd") == ([DISABLE_KHO_BOOTCMD] if disable_kexec_handover else None)
