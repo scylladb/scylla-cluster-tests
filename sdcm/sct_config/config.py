@@ -56,6 +56,7 @@ from sdcm.sct_config.defaults import (
 from sdcm.sct_config.helpers import (
     DOCKER_RACK_ARG_MIN_VERSION,
     _load_docker_images_defaults_cached,
+    env_bool_or_str,
     merge_dicts_append_strings,
     nested_env_key_path,
     set_nested_env_value,
@@ -66,6 +67,7 @@ from sdcm.sct_config.sections import ConfigSection
 from sdcm.sct_config.types import (
     IgnoredType,
     _check_file_exists,
+    dict_or_str,
     is_ignored_field,
 )
 from sdcm.sct_events.base import add_severity_limit_rules, print_critical_events
@@ -1488,6 +1490,8 @@ class SCTConfiguration(*CONFIG_GROUPS):
                         nested_value = os.environ.get(key)
                         if isinstance(nested_value, str):
                             nested_value = nested_value.strip()
+                            if from_env_func is dict_or_str:
+                                nested_value = env_bool_or_str(nested_value)
                         if len(path) == 1 and path[0].isdigit():
                             list_value.insert(int(path[0]), nested_value)
                         else:
