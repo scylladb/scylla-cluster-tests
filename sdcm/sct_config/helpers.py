@@ -96,6 +96,15 @@ def set_nested_env_value(target: dict, path: list[str], value, env_key: str) -> 
     node[leaf] = value
 
 
+def env_bool_or_str(value: str) -> bool | str:
+    """Return True or False for "true" or "false" in any case, else *value* unchanged.
+
+    Free-form dict options keep env values as text, so this turns
+    SCT_TEARDOWN_VALIDATORS__RACKAWARE__ENABLED=false into False.
+    """
+    return {"true": True, "false": False}.get(value.lower(), value)
+
+
 def is_config_option_appendable(option_name: str, model: type[BaseModel]) -> bool:
     """True if *option_name* supports the `++` append syntax in config files and env vars."""
     for field_name, field in model.model_fields.items():
