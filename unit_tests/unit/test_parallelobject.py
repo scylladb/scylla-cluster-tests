@@ -172,6 +172,7 @@ class Interrupted(BaseException):
 
 
 def test_an_interrupted_run_cancels_the_objects_that_did_not_start():
+    """Verify that an interrupt during run() cancels the queued objects that did not start."""
     started = []
     all_submitted = threading.Event()
     release = threading.Event()
