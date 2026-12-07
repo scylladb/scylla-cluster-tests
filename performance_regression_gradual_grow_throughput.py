@@ -379,6 +379,39 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             workload=workload, test_name="test_read_disk_only_gradual_increase_load (100% reads from disk)"
         )
 
+    def test_read_partial_cache_gradual_increase_load(self):
+        """
+        Test steps:
+
+        1. Run a write workload as a preparation
+        2. Warm up the cache with the key distribution of the read workload
+        3. Run a read workload with gradual increase load that is served partly from cache and partly from disk
+
+        The key distribution of 'stress_cmd_r' and 'stress_cmd_cache_warmup' sets the cache hit rate: the hot keys
+        must not fit in the cache, e.g. gauss(1..190000000,95000000,20000000) hits the cache on ~30% of the reads
+        when ~23M partitions fit in it.
+        """
+        workload_type = "read_partial_cache"
+        keyspace, table = self.get_test_table_name(self.params.get("stress_cmd_r"))
+        workload = Workload(
+            workload_type=workload_type,
+            cs_cmd_tmpl=self.params.get("stress_cmd_r"),
+            cs_cmd_warm_up=self.params.get("stress_cmd_cache_warmup"),
+            num_threads=self.get_num_threads_for_workload(workload_type),
+            throttle_steps=self.throttle_steps(workload_type),
+            preload_data=True,
+            drop_keyspace=False,
+            wait_no_compactions=True,
+            step_duration=self.step_duration(workload_type),
+            test_keyspace=keyspace,
+            test_table=table,
+            prepare_schema=False,
+        )
+        self._base_test_workflow(
+            workload=workload,
+            test_name="test_read_partial_cache_gradual_increase_load (100% reads, partly from cache)",
+        )
+
     def _base_test_workflow(self, workload: Workload, test_name):
         stress_num = 1  # TODO: fix it to support multiple stress cmds per loader node (useful for latte)
         num_loaders = len(self.loaders.nodes)

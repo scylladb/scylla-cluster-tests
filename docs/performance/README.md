@@ -73,7 +73,7 @@ validation failure into an ERROR event. See
 | **step** / **throttle step** | One rung of the throughput staircase, defined in `perf_gradual_throttle_steps`. Named by its rate (`"300000"`) or `unthrottled`. |
 | **steady state** | An unperturbed measurement cycle used as the reference point for "relative to steady" deltas. |
 | **HDR tag** | Label written into the `.hdr` file by the stress tool, identifying which operation the histogram belongs to (`READ-st`, `fn--write`, `INSERT`, ...). |
-| **workload** | One of `read`, `write`, `mixed`, `read_disk_only`. Selects the Argus result table and the threshold namespace. |
+| **workload** | One of `read`, `write`, `mixed`, `read_disk_only`, `read_partial_cache`. Selects the Argus result table and the threshold namespace. |
 | **overlay config** | A YAML in `configurations/performance/` merged on top of a test-case YAML via the pipeline's `test_config` list. |
 
 ## Related documents

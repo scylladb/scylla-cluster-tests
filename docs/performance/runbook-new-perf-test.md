@@ -41,8 +41,8 @@ Rules that are not optional:
   `wait_no_compactions_running()` -> `run_fstrim_on_all_db_nodes()`.
 - **Warm up and discard** if the workload is cache-sensitive.
 - Name the method `test_<workload>_<what>` — the decorator infers `workload` from the test
-  name when `workload_type` is not passed explicitly, matching on `read_disk_only`, `read`,
-  `write`, `mixed`.
+  name when `workload_type` is not passed explicitly, matching on `read_disk_only`,
+  `read_partial_cache`, `read`, `write`, `mixed`, in this order.
 
 ```python
 @latency_calculator_decorator(legend="My new scenario", cycle_name="my_scenario")

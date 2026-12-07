@@ -92,7 +92,7 @@ issues two query families:
   (`scylla_storage_proxy_coordinator_<load>_latency_bucket`), P99 only, per node, keyed
   `Scylla P99_<load> - node-<idx>` in ms.
 
-`mixed` fans out to read and write; `read_disk_only` to read only. Output is one flat dict, e.g.
+`mixed` fans out to read and write; `read_disk_only` and `read_partial_cache` to read only. Output is one flat dict, e.g.
 `{"c-s P99": 3.2, "c-s P99_stdev": 0.4, "c-s P99_points_above_threshold": 5, "c-s P99 max": 12.1,
 "Scylla P99_read - node-1": 1.8, ...}`.
 
@@ -124,7 +124,7 @@ or `upgrade_node` call, one gradual step, an Alternator run, or a Manager operat
    re-raises at the end — so a failing disruption still produces measurements.
 3. Returns early unless `use_hdrhistogram` is true.
 4. Determines `workload` from the `workload_type` kwarg, else a test-name substring
-   (`read_disk_only` / `read` / `write` / `mixed`), else the `workload_name` param.
+   (`read_disk_only` / `read_partial_cache` / `read` / `write` / `mixed`, in this order), else the `workload_name` param.
 5. Finds HDR tags via `_find_hdr_tags`: a `hdr_tags` dict key, a `.hdr_tags` attribute on
    `stress_queue` or the nemesis, or recursion into lists and tuples.
 
@@ -185,10 +185,12 @@ Built on `argus.client.generic_result` (`StaticGenericResultTable`, `ColumnMetad
 | `LatencyCalculatorWriteResult` | write-only subset |
 | `LatencyCalculatorReadResult` | read-only subset |
 | `LatencyCalculatorReadDiskOnlyResult` | read-only subset |
+| `LatencyCalculatorReadPartialCacheResult` | read-only subset |
 | `ReactorStallStatsResult` | `total` plus one column per stall bucket (10, 20, 30, 50, 100, 200, 1000, 2000 ms) |
 
 The table is selected by `workload`: `mixed` and `throughput` -> mixed table, `write` -> write
-table, `read` -> read table, `read_disk_only` -> read-disk-only table.
+table, `read` -> read table, `read_disk_only` -> read-disk-only table, `read_partial_cache` ->
+read-partial-cache table.
 
 ### Other perf tables
 
@@ -233,7 +235,7 @@ Every threshold file has one top-level key matching the SCT config param:
 
 ```yaml
 latency_decorator_error_thresholds:
-  <workload: write|read|mixed|read_disk_only>:
+  <workload: write|read|mixed|read_disk_only|read_partial_cache>:
     <cycle name: default | "Steady State" | step name | nemesis method name>:
       <Argus column name>:
         fixed_limit: <number|null>   # or best_pct / best_abs
