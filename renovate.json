@@ -180,6 +180,13 @@
       ]
     },
     {
+      "description": "latte tags end in -scylladb; docker versioning drops the suffix, so the GitHub release notes never match",
+      "matchPackageNames": [
+        "scylladb/latte"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-scylladb$"
+    },
+    {
       "description": "Open PRs for Docker Hub image updates immediately as they appear",
       "matchDatasources": [
         "docker"
