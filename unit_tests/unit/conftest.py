@@ -87,6 +87,8 @@ def restore_test_config():
     instance = Singleton._instances.get(TestConfig)
     saved_instance_attrs = dict(vars(instance)) if instance is not None else {}
     yield
+    # Restored by identity below, so a set flag would leak into every later wait_for_init.
+    TestConfig.STOP_CLUSTER_SETUP.clear()
     for name in set(vars(TestConfig)) - set(saved_class_attrs):
         delattr(TestConfig, name)
     for name, value in saved_class_attrs.items():
