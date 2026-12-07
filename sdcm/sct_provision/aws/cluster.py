@@ -289,6 +289,7 @@ class DBCluster(ClusterBase):
             syslog_host_port=self._test_config.get_logging_service_host_port(),
             test_config=self._test_config,
             install_agent=bool(agent_config.get("enabled") and agent_config.get("binary_url")),
+            disable_kexec_handover=True,
         ).to_string()
 
     def _zero_token_instance_parameters(self, region_id: int, availability_zone: int = 0) -> AWSInstanceParams:
@@ -394,6 +395,7 @@ class OracleDBCluster(ClusterBase):
             user_data_format_version=self.params.get("oracle_user_data_format_version"),
             syslog_host_port=self._test_config.get_logging_service_host_port(),
             test_config=self._test_config,
+            disable_kexec_handover=True,
         ).to_string()
 
 
