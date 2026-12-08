@@ -86,13 +86,14 @@ Use one PR with one commit per group, so each commit can be reviewed and reverte
     - `test_config_get_version_based_on_conf.py`: the three `*_missing_scylla_version_tag` tests and `test_relocatable_version_resolves_unified_package`
     - `test_config.py`: the two `test_xcloud_replication_factor_*` tests
     - `test_utils_issues.py`: the two `test_parse_issue_*` tests
-  - Delete the tautological `unit/test_sct_events_filters.py:test_events_severity_changer_filter_gce_first_boot_bind_race`, which rebuilds the filters itself instead of calling the production code. The real-events default-filter tests stay in `integration/test_events.py`: each pays ~4 s of event device setup, which would slow the unit job.
+  - The real-events default-filter tests stay in `integration/test_events.py`: each pays ~4 s of event device setup, which would slow the unit job. Upstream has since removed the tautological GCE bind-race filter test of `unit/test_sct_events_filters.py` that this plan listed.
 - **Prune duplicated tests added upstream since the audit**
   - A second audit read the ~1,150 tests added to `unit_tests/` between the first audit and the rebase base. Each was compared against the production code it runs and the other tests of that code.
   - Delete the tests that run the same production branch as a stronger test, with equivalent assertions. Most are single-case tests that repeat a row of a table test in the same file, or exception-type variants that all hit one `except Exception`. The biggest clusters are in `test_grafana_panel_screenshot.py`, `test_cost.py`, `provisioner/test_spot_placement_score.py` and `provisioner/test_gce_capacity_advisor.py`.
   - Delete the tests of plain pydantic fields and copied constants, e.g. the `GrafanaPanelScreenshot` field tests.
   - Trim parametrize cases that take the same branch as a kept case. The test stays.
   - Only verdicts with medium or high confidence are applied.
+  - A third audit, after the next rebase, read the ~790 tests added and the ~100 tests edited upstream since the second one. It re-judged every deletion of the branch too. Seven more duplicates are deleted and two parametrize tables are trimmed, each after a re-read of the covering test. `test_spark_migrator.py::test_submit_migration_job_still_uses_cluster_deploy_mode` is restored: it is the only test of `submit_migration_job` on the Spark 4 bootstrap path. `test_remoter.py::test_sudo_root` stays, because upstream changed it to call `sudo()`.
 - **Check each deletion against coverage**
   - Re-run per-test coverage.
   - Confirm that no `sdcm/` or `utils/` line covered before the change is left uncovered afterwards.
@@ -170,7 +171,7 @@ Separate follow-ups, not in this PR:
 - The test files of the upstream-prune group -- remove the duplicate and library tests, trim the redundant parametrize cases
 
 ## Verification
-- [ ] `uv run sct.py unit-tests` passes, with about 50 fewer collected tests than on `upstream/master`: about 99 deleted, about 49 moved in from `integration/`.
+- [ ] `uv run sct.py unit-tests` passes, with about 270 fewer collected tests than on `upstream/master`: about 150 test functions deleted and 14 moved in from `integration/`.
 - [ ] The moved tests pass without network access: `uv run pytest unit_tests/unit -m "not integration"` with no cloud credentials set. The two `test_xcloud_replication_factor_*` tests are the exception: every test in `unit/test_config.py` needs the network, through the autouse `fixture_env`.
 - [ ] `uv run sct.py integration-tests` runs on CI, with about 60 fewer passing tests than on `upstream/master` (moved to `unit/` or deleted), and no new failures.
 - [ ] Per-test coverage: the `sdcm/` + `utils/` covered-line set after the change equals the set before it. Run `COVERAGE_CORE=ctrace uv run --with pytest-cov pytest unit_tests -m "not integration" -n 20 --cov=sdcm --cov=utils --cov-report=` before and after, then diff `coverage json` outputs. `COVERAGE_CORE=ctrace` is required on Python 3.14.
