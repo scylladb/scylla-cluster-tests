@@ -121,7 +121,7 @@ jobs:
           # Commit titles come from the PR author: escape Markdown so they can't
           # inject links or images, and break @ so they can't mention anyone.
           def md(s):
-              return re.sub(r"([\\`*_\[\]()<>#!|~])", r"\\\1", s).replace("@", "@​")
+              return re.sub(r"([\\`*_\[\]()<>#!|~])", r"\\\1", s).replace("@", "@\u200b")
 
           # A fence longer than any backtick run in the diff can't be closed by it.
           def fence(lines):
@@ -151,7 +151,7 @@ jobs:
               # Code lines of the patch added or removed between the two versions,
               # not counting the context lines that come and go with a hunk.
               changed = sum(l[:2] in ("++", "+-", "-+", "--") for l in c["diff"])
-              title = html.escape(c["title"]).replace("@", "@​").replace("#", "#​")
+              title = html.escape(c["title"]).replace("@", "@\u200b").replace("#", "#\u200b")
               f = fence(c["diff"])
               # Collapsed, so the comment stays short however much changed;
               # the heading says how much is inside.
