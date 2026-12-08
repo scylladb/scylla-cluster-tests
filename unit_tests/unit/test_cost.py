@@ -158,7 +158,7 @@ def test_cost_uses_fractional_hours_not_whole_ones():
     assert cost_for(rate, 90 * 60) == pytest.approx(3.0)
 
 
-@pytest.mark.parametrize("seconds", [0])
+@pytest.mark.parametrize("seconds", [0, 12345.678])
 def test_cost_scales_linearly(seconds):
     """Cost is the hourly rate times elapsed seconds over 3600."""
     rate = InstanceRate.from_raw(3.0, is_spot=False)
