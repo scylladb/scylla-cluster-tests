@@ -4,8 +4,7 @@
 def lib = library identifier: 'sct@snapshot', retriever: legacySCM(scm)
 triggerMatrixPipeline(
     matrix_file: 'configurations/triggers/perf-regression.yaml',
-    cron: '''0 8 * * * % scylla_version={branch}:latest;job_folder=scylla-master;labels_selector=alternator-daily;requested_by_user=radoslawcybulski
-0 8 * * 6 % scylla_version={branch}:latest;job_folder=scylla-master;labels_selector=alternator-weekly;requested_by_user=radoslawcybulski
+    cron: '''0 8 * * 6 % scylla_version={branch}:latest;job_folder=scylla-master;labels_selector=alternator-weekly;requested_by_user=radoslawcybulski
 00 6 2,16 * * % scylla_version={branch}:latest;job_folder=scylla-master;labels_selector=master-2weeks;requested_by_user=juliayakovlev
 0 23 2 * * % scylla_version={branch}:latest;job_folder=scylla-master;labels_selector=master-3weeks;requested_by_user=juliayakovlev
 0 6 2 * * % scylla_version={branch}:latest;job_folder=scylla-master;labels_selector=master-monthly;requested_by_user=juliayakovlev
