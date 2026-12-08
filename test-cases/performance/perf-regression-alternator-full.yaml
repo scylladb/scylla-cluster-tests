@@ -108,6 +108,9 @@ latency_decorator_error_thresholds:
         fixed_limit: 99999999
       P99 write:
         fixed_limit: 99999999
+      # Unthrottled steps measure only throughput: fail a step that is more than 10% below the best earlier run.
+      Throughput write:
+        best_pct: 10
     default:
       P90 write:
         fixed_limit: 3
@@ -119,6 +122,9 @@ latency_decorator_error_thresholds:
         fixed_limit: 99999999
       P99 read:
         fixed_limit: 99999999
+      # Unthrottled steps measure only throughput: fail a step that is more than 10% below the best earlier run.
+      Throughput read:
+        best_pct: 10
     default:
       P90 read:
         fixed_limit: 3
