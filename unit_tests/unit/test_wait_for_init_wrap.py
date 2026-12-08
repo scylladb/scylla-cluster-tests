@@ -20,11 +20,15 @@ so a 40-minute timeout became 40 hours and `NodeSetupTimeout` never fired.
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 
 import pytest
 
 from sdcm.cluster import NodeSetupAborted, NodeSetupTimeout, wait_for_init_wrap
+from sdcm.sct_events import Severity
+from sdcm.sct_events.base import max_severity, severity_limit_rules
+from sdcm.sct_events.database import DatabaseLogEvent
 from sdcm.test_config import TestConfig
 
 NODE_SETUP_BLOCK_SEC = 20
@@ -39,9 +43,11 @@ class HangingSetupCluster:
     def __init__(self):
         self.nodes = [MagicMock(name="node-1")]
         self.release = threading.Event()
+        self.setup_started = threading.Event()
 
     def node_setup(self, node, **kwargs):
         """Block until the test releases the node or NODE_SETUP_BLOCK_SEC passes."""
+        self.setup_started.set()
         self.release.wait(NODE_SETUP_BLOCK_SEC)
 
     def node_startup(self, node, **kwargs):
@@ -117,3 +123,25 @@ def test_serial_startup_starts_no_more_nodes_once_cluster_setup_is_stopped(event
         cluster.wait_for_init(node_list=cluster.nodes)
 
     assert cluster.started == cluster.nodes[:1]
+
+
+def test_overlapping_setups_keep_configured_severity_limit(events_function_scope):
+    """A configured severity limit must stay in force during and after cluster setups that overlap."""
+    event = DatabaseLogEvent.OVERSIZED_ALLOCATION()
+    event.dont_publish()
+    first, second = HangingSetupCluster(), HangingSetupCluster()
+    with (
+        severity_limit_rules(["DatabaseLogEvent.OVERSIZED_ALLOCATION=WARNING"]),
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        first_init = pool.submit(first.wait_for_init, node_list=first.nodes)
+        assert first.setup_started.wait(NODE_SETUP_BLOCK_SEC)
+        second_init = pool.submit(second.wait_for_init, node_list=second.nodes)
+        assert second.setup_started.wait(NODE_SETUP_BLOCK_SEC)
+        assert max_severity(event) == Severity.WARNING
+        first.release.set()
+        first_init.result(timeout=NODE_SETUP_BLOCK_SEC)
+        second.release.set()
+        second_init.result(timeout=NODE_SETUP_BLOCK_SEC)
+
+        assert max_severity(event) == Severity.WARNING

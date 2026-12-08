@@ -18,9 +18,11 @@ import json
 import logging
 import pickle
 import re
+import threading
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property, partialmethod
@@ -265,6 +267,10 @@ class SctEvent:
             if warn_not_ready:
                 LOGGER.warning("[SCT internal warning] %s is not ready to be published", self)
             return
+        # the events device forks before the config loads, so it misses the max_events_severities rules
+        if (limit := max_severity(self)).value < self.severity.value:
+            LOGGER.warning("Limit %s severity to %s as configured", self, limit)
+            self.severity = limit
         get_events_main_device(_registry=self._events_processes_registry).publish_event(self)
         self._ready_to_publish = False
 
@@ -360,16 +366,53 @@ class InformationalEvent(SctEvent, abstract=True):
         self.add_subcontext()
 
 
-def add_severity_limit_rules(rules: List[str]) -> None:
+# Serializes the changes of the limit rules. A change replaces the list, so a thread that reads the rules
+# keeps a consistent copy without the lock
+_LIMIT_RULES_LOCK = threading.Lock()
+
+
+def _parse_severity_limit_rules(rules: List[str]) -> List[Tuple[str, Severity]]:
+    """Parse the rules, the last rule first."""
+    parsed = []
     for rule in rules:
         if not rule:
             continue
         try:
             pattern, severity = rule.split("=", 1)
-            severity = Severity[severity.strip()]
-            SctEvent._sct_event_types_registry.limit_rules.insert(0, (pattern.strip(), severity))  # keep it reversed
+            parsed.insert(0, (pattern.strip(), Severity[severity.strip()]))  # keep it reversed
         except Exception:
             LOGGER.exception("Unable to add a max severity limit rule `%s'", rule)
+    return parsed
+
+
+def add_severity_limit_rules(rules: List[str]) -> None:
+    """Put the rules in front of the limit rules, the last rule first."""
+    added = _parse_severity_limit_rules(rules)
+    registry = SctEvent._sct_event_types_registry
+    with _LIMIT_RULES_LOCK:
+        registry.limit_rules = added + registry.limit_rules
+
+
+@contextmanager
+def severity_limit_rules(rules: List[str]) -> Iterator[None]:
+    """Apply the limit rules inside the block, then remove only the rules that it added.
+
+    The rules go behind the other limit rules, so they change only the default severities: a configured
+    rule for the same event still wins.
+    """
+    added = _parse_severity_limit_rules(rules)
+    registry = SctEvent._sct_event_types_registry
+    with _LIMIT_RULES_LOCK:
+        registry.limit_rules = registry.limit_rules + added
+    try:
+        yield
+    finally:
+        registry = SctEvent._sct_event_types_registry
+        with _LIMIT_RULES_LOCK:
+            limit_rules = list(registry.limit_rules)
+            for rule in added:
+                limit_rules.remove(rule)
+            registry.limit_rules = limit_rules
 
 
 def _max_severity(keys: Tuple[str, ...], name: str) -> Severity:
@@ -587,6 +630,7 @@ __all__ = (
     "publish_log_line_event",
     "T_log_event",
     "add_severity_limit_rules",
+    "severity_limit_rules",
     "max_severity",
     "print_critical_events",
     "InformationalEvent",

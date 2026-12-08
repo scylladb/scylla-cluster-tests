@@ -241,7 +241,9 @@ class TestSstableLoadUtils:
     def test_load_and_stream_waits_for_log_lines(self):
         """Completes once the load-and-stream start and end lines appear in the node log."""
         self.node.remoter = FakeSstableRemoter(self.node.system_log)
-        SstableLoadUtils.run_load_and_stream(self.node, start_timeout=1, end_timeout=2)
+        with unittest.mock.patch("sdcm.utils.sstable.load_utils.adaptive_timeout") as adaptive_timeout_mock:
+            adaptive_timeout_mock.return_value.__enter__.return_value = 2
+            SstableLoadUtils.run_load_and_stream(self.node, start_timeout=1, end_timeout=2)
 
 
 def test_get_testrun_dir_returns_newest_when_multiple_found(tmp_path):
