@@ -435,7 +435,8 @@ class PerformanceRegressionAlternatorTest(PerformanceRegressionTest):
         )
         cmd_add_throughput_params = f" -target {target_ops_per_sec_for_unlimited_scenario} -p maxexecutiontime={single_test_duration_in_seconds}"
 
-        self.pre_create_alternator_tables()
+        # YCSB uses only usertable: each step sets its write isolation on it, so usertable_no_lwt is not needed.
+        self.pre_create_alternator_tables(create_no_lwt_table=False)
         self.alternator.set_write_isolation(node=node, isolation=alternator.enums.WriteIsolation.FORBID_RMW)
 
         self.create_cql_ks_and_table(field_number=10)
