@@ -65,8 +65,6 @@ def call(Map pipelineParams) {
         triggers {
             parameterizedCron (
                 '''
-                    0 8 * * * %scylla_version=master:latest;labels_selector=alternator-daily;requested_by_user=radoslawcybulski;billing_project=weekly performance regression
-                    0 8 * * 6 %scylla_version=master:latest;labels_selector=alternator-weekly;requested_by_user=radoslawcybulski;billing_project=weekly performance regression
                     00 6 * * 0 %scylla_version=master:latest;labels_selector=master-weekly;requested_by_user=juliayakovlev;billing_project=weekly performance regression
                     0 23 */21 * * %scylla_version=master:latest;labels_selector=master-3weeks;requested_by_user=juliayakovlev;billing_project=weekly performance regression
                     0 6 1 * * %scylla_version=master:latest;labels_selector=master-monthly;requested_by_user=juliayakovlev;billing_project=weekly performance regression
@@ -214,13 +212,6 @@ def call(Map pipelineParams) {
                                 pre_release: [],
                                 sub_tests: [],
                                 labels: ['master-daily']
-                            ],
-                            [
-                                job_name: 'scylla-master/perf-regression/scylla-release-perf-regression-alternator',
-                                region: 'eu-north-1',
-                                versions: ['master'],
-                                sub_tests: ['test_full'],
-                                labels: ['alternator-weekly']
                             ],
                             [
                                 job_name: 'scylla-master/perf-regression/latte-perf-regression-latency-steady-state-custom-d1-workload1-vnodes',

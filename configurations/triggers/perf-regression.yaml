@@ -7,12 +7,6 @@ jenkinsfiles:
 #   vars/perfRegressionParallelPipelinebyRegion.groovy
 
 cron_triggers:
-  - schedule: "0 8 * * *"
-    params:
-      scylla_version: "{branch}:latest"
-      job_folder: "scylla-master"
-      labels_selector: "alternator-daily"
-      requested_by_user: "radoslawcybulski"
   - schedule: "0 8 * * 6"
     params:
       scylla_version: "{branch}:latest"
