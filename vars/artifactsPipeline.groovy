@@ -506,15 +506,13 @@ def call(Map pipelineParams) {
                                             return [error: testError, retryable: retryable && !abortedInCleanup]
                                         }
                                         stage("Send email with result ${instance_type}") {
-                                            // A failed report marks only this stage: the test result decides the build.
-                                            catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+                                            // A failed or timed-out report marks only this stage: the test result decides the build.
+                                            runWithSpotRetry.cleanupStep('SUCCESS', 10) {
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
-                                                        timeout(time: 10, unit: 'MINUTES') {
-                                                            // Report on the last attempt, which carries the result.
-                                                            withEnv(["SCT_TEST_ID=${finalTestId}"]) {
-                                                                runSendEmail(params, currentBuild)
-                                                            }
+                                                        // Report on the last attempt, which carries the result.
+                                                        withEnv(["SCT_TEST_ID=${finalTestId}"]) {
+                                                            runSendEmail(params, currentBuild)
                                                         }
                                                     }
                                                 }
