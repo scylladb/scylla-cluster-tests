@@ -533,13 +533,11 @@ def call(Map pipelineParams) {
                                                     }
                                                 }
                                                 stage("Send email for Upgrade from ${base_version}") {
-                                                    catchError(stageResult: 'FAILURE') {
+                                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
                                                         wrap([$class: 'BuildUser']) {
                                                             dir('scylla-cluster-tests') {
-                                                                timeout(time: 10, unit: 'MINUTES') {
-                                                                    runSendEmail(params_mapping[base_version], currentBuild)
-                                                                    completed_stages[base_version]['send_email'] = true
-                                                                }
+                                                                runSendEmail(params_mapping[base_version], currentBuild)
+                                                                completed_stages[base_version]['send_email'] = true
                                                             }
                                                         }
                                                     }
@@ -611,13 +609,11 @@ def call(Map pipelineParams) {
                                                     }
                                                 }
                                                 if (!completed_stages[base_version]['send_email']) {
-                                                    catchError {
+                                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
                                                         script {
                                                             wrap([$class: 'BuildUser']) {
                                                                 dir('scylla-cluster-tests') {
-                                                                    timeout(time: 10, unit: 'MINUTES') {
-                                                                        runSendEmail(params_mapping[base_version], currentBuild)
-                                                                    }
+                                                                    runSendEmail(params_mapping[base_version], currentBuild)
                                                                 }
                                                             }
                                                         }
