@@ -177,7 +177,7 @@ def test_an_interrupted_run_cancels_the_objects_that_did_not_start():
     all_submitted = threading.Event()
     release = threading.Event()
     main_thread_id = threading.main_thread().ident
-    run_timeout = 30
+    run_timeout = 5
 
     def objects():
         yield from (1, 2, 3)
@@ -187,7 +187,7 @@ def test_an_interrupted_run_cancels_the_objects_that_did_not_start():
         started.append(obj)
         if obj == 1:
             # Interrupt run() while this object runs and the others wait in the queue
-            all_submitted.wait(run_timeout)
+            all_submitted.wait(30)
             signal.pthread_kill(main_thread_id, signal.SIGUSR1)
             # A signal that arrives just before the main thread blocks does not wake it, so run() waits its timeout.
             # Wait longer than that, so that the other objects stay in the queue until run() raises.
