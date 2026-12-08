@@ -385,6 +385,7 @@ def call(Map pipelineParams) {
                                                         }
                                                     }
                                                 }
+<<<<<<< HEAD
                                             }
                                         }
                                         stage('Clean SCT Runners') {
@@ -392,6 +393,297 @@ def call(Map pipelineParams) {
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
                                                         cleanSctRunners(params, currentBuild)
+||||||| parent of dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
+                                                stage("Clean resources for Upgrade from ${base_version}") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                timeout(time: resourceCleanupTimeout, unit: 'MINUTES') {
+                                                                    runCleanupResource(params_mapping[base_version], builder.region)
+                                                                    completed_stages[base_version]['clean_resources'] = true
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                stage('Finish Argus Test Run') {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 5, unit: 'MINUTES') {
+                                                                        finishArgusTestRun(params_mapping[base_version], currentBuild)
+                                                                        completed_stages[base_version]['report_to_argus'] = true
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                stage("Send email for Upgrade from ${base_version}") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                timeout(time: 10, unit: 'MINUTES') {
+                                                                    runSendEmail(params_mapping[base_version], currentBuild)
+                                                                    completed_stages[base_version]['send_email'] = true
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                // Nothing was provisioned on a local agent, so there is
+                                                // nothing to reclaim.
+                                                if (!localAgent) {
+                                                    stage('Clean SCT Runners') {
+                                                        catchError(stageResult: 'FAILURE') {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    cleanSctRunners(params_mapping[base_version], currentBuild)
+                                                                    completed_stages[base_version]['clean_sct_runner'] = true
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } finally {
+                                                def provision_resources = completed_stages[base_version]['provision_resources']
+                                                def run_tests = completed_stages[base_version]['run_tests']
+                                                def collect_logs = completed_stages[base_version]['collect_logs']
+                                                def clean_resources = completed_stages[base_version]['clean_resources']
+                                                def send_email = completed_stages[base_version]['send_email']
+                                                def clean_sct_runner = completed_stages[base_version]['clean_sct_runner']
+                                                echo "'provision_resources' stage is completed: $provision_resources"
+                                                echo "'run_tests' stage is completed: $run_tests"
+                                                echo "'collect_logs' stage is completed: $collect_logs"
+                                                echo "'clean_resources' stage is completed: $clean_resources"
+                                                echo "'send_email' stage is completed: $send_email"
+                                                echo "'clean_sct_runner' stage is completed: $clean_sct_runner"
+                                                if (!completed_stages[base_version]['collect_logs']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: collectLogsTimeout, unit: 'MINUTES') {
+                                                                        runCollectLogs(params_mapping[base_version], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[base_version]['clean_resources']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: resourceCleanupTimeout, unit: 'MINUTES') {
+                                                                        runCleanupResource(params_mapping[base_version], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[base_version]['report_to_argus']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 5, unit: 'MINUTES') {
+                                                                        finishArgusTestRun(params_mapping[base_version], currentBuild)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[base_version]['send_email']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 10, unit: 'MINUTES') {
+                                                                        runSendEmail(params_mapping[base_version], currentBuild)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                // `!localAgent` and not just the completed_stages check: the
+                                                // stage above is skipped on a local agent, which would leave
+                                                // this recovery path hunting for a runner that never existed.
+                                                if (!localAgent && !completed_stages[base_version]['clean_sct_runner']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                  cleanSctRunners(params_mapping[base_version], currentBuild)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                // Deliberately the last teardown step: `docker rm -f` kills
+                                                // every guest with the container, and the log collection
+                                                // above needs them alive.
+                                                if (minicloudEnabled) {
+                                                    catchError {
+                                                        script {
+                                                            dir('scylla-cluster-tests') {
+                                                                timeout(time: 10, unit: 'MINUTES') {
+                                                                    stopMinicloud(params_mapping[base_version], currentBuild, "base-${base_version}")
+                                                                    // Leave the agent clean for
+                                                                    // the next job on it.
+                                                                    minicloudReclaim(atEnd: true)
+                                                                }
+                                                            }
+                                                        }
+=======
+                                                stage("Clean resources for Upgrade from ${base_version}") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                timeout(time: resourceCleanupTimeout, unit: 'MINUTES') {
+                                                                    runCleanupResource(params_mapping[base_version], builder.region)
+                                                                    completed_stages[base_version]['clean_resources'] = true
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                stage('Finish Argus Test Run') {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 5, unit: 'MINUTES') {
+                                                                        finishArgusTestRun(params_mapping[base_version], currentBuild)
+                                                                        completed_stages[base_version]['report_to_argus'] = true
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                stage("Send email for Upgrade from ${base_version}") {
+                                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                runSendEmail(params_mapping[base_version], currentBuild)
+                                                                completed_stages[base_version]['send_email'] = true
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                // Nothing was provisioned on a local agent, so there is
+                                                // nothing to reclaim.
+                                                if (!localAgent) {
+                                                    stage('Clean SCT Runners') {
+                                                        catchError(stageResult: 'FAILURE') {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    cleanSctRunners(params_mapping[base_version], currentBuild)
+                                                                    completed_stages[base_version]['clean_sct_runner'] = true
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } finally {
+                                                def provision_resources = completed_stages[base_version]['provision_resources']
+                                                def run_tests = completed_stages[base_version]['run_tests']
+                                                def collect_logs = completed_stages[base_version]['collect_logs']
+                                                def clean_resources = completed_stages[base_version]['clean_resources']
+                                                def send_email = completed_stages[base_version]['send_email']
+                                                def clean_sct_runner = completed_stages[base_version]['clean_sct_runner']
+                                                echo "'provision_resources' stage is completed: $provision_resources"
+                                                echo "'run_tests' stage is completed: $run_tests"
+                                                echo "'collect_logs' stage is completed: $collect_logs"
+                                                echo "'clean_resources' stage is completed: $clean_resources"
+                                                echo "'send_email' stage is completed: $send_email"
+                                                echo "'clean_sct_runner' stage is completed: $clean_sct_runner"
+                                                if (!completed_stages[base_version]['collect_logs']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: collectLogsTimeout, unit: 'MINUTES') {
+                                                                        runCollectLogs(params_mapping[base_version], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[base_version]['clean_resources']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: resourceCleanupTimeout, unit: 'MINUTES') {
+                                                                        runCleanupResource(params_mapping[base_version], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[base_version]['report_to_argus']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 5, unit: 'MINUTES') {
+                                                                        finishArgusTestRun(params_mapping[base_version], currentBuild)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[base_version]['send_email']) {
+                                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    runSendEmail(params_mapping[base_version], currentBuild)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                // `!localAgent` and not just the completed_stages check: the
+                                                // stage above is skipped on a local agent, which would leave
+                                                // this recovery path hunting for a runner that never existed.
+                                                if (!localAgent && !completed_stages[base_version]['clean_sct_runner']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                  cleanSctRunners(params_mapping[base_version], currentBuild)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                // Deliberately the last teardown step: `docker rm -f` kills
+                                                // every guest with the container, and the log collection
+                                                // above needs them alive.
+                                                if (minicloudEnabled) {
+                                                    catchError {
+                                                        script {
+                                                            dir('scylla-cluster-tests') {
+                                                                timeout(time: 10, unit: 'MINUTES') {
+                                                                    stopMinicloud(params_mapping[base_version], currentBuild, "base-${base_version}")
+                                                                    // Leave the agent clean for
+                                                                    // the next job on it.
+                                                                    minicloudReclaim(atEnd: true)
+                                                                }
+                                                            }
+                                                        }
+>>>>>>> dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
                                                     }
                                                 }
                                             }

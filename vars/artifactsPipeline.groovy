@@ -288,6 +288,7 @@ def call(Map pipelineParams) {
                                         }
                                         stage("Send email with result ${instance_type}") {
 <<<<<<< HEAD
+<<<<<<< HEAD
                                             def email_recipients = groovy.json.JsonOutput.toJson(params.email_recipients)
                                             catchError(stageResult: 'FAILURE') {
 ||||||| parent of 6bd367646 (fix(artifacts): keep a failed email report from failing the build)
@@ -296,10 +297,101 @@ def call(Map pipelineParams) {
                                             // A failed report marks only this stage: the test result decides the build.
                                             catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
 >>>>>>> 6bd367646 (fix(artifacts): keep a failed email report from failing the build)
+||||||| parent of dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
+                                            // A failed report marks only this stage: the test result decides the build.
+                                            catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+=======
+                                            // A failed or timed-out report marks only this stage: the test result decides the build.
+                                            runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+>>>>>>> dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
+<<<<<<< HEAD
                                                         timeout(time: 10, unit: 'MINUTES') {
                                                             runSendEmail(params, currentBuild)
+||||||| parent of dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
+                                                        timeout(time: 10, unit: 'MINUTES') {
+                                                            // Report on the last attempt, which carries the result.
+                                                            withEnv(["SCT_TEST_ID=${finalTestId}"]) {
+                                                                runSendEmail(params, currentBuild)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        } finally {
+                                            // The minicloud container and every guest live on the runner, so
+                                            // terminating it is the whole teardown - and it must happen even on
+                                            // abort or failure, which is what this finally is for. There is no
+                                            // post{} inside a parallel branch. Safe this late: 'Collect log data'
+                                            // above already ran, on the runner, while it was still alive.
+                                            if (useRunner) {
+                                                stage("Clean SCT Runners (${instance_type})") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                cleanSctRunners(params, currentBuild)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            // Last, deliberately: removing the container kills every guest with
+                                            // it (QEMU shares its PID namespace), and 'Collect log data' above
+                                            // needs them alive. A no-op in runner topology, where the container
+                                            // died with the instance the stage above terminated.
+                                            if (minicloudEnabled) {
+                                                stage("Stop Minicloud (${instance_type})") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        dir('scylla-cluster-tests') {
+                                                            timeout(time: 10, unit: 'MINUTES') {
+                                                                stopMinicloud(params, currentBuild)
+                                                                // Leave the agent clean for the
+                                                                // next job, minicloud-aware or not.
+                                                                minicloudReclaim(atEnd: true)
+                                                            }
+=======
+                                                        // Report on the last attempt, which carries the result.
+                                                        withEnv(["SCT_TEST_ID=${finalTestId}"]) {
+                                                            runSendEmail(params, currentBuild)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        } finally {
+                                            // The minicloud container and every guest live on the runner, so
+                                            // terminating it is the whole teardown - and it must happen even on
+                                            // abort or failure, which is what this finally is for. There is no
+                                            // post{} inside a parallel branch. Safe this late: 'Collect log data'
+                                            // above already ran, on the runner, while it was still alive.
+                                            if (useRunner) {
+                                                stage("Clean SCT Runners (${instance_type})") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                cleanSctRunners(params, currentBuild)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            // Last, deliberately: removing the container kills every guest with
+                                            // it (QEMU shares its PID namespace), and 'Collect log data' above
+                                            // needs them alive. A no-op in runner topology, where the container
+                                            // died with the instance the stage above terminated.
+                                            if (minicloudEnabled) {
+                                                stage("Stop Minicloud (${instance_type})") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        dir('scylla-cluster-tests') {
+                                                            timeout(time: 10, unit: 'MINUTES') {
+                                                                stopMinicloud(params, currentBuild)
+                                                                // Leave the agent clean for the
+                                                                // next job, minicloud-aware or not.
+                                                                minicloudReclaim(atEnd: true)
+                                                            }
+>>>>>>> dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
                                                         }
                                                     }
                                                 }
