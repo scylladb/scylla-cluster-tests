@@ -3,8 +3,11 @@ import dataclasses
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from functools import cached_property
+from pathlib import Path
+from textwrap import dedent
 from typing import Dict, Union, Tuple, Iterable, Sequence, List
 
 import pytest
@@ -485,3 +488,46 @@ class TestHydraSh:
             )
 
         assert not errors, f"Case: {cmd}\nReturned:\n{result}\nFound following errors:\n" + ("\n".join(errors))
+
+
+def run_hydra_runner_id(tmp_path, failures: int, output: str = "1000 4 27 999") -> subprocess.CompletedProcess:
+    """Run hydra.sh's runner_id() against a fake runner whose first `failures` calls are refused."""
+    hydra_sh = Path(sct_abs_path("docker/env/hydra.sh")).read_text(encoding="utf-8")
+    runner_id_func = re.search(r"^function runner_id \(\) \{\n.*?^\}\n", hydra_sh, re.MULTILINE | re.DOTALL).group(0)
+    fake_runner = tmp_path / "fake_runner"
+    fake_runner.write_text(
+        dedent(f"""\
+            #!/usr/bin/env bash
+            calls=$(( $(cat {tmp_path}/calls 2>/dev/null || echo 0) + 1 ))
+            echo $calls > {tmp_path}/calls
+            if [[ $calls -le {failures} ]]; then echo "Permission denied (publickey)." >&2; exit 255; fi
+            echo "{output}"
+        """),
+        encoding="utf-8",
+    )
+    fake_runner.chmod(0o755)
+    script = f"sleep() {{ :; }}\n{runner_id_func}\nRUNNER_CMD={fake_runner}\nrunner_id -G"
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+
+
+@pytest.mark.parametrize("failures", [0, 1, 4])
+def test_runner_id_retries_refused_ssh(tmp_path, failures):
+    """runner_id() returns the ids once the runner accepts the SSH connection."""
+    result = run_hydra_runner_id(tmp_path, failures=failures)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1000 4 27 999\n"
+    assert result.stderr.count("retrying") == failures
+
+
+def test_runner_id_fails_after_all_attempts(tmp_path):
+    """runner_id() fails instead of returning an empty group list."""
+    result = run_hydra_runner_id(tmp_path, failures=5)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "after 5 attempts" in result.stderr
+
+
+def test_runner_id_rejects_empty_output(tmp_path):
+    """An `id` call that succeeds with no output is treated as a failure."""
+    result = run_hydra_runner_id(tmp_path, failures=0, output="")
+    assert result.returncode == 1

@@ -30,11 +30,19 @@ runcmd:
   # Get SSH keys from instance metadata and add to ubuntu user
   - mkdir -p /home/ubuntu/.ssh
   - chmod 700 /home/ubuntu/.ssh
-  # Fetch keys from OCI metadata service
+  # Fetch keys from OCI metadata service.
+  # SCT-1335: sshd is up by now and the runner image already has a key, so never empty the file in place:
+  # a login in that moment was refused. Write a temp file and rename it, and keep the old keys if the fetch fails.
   - |
-    curl -H "Authorization: Bearer Oracle" -L http://169.254.169.254/opc/v2/instance/metadata/ssh_authorized_keys \
-      > /home/ubuntu/.ssh/authorized_keys 2>/dev/null || true
-  - chmod 600 /home/ubuntu/.ssh/authorized_keys
+    KEYS=$(mktemp /home/ubuntu/.ssh/authorized_keys.XXXXXX)
+    if curl -sf -H "Authorization: Bearer Oracle" -L http://169.254.169.254/opc/v2/instance/metadata/ssh_authorized_keys \
+        > "$KEYS" && [ -s "$KEYS" ]; then
+      chmod 600 "$KEYS"
+      chown ubuntu:ubuntu "$KEYS"
+      mv -f "$KEYS" /home/ubuntu/.ssh/authorized_keys
+    else
+      rm -f "$KEYS"
+    fi
   - chown -R ubuntu:ubuntu /home/ubuntu
   # Assign the VNIC's IPv6 address and default route in the guest OS
   - |
