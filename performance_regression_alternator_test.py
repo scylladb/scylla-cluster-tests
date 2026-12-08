@@ -19,6 +19,31 @@ from sdcm.sct_events.group_common_events import ignore_alternator_client_errors,
 from sdcm.utils import alternator
 from sdcm.utils.decorators import latency_calculator_decorator, optional_stage
 
+LATENCY_WORKLOADS = ("read", "write", "mixed")
+THROUGHPUT_WORKLOADS = ("read_throughput", "write_throughput")
+
+# Workloads each mode of run_test_suite_by_configuration_name() runs. Every mode also runs the CQL baseline step of
+# each of its workloads.
+TEST_MODE_WORKLOADS = {
+    "full": LATENCY_WORKLOADS + THROUGHPUT_WORKLOADS,
+    "basic": LATENCY_WORKLOADS + THROUGHPUT_WORKLOADS,
+    "basic-latency": LATENCY_WORKLOADS,
+    "basic-read": ("read",),
+    "basic-write": ("write",),
+    "basic-mixed": ("mixed",),
+    "basic-throughput": THROUGHPUT_WORKLOADS,
+    "basic-throughput-read": ("read_throughput",),
+    "basic-throughput-write": ("write_throughput",),
+}
+
+
+def workloads_for_mode(mode: str) -> frozenset[str]:
+    """Return the workloads a test mode runs, or raise ValueError for an unknown mode."""
+    try:
+        return frozenset(TEST_MODE_WORKLOADS[mode])
+    except KeyError:
+        raise ValueError(f"Unknown test mode {mode!r}, expected one of {sorted(TEST_MODE_WORKLOADS)}") from None
+
 
 class PerformanceRegressionAlternatorTest(PerformanceRegressionTest):
     """
@@ -177,7 +202,7 @@ class PerformanceRegressionAlternatorTest(PerformanceRegressionTest):
         self.run_test_suite_by_configuration_name("full")
 
     def test_latency(self):
-        self.run_test_suite_by_configuration_name("basic-read")
+        self.run_test_suite_by_configuration_name("basic-latency")
 
     def test_latency_read(self):
         self.run_test_suite_by_configuration_name("basic-read")
@@ -225,12 +250,13 @@ class PerformanceRegressionAlternatorTest(PerformanceRegressionTest):
         base_cmd_r = self.params.get("stress_cmd_r")
         base_cmd_m = self.params.get("stress_cmd_m")
 
+        workloads = workloads_for_mode(mode)
         is_basic = mode.startswith("basic")
-        run_read = mode in ("full", "basic", "basic-read")
-        run_write = mode in ("full", "basic", "basic-write")
-        run_mixed = mode in ("full", "basic", "basic-mixed")
-        run_read_throughput = mode in ("full", "basic", "basic-throoughput", "basic-throughput-read")
-        run_write_throughput = mode in ("full", "basic", "basic-throoughput", "basic-throughput-write")
+        run_read = "read" in workloads
+        run_write = "write" in workloads
+        run_mixed = "mixed" in workloads
+        run_read_throughput = "read_throughput" in workloads
+        run_write_throughput = "write_throughput" in workloads
         loaders = sum(self.params.get("n_loaders"))
 
         def run_read_cql():
