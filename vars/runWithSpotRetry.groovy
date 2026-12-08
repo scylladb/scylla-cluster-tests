@@ -63,7 +63,8 @@ boolean isAbort(Throwable error) {
     return error instanceof FlowInterruptedException
 }
 
-// Run one cleanup step of an attempt (collect logs, clean resources, finish Argus) under its own timeout.
+// Run one cleanup step of an attempt (collect logs, clean resources, finish Argus), or the result email of any
+// pipeline, under its own timeout.
 // A failure marks the stage, and sets the build to `buildResult`. A fired timeout counts as a failure too:
 // left alone, its interruption sets the build ABORTED whatever `buildResult` says, so a retry that passes
 // could not make the build green again. Log collection from a reclaimed node can easily use up its timeout.
