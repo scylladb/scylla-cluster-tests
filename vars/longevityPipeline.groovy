@@ -415,14 +415,12 @@ def call(Map pipelineParams) {
             }
             stage("Send email with result") {
                 steps {
-                    catchError(stageResult: 'FAILURE') {
-                        script {
+                    script {
+                        runWithSpotRetry.cleanupStep('SUCCESS', 10) {
                             wrap([$class: 'BuildUser']) {
                                 dir('scylla-cluster-tests') {
-                                    timeout(time: 10, unit: 'MINUTES') {
-                                        runSendEmail(params, currentBuild)
-                                        completed_stages['send_email'] = true
-                                    }
+                                    runSendEmail(params, currentBuild)
+                                    completed_stages['send_email'] = true
                                 }
                             }
                         }
@@ -501,13 +499,11 @@ def call(Map pipelineParams) {
                         }
                     }
                     if (!completed_stages['send_email']) {
-                        catchError {
+                        runWithSpotRetry.cleanupStep('SUCCESS', 10) {
                             script {
                                 wrap([$class: 'BuildUser']) {
                                     dir('scylla-cluster-tests') {
-                                        timeout(time: 10, unit: 'MINUTES') {
-                                            runSendEmail(params, currentBuild)
-                                        }
+                                        runSendEmail(params, currentBuild)
                                     }
                                 }
                             }
