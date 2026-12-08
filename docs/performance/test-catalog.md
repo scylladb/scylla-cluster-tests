@@ -88,8 +88,10 @@ threshold YAML must use:
 
 `PerformanceRegressionAlternatorTest(PerformanceRegressionTest)` — DynamoDB API via YCSB. All
 methods delegate to `run_test_suite_by_configuration_name(mode)`; only `test_full` is
-scheduled. The other methods (`test_latency*`, `test_throughput*`) select `basic-read`,
-`basic-write`, `basic-mixed` and `basic-throughput` modes.
+scheduled. The other methods (`test_latency*`, `test_throughput*`) select the `basic-latency`,
+`basic-read`, `basic-write`, `basic-mixed`, `basic-throughput`, `basic-throughput-read` and
+`basic-throughput-write` modes. `TEST_MODE_WORKLOADS` maps each mode to its workloads; an unknown
+mode raises `ValueError`.
 
 ### `microbenchmarking_test.py`
 
