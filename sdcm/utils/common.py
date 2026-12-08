@@ -2555,6 +2555,8 @@ class PageFetcher:
         expiry = time.time() + seconds * missing
 
         while time.time() < expiry:
+            if self.error is not None:
+                raise self.error
             if missing_pages() <= 0:
                 return self
             # small wait so we don't need excess cpu to keep checking
