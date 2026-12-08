@@ -243,7 +243,10 @@ def _resolve_oracle_images_azure(conf, oracle_scylla_version: str) -> str:
         try:
             if ":" in oracle_scylla_version:
                 azure_image = azure_utils.get_scylla_images(
-                    scylla_version=oracle_scylla_version, region_name=region, arch=azure_arch
+                    scylla_version=oracle_scylla_version,
+                    region_name=region,
+                    arch=azure_arch,
+                    azure_service=AzureService.real_cloud(),
                 )[0]
             else:
                 if azure_arch != azure_utils.VmArch.X86:
@@ -750,11 +753,17 @@ class SCTConfiguration(*CONFIG_GROUPS):
                     try:
                         if parse_scylla_version_tag(scylla_version):
                             azure_image = azure_utils.get_scylla_images(
-                                scylla_version=scylla_version, region_name=region, arch=azure_arch
+                                scylla_version=scylla_version,
+                                region_name=region,
+                                arch=azure_arch,
+                                azure_service=AzureService.real_cloud(),
                             )[0]
                         elif ":" in scylla_version:
                             azure_image = azure_utils.get_scylla_images(
-                                scylla_version=scylla_version, region_name=region, arch=azure_arch
+                                scylla_version=scylla_version,
+                                region_name=region,
+                                arch=azure_arch,
+                                azure_service=AzureService.real_cloud(),
                             )[0]
                         else:
                             if azure_arch != azure_utils.VmArch.X86:
@@ -769,8 +778,6 @@ class SCTConfiguration(*CONFIG_GROUPS):
                                 arch=azure_arch,
                                 azure_service=AzureService.real_cloud(),
                             )[0]
-                    except MinicloudActivationError:
-                        raise
                     except Exception as ex:  # noqa: BLE001
                         raise ValueError(
                             f"Azure Image for scylla_version='{scylla_version}' not found in {region}"

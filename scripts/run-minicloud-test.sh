@@ -18,10 +18,13 @@
 #   SCT_SCYLLA_VERSION      - e.g. 2026.2  (or SCT_AMI_ID_DB_SCYLLA / SCT_GCE_IMAGE_DB / SCT_AZURE_IMAGE_DB for ami)
 #   GCS_KEY_FILE / GOOGLE_APPLICATION_CREDENTIALS - GCE backend only (image export)
 #   SCT_AZURE_IMAGE_DB      - Azure backend, every flavor, unless SCT_SCYLLA_VERSION is a released version
-#                             (e.g. 2026.1, resolved to its community gallery image on real Azure):
+#                             (e.g. 2026.1) or a branch version (e.g. master:latest). SCT finds that image
+#                             on real Azure. Else set one of:
 #                             a marketplace URN publisher:offer:sku:version,
 #                             e.g. scylladb1631195365807:scylladb-enterprise-vm:scylla-enterprise-vm:2026.3.3
-#                             (a 'latest' version is rejected: the Scylla version is read from the URN)
+#                             (a 'latest' version is rejected: the Scylla version is read from the URN),
+#                             or a gallery image version id,
+#                             /subscriptions/<s>/resourceGroups/<rg>/providers/Microsoft.Compute/galleries/<g>/images/<i>/versions/<v>
 #
 #   upgrade flavor also needs the target to upgrade *to*, one of:
 #     SCT_NEW_SCYLLA_REPO   - repo URL of the target build (works on every backend)
@@ -116,9 +119,9 @@ if [[ "$FLAVOR" != "provision" && -z "${SCT_SCYLLA_VERSION:-}" &&
     exit 5
 fi
 
-# a released Scylla version resolves to its community gallery image on real Azure; anything else needs a URN
+# SCT finds the image of a released or branch Scylla version on real Azure. Else SCT_AZURE_IMAGE_DB names it.
 if [[ "$BACKEND" == "azure" && -z "${SCT_AZURE_IMAGE_DB:-}" && -z "${SCT_SCYLLA_VERSION:-}" ]]; then
-    echo "ERROR: the azure backend needs a released SCT_SCYLLA_VERSION (e.g. 2026.1) or SCT_AZURE_IMAGE_DB=<publisher:offer:sku:version>" >&2
+    echo "ERROR: the azure backend needs SCT_SCYLLA_VERSION (e.g. 2026.1 or master:latest) or SCT_AZURE_IMAGE_DB (a marketplace URN or a gallery image version id)" >&2
     exit 5
 fi
 

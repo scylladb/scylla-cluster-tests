@@ -424,9 +424,10 @@ Credentials:
   all-zero UUID as tenant and subscription.
 - `AZURE_ENDPOINT_URL=https://localhost:5443` redirects every ARM client. If
   `SCT_MINICLOUD_ENDPOINT_URL` is set but `AZURE_ENDPOINT_URL` is not, SCT refuses to build an ARM
-  client, so nothing is provisioned on real Azure by mistake. Two callers use
-  `AzureService.real_cloud()` on purpose: sct-runner management, and the read-only lookup of
-  released Scylla images.
+  client, so nothing is provisioned on real Azure by mistake. Some callers use
+  `AzureService.real_cloud()` on purpose: sct-runner management, and the read-only lookups of
+  Scylla images and image tags. These lookups cover released images, branch images, and private
+  gallery and managed-image ids.
 
 TLS:
 
@@ -447,8 +448,12 @@ Image:
 - A marketplace URN, `publisher:offer:sku:version`, pinned in `azure_image_db` still works. Do not
   set `scylla_version` then: SCT takes it from the URN version. A `latest` version fails config
   validation.
-- Branch versions (`master:latest`) and private gallery or managed-image ids still need a pinned
-  URN.
+- A branch version (`master:latest`) or a full version tag resolves to its private gallery image
+  on real Azure. A private gallery image version id in `azure_image_db` also works. SCT reads
+  the image tags on real Azure, and minicloud downloads the image.
+- minicloud 0.18.0 keeps one cache file for each gallery image version name. Two gallery images
+  with the same version, for example `master-x64` and `master-arm64` of one nightly build, share
+  that file. A later minicloud release gives each image its own file.
 - Loader and monitor use the Canonical images from `defaults/azure_config.yaml`.
 - The guest boots in about 90 seconds. The first run is slower because it downloads the image
   through a scratch managed disk; later runs use the cache.
@@ -462,7 +467,6 @@ Unsupported APIs:
 |---|---|---|
 | `Microsoft.ManagedIdentity` | the VM identity block is accepted and ignored; the metadata service hands a token to any VM | nothing to do |
 | `purchasePlan` set for every URN | loader and monitor image download may be rejected | unverified |
-| private gallery and managed-image lookup | branch versions cannot be resolved | pin a URN |
 | `virtualMachines/{vm}/restart`, `runCommand` | reboot nemeses fail (405) | QATOOLS-468; the provision test uses `not disruptive` |
 | Resource Graph | sct-runner listing | served by real Azure: the runner code uses `AzureService.real_cloud()`, not the redirected singleton |
 | `locations`, `vmSizes`, `resource_skus` | synthetic answer or multi-NIC validation only | not on the tested paths |
@@ -471,9 +475,9 @@ The two standalone Azure jobs and on master the Azure rolling upgrade (a `weekly
 in `configurations/triggers/rolling-upgrade.yaml`), run on the lab KVM agent (`local_agent: true`).
 The PR label `test-provision-minicloud-azure` runs the same artifacts test on an Azure sct-runner,
 `Standard_D4s_v5` as sized in `configurations/minicloud/azure.yaml`: nested virtualization on
-Azure comes with the size family, and the runner code reaches real Azure through
-`AzureService.real_cloud()` while every other ARM call stays redirected. minicloud uses the Azure
-credential only for the image download, SCT only for the runner itself.
+Azure comes with the size family. The runner code and the read-only image lookups reach real Azure
+through `AzureService.real_cloud()`, and every other ARM call stays redirected. minicloud uses the
+Azure credential only for the image download. SCT uses it only for the runner and the image lookups.
 
 ### Publish the run to Argus
 

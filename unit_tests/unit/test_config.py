@@ -2320,6 +2320,36 @@ def test_azure_minicloud_resolves_a_released_version_on_real_azure(monkeypatch):
     assert released.call_args.kwargs["azure_service"] is AzureService.real_cloud()
 
 
+PRIVATE_GALLERY_ID = (
+    "/subscriptions/sub/resourceGroups/SCYLLA-IMAGES/providers/Microsoft.Compute/galleries/scylladb_dev"
+    "/images/master-x64/versions/2026.1207.013645"
+)
+
+
+def test_azure_minicloud_resolves_a_branch_version_on_real_azure(monkeypatch):
+    """Branch images exist only in a private gallery on real Azure, so the lookup must not use the
+    minicloud-guarded client
+    """
+    config_files = [
+        "test-cases/artifacts/azure-image.yaml",
+        "configurations/minicloud.yaml",
+        "configurations/minicloud/azure.yaml",
+    ]
+    monkeypatch.setenv("SCT_CLUSTER_BACKEND", "azure")
+    monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
+    monkeypatch.setenv("SCT_SCYLLA_VERSION", "master:latest")
+    monkeypatch.setenv("SCT_AZURE_REGION_NAME", "eastus")
+    monkeypatch.setenv("SCT_CONFIG_FILES", str(config_files).replace("'", '"'))
+    monkeypatch.delenv("SCT_AZURE_IMAGE_DB", raising=False)
+    monkeypatch.delenv("AZURE_ENDPOINT_URL", raising=False)
+    image = MagicMock(id=PRIVATE_GALLERY_ID)
+    with patch.object(sct_config.azure_utils, "get_scylla_images", return_value=[image]) as lookup:
+        conf = sct_config.SCTConfiguration()
+
+    assert conf.get("azure_image_db") == PRIVATE_GALLERY_ID
+    assert lookup.call_args.kwargs["azure_service"] is AzureService.real_cloud()
+
+
 def test_azure_minicloud_yaml_only_activation_is_refused(monkeypatch, tmp_path):
     """The AzureService guard reads only the env, so minicloud turned on by a yaml alone must fail
     before the config can build a real Azure client
