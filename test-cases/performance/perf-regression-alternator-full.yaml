@@ -108,6 +108,17 @@ latency_decorator_error_thresholds:
         fixed_limit: 99999999
       P99 write:
         fixed_limit: 99999999
+      # The Alternator unthrottled steps measure only throughput. A step fails when it is more than 10% below the best
+      # earlier run.
+      Throughput write:
+        best_pct: 10
+    # The unthrottled CQL baseline steps get no throughput rule, because their throughput changes by more than 10%
+    # between runs. They have a separate step name, because a rule applies to all rows of an Argus table column.
+    unthrottled-cql:
+      P90 write:
+        fixed_limit: 99999999
+      P99 write:
+        fixed_limit: 99999999
     default:
       P90 write:
         fixed_limit: 3
@@ -115,6 +126,17 @@ latency_decorator_error_thresholds:
         fixed_limit: 5
   read:
     unthrottled:
+      P90 read:
+        fixed_limit: 99999999
+      P99 read:
+        fixed_limit: 99999999
+      # The Alternator unthrottled steps measure only throughput. A step fails when it is more than 10% below the best
+      # earlier run.
+      Throughput read:
+        best_pct: 10
+    # The unthrottled CQL baseline steps get no throughput rule, because their throughput changes by more than 10%
+    # between runs. They have a separate step name, because a rule applies to all rows of an Argus table column.
+    unthrottled-cql:
       P90 read:
         fixed_limit: 99999999
       P99 read:
