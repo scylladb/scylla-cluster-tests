@@ -159,9 +159,6 @@ class DummyDbCluster(BaseCluster, BaseScyllaCluster):
     def wait_for_init(self, *_, node_list=None, verbose=False, timeout=None, **__):
         """No-op: the nodes count as initialized at once."""
 
-    def validate_seeds_on_all_nodes(self):
-        """No-op: seeds count as valid."""
-
     def start_nemesis(self):
         """No-op: no nemesis threads are started."""
 

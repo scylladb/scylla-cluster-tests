@@ -241,9 +241,6 @@ class BaseCassandraCluster:
     def update_seed_provider(self):
         pass
 
-    def validate_seeds_on_all_nodes(self):
-        pass
-
     def set_seeds(self, wait_for_timeout=300, first_only=False):
         """Mark nodes as seeds. For Cassandra, first node is always the seed."""
         if first_only:

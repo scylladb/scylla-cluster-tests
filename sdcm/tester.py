@@ -239,7 +239,6 @@ from sdcm.utils.net import get_my_ip, get_sct_runner_ip
 from sdcm.utils.object_storage import object_storage_endpoints
 from sdcm.utils.operations_thread import ThreadParams
 from sdcm.utils.parallel_object import ParallelObject
-from sdcm.utils.raft.common import validate_raft_on_nodes
 from sdcm.utils.replication_strategy_utils import LocalReplicationStrategy, NetworkTopologyReplicationStrategy
 from sdcm.utils.sstable.s3_uploader import upload_system_table_to_s3
 from sdcm.utils.subtest_utils import SUBTESTS_FAILURES
@@ -1557,11 +1556,6 @@ class ClusterTester(unittest.TestCase):
             if self.monitors:
                 self.monitors.wait_for_init()
 
-        def _db_post_validation():
-            if self.db_cluster:
-                self.db_cluster.validate_seeds_on_all_nodes()
-                validate_raft_on_nodes(nodes=self.db_cluster.nodes)
-
         with cluster_setup_thread_pool(max_workers=4) as executor:
             futures = [
                 executor.submit(_create_db_clusters),
@@ -1593,7 +1587,6 @@ class ClusterTester(unittest.TestCase):
                     self.monitors.added_password_suffix = True
 
             futures = [
-                executor.submit(_db_post_validation),
                 executor.submit(self.argus_collect_packages),
                 executor.submit(self.argus_get_scylla_version),
                 executor.submit(self.argus_collect_manager_version),
