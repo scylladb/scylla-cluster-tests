@@ -1,26 +1,71 @@
-"""Tests for PartitionsValidationAttributes partition-range attributes.
+"""Tests for PartitionsValidationAttributes partition-range attributes and row counts.
 
 The partition-range attributes are read unconditionally by the delete nemesis
 (sdcm/nemesis/monkey/data_operations.py), so they must always be defined - also when
 data_validation configures no validated range at all.
 """
 
-from unittest.mock import MagicMock
+from collections import namedtuple
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from sdcm.utils.database_query_utils import PartitionsValidationAttributes
 
+CountRow = namedtuple("CountRow", ["count"])
+PkRow = namedtuple("PkRow", ["pk"])
 
-def build_attrs(max_partitions=None, partition_range=None):
+
+def build_attrs(max_partitions=None, partition_range=None, limit_rows_number=0, tester=None):
     """Build PartitionsValidationAttributes for scylla_bench.test with the given max partitions and range."""
     return PartitionsValidationAttributes(
-        tester=MagicMock(),
+        tester=tester or MagicMock(),
         table_name="scylla_bench.test",
         primary_key_column="pk",
+        limit_rows_number=limit_rows_number,
         max_partitions_in_test_table=max_partitions,
         partition_range_with_data_validation=partition_range,
     )
+
+
+def test_get_count_pk_rows_query_with_limit_reads_limited_rows():
+    """A row limit must bound the read, so the query selects rows with LIMIT and does not use count(*)."""
+    attrs = build_attrs()
+
+    query = attrs.get_count_pk_rows_query(key=7, limit_rows_number=20000)
+
+    assert query == "select pk from scylla_bench.test where pk = 7 LIMIT 20000 using timeout 5m"
+
+
+def test_get_count_pk_rows_query_without_limit_counts_all_rows():
+    """Without a row limit, the query counts all rows of the partition with count(*)."""
+    attrs = build_attrs()
+
+    query = attrs.get_count_pk_rows_query(key=7)
+
+    assert query == "select count(*) from scylla_bench.test where pk = 7 using timeout 5m"
+
+
+@pytest.mark.parametrize(
+    "ignore_limit,fetched_rows,expected_count",
+    [
+        pytest.param(False, [PkRow(pk=1)] * 3, 3, id="limited-counts-fetched-rows"),
+        pytest.param(True, [CountRow(count=10_000_000)], 10_000_000, id="unlimited-reads-count-column"),
+    ],
+)
+def test_collect_partitions_info_counts_rows_per_partition(tmp_path, ignore_limit, fetched_rows, expected_count):
+    """A limited count uses the number of fetched rows, an unlimited count uses the count column."""
+    attrs = build_attrs(limit_rows_number=3, tester=MagicMock(logdir=str(tmp_path)))
+
+    with (
+        patch("sdcm.utils.database_query_utils.get_partition_keys", return_value=[1, 2]),
+        patch("sdcm.utils.database_query_utils.fetch_all_rows", return_value=fetched_rows) as fetch_all_rows,
+    ):
+        partitions = attrs.collect_partitions_info(ignore_limit_rows_number=ignore_limit)
+
+    assert partitions == {1: expected_count, 2: expected_count}
+    statement = fetch_all_rows.call_args.kwargs["statement"]
+    assert ("count(*)" in statement) is ignore_limit
 
 
 def test_partition_range_attributes_default_without_validated_range():
