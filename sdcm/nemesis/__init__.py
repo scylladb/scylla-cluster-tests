@@ -654,10 +654,15 @@ class NemesisRunner:
                 ignore_exceptions=True,
             )
 
-        self._handle_start_stop_compaction_results(trigger_and_watcher_futures=results, allow_trigger_exceptions=True)
-
-        with self.action_log_scope(f"Clear {ks_cf} pre-scrub snapshots on {self.target_node.name} node"):
-            clear_snapshots([self.target_node], "pre-scrub-", compaction_args.keyspace, compaction_args.columnfamily)
+        try:
+            self._handle_start_stop_compaction_results(
+                trigger_and_watcher_futures=results, allow_trigger_exceptions=True
+            )
+        finally:
+            with self.action_log_scope(f"Clear {ks_cf} pre-scrub snapshots on {self.target_node.name} node"):
+                clear_snapshots(
+                    [self.target_node], "pre-scrub-", compaction_args.keyspace, compaction_args.columnfamily
+                )
 
     def disrupt_start_stop_cleanup_compaction(self):
         """
@@ -750,10 +755,15 @@ class NemesisRunner:
                 ignore_exceptions=True,
             )
 
-        self._handle_start_stop_compaction_results(trigger_and_watcher_futures=results, allow_trigger_exceptions=True)
-
-        with self.action_log_scope(f"Clear {ks_cf} pre-scrub snapshots on {self.target_node.name} node"):
-            clear_snapshots([self.target_node], "pre-scrub-", compaction_args.keyspace, compaction_args.columnfamily)
+        try:
+            self._handle_start_stop_compaction_results(
+                trigger_and_watcher_futures=results, allow_trigger_exceptions=True
+            )
+        finally:
+            with self.action_log_scope(f"Clear {ks_cf} pre-scrub snapshots on {self.target_node.name} node"):
+                clear_snapshots(
+                    [self.target_node], "pre-scrub-", compaction_args.keyspace, compaction_args.columnfamily
+                )
 
     # This nemesis should be run with "private" ip_ssh_connections till the issue #665 is not fixed
 
@@ -3077,20 +3087,28 @@ class NemesisRunner:
         """
         Try to rebuild the sstables of all test keyspaces by scrub, the corrupted partitions
         will be skipped.
+
+        Scrub takes a `pre-scrub-*` snapshot of the keyspace first. The snapshot is cleared also when the scrub
+        fails: a snapshot left behind keeps the files of every sstable deleted later, until the disk is full.
         """
         self.log.debug("Rebuild sstables by scrub with `--skip-corrupted`, corrupted partitions will be skipped.")
         test_keyspaces = self.cluster.get_test_keyspaces()
-        with (
-            ignore_scrub_invalid_errors(),
-            adaptive_timeout(Operations.SCRUB, self.target_node, timeout=HOUR_IN_SEC * 48),
-        ):
+        try:
+            with (
+                ignore_scrub_invalid_errors(),
+                adaptive_timeout(Operations.SCRUB, self.target_node, timeout=HOUR_IN_SEC * 48),
+            ):
+                for ks in test_keyspaces:
+                    with self.action_log_scope(f"Scrub {ks} keyspace on {self.target_node.name} node"):
+                        self.target_node.run_nodetool("scrub", args=f"--skip-corrupted {ks}")
+        finally:
+            # Scylla may be restarting after a failed scrub, and clearsnapshot needs it up.
+            # A node that stays down must not replace the error of the scrub.
+            with contextlib.suppress(WaitForTimeoutError):
+                self.target_node.wait_db_up()
             for ks in test_keyspaces:
-                with self.action_log_scope(f"Scrub {ks} keyspace on {self.target_node.name} node"):
-                    self.target_node.run_nodetool("scrub", args=f"--skip-corrupted {ks}")
-
-        for ks in test_keyspaces:
-            with self.action_log_scope(f"Clear {ks} pre-scrub snapshots on {self.target_node.name} node"):
-                clear_snapshots([self.target_node], "pre-scrub-", ks)
+                with self.action_log_scope(f"Clear {ks} pre-scrub snapshots on {self.target_node.name} node"):
+                    clear_snapshots([self.target_node], "pre-scrub-", ks)
 
     @latency_calculator_decorator(legend="Adding new nodes")
     def add_new_nodes(self, count, rack=None, instance_type: str = None) -> list[BaseNode]:
