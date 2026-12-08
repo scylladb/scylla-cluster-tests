@@ -113,7 +113,7 @@ cmd_rebase() {
 }
 
 cmd_rebase_continue() {
-    GIT_EDITOR=true git rebase --continue --no-verify
+    GIT_EDITOR=true git rebase --continue
 }
 
 cmd_resolve_commit() {
