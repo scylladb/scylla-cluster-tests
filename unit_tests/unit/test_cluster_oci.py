@@ -3,7 +3,7 @@
 import json
 import stat
 import threading
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -774,6 +774,34 @@ def test_check_spot_termination_survives_oci_api_errors(mock_event):
 
     mock_event.assert_not_called()
     node.log.warning.assert_called_once()
+
+
+@patch("sdcm.cluster.BaseNode.__init__", new=base_node_init)
+def test_restart_suspends_kernel_panic_checker_around_soft_reboot() -> None:
+    """restart() must suspend the OCI kernel panic checker for the whole soft-reboot window.
+
+    Regression test for SCT-658: OciNode.restart() used to call `self._instance.reboot(...)`
+    directly, bypassing the suspend/resume window that BaseNode.reboot() already applies
+    (added for SCT-459). Because RestartThenRepairNodeMonkey drives soft reboots through
+    node.restart() (not node.reboot()), the checker kept running and OCI's STOPPED/STOPPING
+    lifecycle-state check misfired a false KernelPanicEvent while the instance was
+    intentionally down. restart() must now suspend/resume the checker exactly like reboot().
+    """
+    instance = make_cloud_instance()
+    oci_node = OciNode(instance, MOCK_CREDENTIALS, MOCK_PARENT_CLUSTER)
+
+    call_order = []
+    checker = MagicMock()
+    checker.suspended.return_value.__enter__.side_effect = lambda: call_order.append("suspend")
+    checker.suspended.return_value.__exit__.side_effect = lambda *_a: call_order.append("resume")
+    oci_node.kernel_panic_checker = checker
+    instance.reboot = Mock(side_effect=lambda **_kw: call_order.append("reboot"))
+
+    oci_node.restart()
+
+    assert call_order == ["suspend", "reboot", "resume"]
+    checker.suspended.assert_called_once()
+    instance.reboot.assert_called_once_with(wait=True, hard=False)
 
 
 @patch("sdcm.cluster.BaseNode.__init__", new=base_node_init)
