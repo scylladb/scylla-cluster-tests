@@ -840,6 +840,7 @@ def test_running_lightweight_cmd_follows_the_container_not_the_health_probe(tmp_
 
 
 def test_version_info_container_reads_cli_label_and_image(tmp_path):
+    """In container mode, the version comes from the CLI in the container, with the revision label and the image."""
     manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path)))
     with (
         patch(
@@ -854,6 +855,7 @@ def test_version_info_container_reads_cli_label_and_image(tmp_path):
 
 
 def test_version_info_native_has_no_revision(tmp_path):
+    """In native mode, the version comes from the local CLI, and the revision and the image are empty."""
     manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
     with patch(
         "sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0, stdout="minicloud 0.16.0\n")
@@ -863,6 +865,7 @@ def test_version_info_native_has_no_revision(tmp_path):
 
 
 def test_version_info_failed_cli_gives_empty_version(tmp_path):
+    """When the minicloud CLI cannot run, version_info returns empty strings and does not raise."""
     manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
     with patch("sdcm.utils.minicloud.manager.subprocess.run", side_effect=FileNotFoundError("minicloud")):
         assert manager.version_info() == ("", "", "")
