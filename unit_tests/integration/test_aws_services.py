@@ -15,6 +15,7 @@ from moto.server import ThreadedMotoServer
 
 from sdcm.ec2_client import EC2ClientWrapper
 from sdcm.keystore import KEYSTORE_S3_BUCKET, KEYSTORE_SM_PREFIX, KEYSTORE_SM_REGION, KeyStore
+from sdcm.provision.aws import utils as aws_utils
 from sdcm.sct_provision.common.layout import SCTProvisionLayout, create_sct_configuration
 from sdcm.utils.aws_region import AwsRegion
 from sdcm.utils.aws_utils import tags_as_ec2_tags
@@ -116,10 +117,13 @@ def test_02_keystore_sync(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("instance_provision", ["on_demand", "spot", "spot_fleet"])
-def test_03_provision(aws_region: AwsRegion, instance_provision: str) -> None:
+def test_03_provision(aws_region: AwsRegion, instance_provision: str, monkeypatch: pytest.MonkeyPatch) -> None:
     # test AWS provision flow
 
     """Provisioning a 3-db/1-monitor/1-loader AWS layout completes against moto for each instance provision mode."""
+    # moto lists only the first instance of an instant EC2 Fleet in the CreateFleet response.
+    # Batches of one instance make the listed set complete, so a batch is not rolled back as short.
+    monkeypatch.setattr(aws_utils, "EC2_FLEET_BATCH_SIZE", 1)
     # TODO: switch all this to configuration yaml, it would be clear and easier to maintain
     with environment(
         SCT_CLUSTER_BACKEND="aws",
