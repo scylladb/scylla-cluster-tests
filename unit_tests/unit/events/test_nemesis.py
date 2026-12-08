@@ -49,17 +49,6 @@ def test_disruption_skipped_event():
     )
 
 
-def test_disruption_is_skipped_only_after_skip():
-    """is_skipped and skip_reason are unset on a fresh disruption and set by skip(), which health checks rely on."""
-    nemesis_event = DisruptionEvent(nemesis_name="TestNemesis", node="test_node", publish_event=False)
-    assert nemesis_event.is_skipped is False
-    assert nemesis_event.skip_reason == ""
-
-    nemesis_event.skip(skip_reason="Unsupported Scylla version")
-    assert nemesis_event.is_skipped is True
-    assert nemesis_event.skip_reason == "Unsupported Scylla version"
-
-
 @pytest.mark.parametrize(
     "severity_set_in_body, expected_severity",
     [

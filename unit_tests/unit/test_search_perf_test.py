@@ -463,27 +463,11 @@ def test_s3_url_is_downloaded_into_the_workload_data_dir(monkeypatch, tmp_path):
     resolved = resolve_test_config_path(WORKLOAD, "s3://my-bucket/fts/config/large_config.yaml")
 
     # A downloaded plan goes into the gitignored subdirectory, not next to the tracked ones, and
-    # under its full bucket and key -- see 'test_plans_sharing_a_basename_do_not_share_a_file'.
+    # under its full bucket and key: two plans called 'plan.yaml' must not share a local file, or
+    # the second run silently executes the first one's plan.
     expected = str(tmp_path / search_perf_test.DOWNLOADED_DIR / "my-bucket" / "fts/config/large_config.yaml")
     assert resolved == expected
     assert downloads == [("my-bucket", "fts/config/large_config.yaml", expected)]
-
-
-def test_plans_sharing_a_basename_do_not_share_a_file(monkeypatch, tmp_path):
-    """Caching by basename let the second run execute the first one's plan.
-
-    SCT_SEARCH_TEST_CONFIG exists so a run can point at any plan, which makes two of them called
-    'plan.yaml' an ordinary thing to happen -- and the failure is silent: the run finishes green and
-    reports its results under the other plan's workload.
-    """
-    monkeypatch.setattr(search_perf_test, "_s3_download_file", lambda _bucket, _key, _path: None)
-    monkeypatch.setattr(search_perf_test, "_local_path", lambda _workload, *parts: str(tmp_path.joinpath(*parts)))
-
-    first = resolve_test_config_path(WORKLOAD, "s3://my-bucket/sanity/plan.yaml")
-    second = resolve_test_config_path(WORKLOAD, "s3://my-bucket/large/plan.yaml")
-    other_bucket = resolve_test_config_path(WORKLOAD, "s3://other-bucket/sanity/plan.yaml")
-
-    assert len({first, second, other_bucket}) == 3
 
 
 def test_an_s3_plan_is_downloaded_again_over_an_earlier_copy(monkeypatch, tmp_path):

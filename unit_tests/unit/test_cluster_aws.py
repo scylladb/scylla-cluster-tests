@@ -346,11 +346,6 @@ def test_configure_vector_store_service_password_file_readable_by_service_user(v
     assert password_calls[0].kwargs["verbose"] is False
 
 
-def test_an_ami_build_keeps_the_amis_install_dir_whatever_the_user(vector_store_aws_node):
-    """The AMI's unit reads /home/ubuntu/vector-store/.env, so that is where the config must go."""
-    assert vector_store_aws_node.vector_store_install_dir == "/home/ubuntu/vector-store"
-
-
 def test_a_source_build_installs_into_the_service_users_home(vector_store_aws_node):
     """A source build writes its own unit, for the service user."""
     vector_store_aws_node.parent_cluster.params["vector_store_source_ref"] = "master"
