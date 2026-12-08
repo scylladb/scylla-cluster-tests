@@ -1668,7 +1668,12 @@ class ClusterTester(unittest.TestCase):
 
     @optional_stage("prepare_write")
     @cache
-    def pre_create_alternator_tables(self):
+    def pre_create_alternator_tables(self, create_no_lwt_table: bool = True):
+        """Create the Alternator tables that the YCSB workloads use.
+
+        :param create_no_lwt_table: also create the ``usertable_no_lwt`` table (FORBID_RMW isolation). Set to False
+            when the test uses only ``usertable``.
+        """
         node = self.db_cluster.nodes[0]
         if self.params.get("alternator_port"):
             self.log.info("Going to create alternator tables")
@@ -1692,17 +1697,19 @@ class ClusterTester(unittest.TestCase):
                 schema=schema,
                 tablets_enabled=tablets_enabled and tablets_support_lwt and tablets_supported_alternator_workload,
             )
-            self.alternator.create_table(
-                node=node,
-                schema=schema,
-                isolation=alternator.enums.WriteIsolation.FORBID_RMW,
-                table_name=NO_LWT_TABLE_NAME,
-                tablets_enabled=tablets_enabled and tablets_supported_alternator_workload,
-            )
+            if create_no_lwt_table:
+                self.alternator.create_table(
+                    node=node,
+                    schema=schema,
+                    isolation=alternator.enums.WriteIsolation.FORBID_RMW,
+                    table_name=NO_LWT_TABLE_NAME,
+                    tablets_enabled=tablets_enabled and tablets_supported_alternator_workload,
+                )
 
             if is_ttl_in_workload:
                 self.alternator.update_table_ttl(node=node, table_name=alternator.consts.TABLE_NAME)
-                self.alternator.update_table_ttl(node=node, table_name=alternator.consts.NO_LWT_TABLE_NAME)
+                if create_no_lwt_table:
+                    self.alternator.update_table_ttl(node=node, table_name=alternator.consts.NO_LWT_TABLE_NAME)
 
     def resolve_nemesis_seeds(self):
         """Fill ``nemesis_seed`` when the job left it unset, before the configuration goes to Argus.
