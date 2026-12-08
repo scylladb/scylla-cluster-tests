@@ -96,6 +96,7 @@ def _write_event_logs(events_log_dir, lines_by_file: dict[str, list[str]]) -> No
 
 
 def test_get_events_by_category_from_dir_groups_multiline_events(tmp_path) -> None:
+    """Each event keeps its continuation lines and starts at its own header line."""
     _write_event_logs(
         tmp_path,
         {
@@ -121,6 +122,7 @@ def test_get_events_by_category_from_dir_groups_multiline_events(tmp_path) -> No
 
 
 def test_get_events_by_category_from_dir_missing_files_report_read_error(tmp_path) -> None:
+    """A missing event log file gives a read error event, not an exception."""
     grouped = get_events_by_category_from_dir(tmp_path)
 
     assert len(grouped["ERROR"]) == 1

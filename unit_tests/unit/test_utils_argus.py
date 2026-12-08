@@ -68,6 +68,7 @@ EVENT_HEADER = "2026-01-01 10:00:00.000: (TestFrameworkEvent Severity.ERROR) per
     ],
 )
 def test_is_test_error_infra_pattern_returns_true(events):
+    """An infra error pattern in the CRITICAL or ERROR events makes a test error."""
     assert is_test_error(events)
 
 
@@ -90,4 +91,5 @@ def test_is_test_error_infra_pattern_returns_true(events):
     ],
 )
 def test_is_test_error_without_infra_pattern_returns_false(events):
+    """Events with no infra error pattern in scope do not make a test error."""
     assert not is_test_error(events)

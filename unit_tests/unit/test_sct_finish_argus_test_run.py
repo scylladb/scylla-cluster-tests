@@ -30,11 +30,13 @@ UNRELATED_EVENT = "2026-01-01 10:00:00.000: (TestFrameworkEvent Severity.ERROR) 
 
 @pytest.fixture
 def runner() -> CliRunner:
+    """Give a Click runner for the sct.py commands."""
     return CliRunner()
 
 
 @pytest.fixture
 def test_config() -> MagicMock:
+    """Patch the SCT configuration and the test config of sct.py with mocks."""
     config = MagicMock()
     config.base_logdir.return_value = "/base/logdir"
     with (
@@ -66,6 +68,7 @@ def _run_finish(runner, *extra_args):
     ],
 )
 def test_aborted_status_from_events(runner, test_config, tmp_path, critical_events, error_events, expected_status):
+    """An ABORTED run gets TEST_ERROR only when its events show an infra error."""
     testrun_dir = _make_testrun_dir(tmp_path, critical_events, error_events)
 
     with patch("sct.get_testrun_dir", return_value=str(testrun_dir)) as get_testrun_dir:
@@ -78,6 +81,7 @@ def test_aborted_status_from_events(runner, test_config, tmp_path, critical_even
 
 
 def test_aborted_without_testrun_dir_stays_aborted(runner, test_config) -> None:
+    """An ABORTED run with no testrun directory stays ABORTED."""
     with patch("sct.get_testrun_dir", return_value=None) as get_testrun_dir:
         result = _run_finish(runner, "--logdir", "/custom/logdir")
 
