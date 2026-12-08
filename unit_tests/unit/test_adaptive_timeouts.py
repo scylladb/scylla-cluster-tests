@@ -26,6 +26,7 @@ from sdcm.test_config import TestConfig
 from sdcm.utils.adaptive_timeouts import (
     _STREAMING_OVERHEAD,
     TABLETS_HARD_TIMEOUT,
+    TABLETS_SOFT_TIMEOUT,
     Operations,
     _get_operation_timeout_factor,
     adaptive_timeout,
@@ -222,28 +223,40 @@ def test_decommission_timeout_is_calculated_and_stored(publish_or_dump, fake_nod
     assert metrics[0]["hard_timeout"] is None  # non-tablet decommission has no hard timeout
 
 
+@pytest.mark.parametrize(
+    "scylla_yaml,expected_soft,expected_hard",
+    [
+        # node_data_size_mb=102400, throughput=10 → estimated=10240s, soft=10240*2+600=21080, hard=42160
+        pytest.param("stream_io_throughput_mb_per_sec: 10\n", 21080, 42160, id="slow-streaming-uses-estimate"),
+        # node_data_size_mb=102400, throughput=69/2*3=103.5 → estimated=989s, soft=2578, hard=5156
+        pytest.param("", TABLETS_SOFT_TIMEOUT, TABLETS_HARD_TIMEOUT, id="fast-streaming-uses-floor"),
+    ],
+)
 @mock.patch("sdcm.sct_events.system.SoftTimeoutEvent.publish_or_dump")
 @mock.patch("sdcm.sct_events.system.HardTimeoutEvent.publish_or_dump")
-def test_tablets_decommission_timeout_is_calculated_from_data_size(
-    hard_timeout_mock, soft_timeout_mock, fake_node, adaptive_timeout_store, mock_tablets_feature
+def test_tablets_decommission_timeout_is_estimate_with_bootstrap_floor(
+    hard_timeout_mock,
+    soft_timeout_mock,
+    fake_node,
+    adaptive_timeout_store,
+    mock_tablets_feature,
+    scylla_yaml,
+    expected_soft,
+    expected_hard,
 ):
-    """With tablets, decommission yields a hard timeout of twice the throughput-based soft timeout."""
+    """With tablets, decommission uses the data-size estimate, but never less than the tablet bootstrap timeouts."""
     mock_tablets_feature.return_value = True
+    fake_node.remoter.result_map[r"cat /etc/scylla/scylla.yaml"] = Result(stdout=scylla_yaml, exited=0)
     with adaptive_timeout(
         operation=Operations.DECOMMISSION, node=fake_node, stats_storage=adaptive_timeout_store
     ) as timeout:
-        # node_data_size_mb=102400, expected_throughput=69/2*3=103.5 → estimated≈989.4s
-        # soft = int(estimated) * 2 + 600 (10-minute overhead); hard = soft * 2
-        throughput = _I4I_LARGE_BASELINE_THROUGHPUT_MB_PER_SEC / _I4I_LARGE_SHARD_COUNT * 3
-        estimated = int(102400 / throughput)
-        soft_timeout = estimated * 2 + _STREAMING_OVERHEAD
-        expected_hard = soft_timeout * 2
         assert timeout == expected_hard
 
     soft_timeout_mock.assert_not_called()
     hard_timeout_mock.assert_not_called()
     metrics = adaptive_timeout_store.get(operation=Operations.DECOMMISSION.name)
     assert metrics[0].get("tablets_enabled") is True
+    assert metrics[0]["timeout"] == expected_soft
     assert metrics[0]["hard_timeout"] == expected_hard
 
 

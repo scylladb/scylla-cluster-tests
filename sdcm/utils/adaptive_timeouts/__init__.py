@@ -46,7 +46,9 @@ def _get_decommission_timeout(
             node_info["tablets_enabled"] = True
             estimated = int(node_info_service.node_data_size_mb / node_info_service.expected_throughput)
             soft_timeout = estimated * 2 + _STREAMING_OVERHEAD
-            return (soft_timeout, soft_timeout * 2), node_info
+            # The tablet count, not the data size, sets the time of a drain into the few other nodes of a rack.
+            # The hint drain adds more time. So never go below the timeouts of a tablet bootstrap.
+            return (max(soft_timeout, TABLETS_SOFT_TIMEOUT), max(soft_timeout * 2, TABLETS_HARD_TIMEOUT)), node_info
         else:
             # For non-tablet cases, calculate based on data size
             # rough estimation from previous runs almost 9h for 1TB
