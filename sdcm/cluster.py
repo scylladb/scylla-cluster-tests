@@ -5832,7 +5832,7 @@ class BaseCluster:
         filter_out_cdc_log_tables=False,
         filter_by_keyspace: list = None,
         filter_func: Callable[..., bool] = None,
-        filter_out_paxos_tables: bool = False,
+        filter_out_paxos_tables: bool = True,
     ) -> List[str]:
         regular_column_names = ["keyspace_name", "table_name"]
         materialized_view_column_names = ["keyspace_name", "view_name"]
