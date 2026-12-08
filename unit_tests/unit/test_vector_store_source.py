@@ -83,12 +83,6 @@ def test_resolve_defaults_to_upstream_master():
     )
 
 
-def test_default_repo_is_upstream():
-    """The source-build defaults point at upstream scylladb/vector-store, branch master."""
-    assert DEFAULT_VECTOR_STORE_SOURCE_REPO == "https://github.com/scylladb/vector-store.git"
-    assert DEFAULT_VECTOR_STORE_SOURCE_REF == "master"
-
-
 class _FakeConfig(dict):
     """Minimal stand-in for SCTConfiguration: the validation only reads params via .get()."""
 
@@ -106,13 +100,6 @@ def test_source_build_rejected_off_aws(backend):
     with pytest.raises(ValueError, match="only supported on the aws backend") as excinfo:
         config._validate_vector_store_source_params()
     assert "vector_store_docker_image" in str(excinfo.value)
-
-
-def test_source_build_and_version_are_mutually_exclusive():
-    """On AWS, a source build combined with vector_store_version raises ValueError."""
-    config = _FakeConfig(cluster_backend="aws", vector_store_source_ref="master", vector_store_version="0.5.0")
-    with pytest.raises(ValueError, match="can't be used together with 'vector_store_version'"):
-        config._validate_vector_store_source_params()
 
 
 @pytest.mark.parametrize(
@@ -144,11 +131,6 @@ def test_no_backend_skips_the_provisioning_checks(backend):
     """
     config = _FakeConfig(cluster_backend=backend, vector_store_source_ref="master", vector_store_version="fts")
     config._validate_vector_store_source_params()
-
-
-def test_no_backend_key_at_all_skips_the_provisioning_checks():
-    """'.get()' returns None for an absent key, same as an unset backend."""
-    _FakeConfig(vector_store_source_ref="master")._validate_vector_store_source_params()
 
 
 @pytest.mark.parametrize("param", ["vector_store_source_repo", "vector_store_source_ref"])

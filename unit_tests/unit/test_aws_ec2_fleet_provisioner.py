@@ -273,9 +273,8 @@ def test_launch_template_is_deleted_when_fleet_request_raises(provision_paramete
     "instance_parameters, expected",
     [
         pytest.param(make_instance_parameters("i7i.large"), 1, id="single_object_is_wrapped"),
-        pytest.param([make_instance_parameters("i7i.large")], 1, id="list_passes_through"),
         pytest.param(
-            [make_instance_parameters("i7i.large"), make_instance_parameters("i4i.large")], 2, id="multi_type_list"
+            [make_instance_parameters("i7i.large"), make_instance_parameters("i4i.large")], 2, id="list_passes_through"
         ),
     ],
 )

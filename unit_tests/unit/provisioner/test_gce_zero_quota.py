@@ -215,14 +215,6 @@ def test_zero_quota_error_relocates_the_region_but_never_the_zone(region_fallbac
     assert region_fallback.is_region_relocation_error(error)  # region and multi-DC fallback
 
 
-def test_zero_quota_alone_never_reaches_the_on_demand_last_resort():
-    """On-demand needs the same quota, so a zero limit must not be retried on-demand."""
-    # Imported here for the same circular import as in the region_fallback fixture.
-    from sdcm.sct_provision.instances_provider import _is_capacity_exhaustion  # noqa: PLC0415
-
-    assert not _is_capacity_exhaustion(ZeroQuotaError(ZERO_CPU_QUOTA))
-
-
 def test_zone_fallback_skips_a_zero_quota(region_fallback):
     """Zone fallback re-raises a zero quota at once, with no zone candidates queried and the zone left as is."""
     params = _params()

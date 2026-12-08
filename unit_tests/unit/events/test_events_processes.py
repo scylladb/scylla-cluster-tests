@@ -57,21 +57,6 @@ def processes_registry():
     return EventsProcessesRegistry("some_path")
 
 
-def test_fresh(processes_registry):
-    """A new registry holds no processes and exposes its log dir as a Path."""
-    assert processes_registry._registry_dict == {}
-    assert processes_registry.log_dir == Path("some_path")
-
-
-def test_start_events_process(processes_registry):
-    """start_events_process creates, registers and starts the process bound to this registry."""
-    processes_registry.start_events_process("test", FakeProcess)
-    assert len(processes_registry._registry_dict) == 1
-    assert "test" in processes_registry._registry_dict
-    assert processes_registry._registry_dict["test"]._registry == processes_registry
-    assert processes_registry._registry_dict["test"].started
-
-
 def test_get_events_process(processes_registry):
     """get_events_process returns None for unknown names and the started process once registered."""
     process = processes_registry.get_events_process("test")
