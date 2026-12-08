@@ -50,6 +50,9 @@ class StartedNode(NodetoolDummyNode):
         self.run_nodetool = MagicMock(wraps=self.run_nodetool)
         self.update_rack_info_in_argus = MagicMock()
         self.update_shards_in_argus = MagicMock()
+        # The real `raft` asks the node over CQL whether the cluster runs raft.
+        self.raft = MagicMock(is_enabled=True)
+        self.raft.is_ready.return_value = True
 
     def __str__(self):
         return self.name
@@ -74,6 +77,9 @@ class StartedScyllaCluster(DummyScyllaCluster):
     # The real `node_setup` and `node_startup` install, configure and start Scylla over SSH.
     def node_setup(self, node, **_):
         """No-op stub: return without installing or configuring Scylla."""
+
+    def validate_seeds_on_node(self, node):
+        """No-op: the real check reads the node's scylla.yaml over SSH."""
 
     def node_startup(self, node, **_):
         """Marks Scylla as up on the node."""

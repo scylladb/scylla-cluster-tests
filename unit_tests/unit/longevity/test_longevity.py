@@ -17,8 +17,8 @@ LongevityTest.__test__ = False
 
 @pytest.fixture(scope="function", autouse=True)
 def fixture_mock_calls():
-    """Patch out raft validation and tester sleeps for every test."""
-    with unittest.mock.patch("sdcm.tester.validate_raft_on_nodes"), unittest.mock.patch("sdcm.tester.time.sleep"):
+    """Patch out tester sleeps for every test."""
+    with unittest.mock.patch("sdcm.tester.time.sleep"):
         yield
 
 

@@ -111,11 +111,6 @@ def test_update_seed_provider_is_noop(cassandra_cluster):
     cassandra_cluster.update_seed_provider()
 
 
-def test_validate_seeds_is_noop(cassandra_cluster):
-    """validate_seeds_on_all_nodes completes on a Cassandra cluster with nothing to validate."""
-    cassandra_cluster.validate_seeds_on_all_nodes()
-
-
 @pytest.mark.parametrize(
     "version,expected_jdk",
     [

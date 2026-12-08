@@ -228,7 +228,7 @@ from sdcm.utils.net import get_my_ip, to_inet_ntop_format
 from sdcm.utils.node import build_node_api_command
 from sdcm.utils.nvme_diagnostics import collect_all_smart_logs, install_nvme_cli, store_baseline_smart_logs
 from sdcm.utils.object_storage import backup_bucket_region, object_storage_endpoints
-from sdcm.utils.raft import get_raft_mode
+from sdcm.utils.raft import get_raft_mode, validate_raft_on_node, validate_same_raft_mode
 from sdcm.utils.remote_logger import get_system_logging_thread
 from sdcm.utils.replication_strategy_utils import DataCenterTopologyRfControl, ReplicationStrategy
 from sdcm.utils.rpm import rpm_cmd
@@ -6170,6 +6170,18 @@ def _report_dc_and_rack_to_argus(node: BaseNode) -> None:
         LOGGER.debug("Exception details:\n", exc_info=True)
 
 
+def _check_db_nodes_up_and_normal(cl_inst: "BaseScyllaCluster", node_list: list[BaseNode], timeout) -> None:
+    """Check that the DB nodes in `node_list` are UN with the same raft mode, then report their dc and rack to Argus."""
+    validate_same_raft_mode(node_list)
+    cl_inst.wait_for_nodes_up_and_normal(nodes=node_list, verification_node=node_list[0], timeout=timeout)
+    try:
+        cl_inst.read_dc_and_rack_names(nodes=node_list, verification_node=node_list[0])
+    except Exception:  # noqa: BLE001
+        LOGGER.warning("Failure reading dc/rack names from nodetool status of %s.", node_list[0])
+        LOGGER.debug("Exception details:\n", exc_info=True)
+    cl_inst.run_func_parallel(func=_report_dc_and_rack_to_argus, node_list=node_list)
+
+
 def wait_for_init_wrap(method):
     """
     Wraps wait_for_init class method.
@@ -6203,6 +6215,9 @@ def wait_for_init_wrap(method):
             exception_details = None
             try:
                 cl_inst.node_setup(_node, **setup_kwargs)
+                # a reused node's setup leaves scylla.yaml as the last run wrote it, with all of that run's seeds
+                if isinstance(cl_inst, BaseScyllaCluster) and not TestConfig.REUSE_CLUSTER:
+                    cl_inst.validate_seeds_on_node(_node)
             except Exception as ex:  # noqa: BLE001
                 exception_details = (str(ex), traceback.format_exc())
             try:
@@ -6220,6 +6235,8 @@ def wait_for_init_wrap(method):
             exception_details = None
             try:
                 cl_inst.node_startup(_node, **setup_kwargs)
+                if isinstance(cl_inst, BaseScyllaCluster):
+                    validate_raft_on_node(_node)
             except Exception as ex:  # noqa: BLE001
                 exception_details = (str(ex), traceback.format_exc())
             task_queue.put((_node, exception_details))
@@ -6317,13 +6334,7 @@ def wait_for_init_wrap(method):
                 verify_node_setup_or_startup(start_time, startup_queue, startup_results)
             # Check DB nodes for UN
             if isinstance(cl_inst, BaseScyllaCluster):
-                cl_inst.wait_for_nodes_up_and_normal(nodes=node_list, verification_node=node_list[0], timeout=timeout)
-                try:
-                    cl_inst.read_dc_and_rack_names(nodes=node_list, verification_node=node_list[0])
-                except Exception:  # noqa: BLE001
-                    LOGGER.warning("Failure reading dc/rack names from nodetool status of %s.", node_list[0])
-                    LOGGER.debug("Exception details:\n", exc_info=True)
-                cl_inst.run_func_parallel(func=_report_dc_and_rack_to_argus, node_list=node_list)
+                _check_db_nodes_up_and_normal(cl_inst, node_list, timeout)
             else:
                 # A node of another cluster type takes its rack name from the tester, which asks the DB cluster
                 # on every call, so these nodes are not asked all at once.
@@ -6554,13 +6565,16 @@ class BaseScyllaCluster:
     def non_seed_nodes(self):
         return [node for node in self.nodes if not node.is_seed]
 
-    def validate_seeds_on_all_nodes(self):
-        for node in self.nodes:
-            yaml_seeds_ips = node.extract_seeds_from_scylla_yaml()
-            for ip in yaml_seeds_ips:
-                assert ip in self.seed_nodes_addresses, (
-                    f"Wrong seed IP {ip} in the scylla.yaml on the {node.name} node. Expected {self.seed_nodes_addresses}"
-                )
+    def validate_seeds_on_node(self, node):
+        """Check that the seeds in `node`'s scylla.yaml are this cluster's seed nodes.
+
+        wait_for_init_wrap calls it in each node's setup thread, so the nodes are checked in parallel.
+        """
+        expected_seeds = set(self.seed_nodes_addresses)
+        for ip in node.extract_seeds_from_scylla_yaml():
+            assert ip in expected_seeds, (
+                f"Wrong seed IP {ip} in the scylla.yaml on the {node.name} node. Expected {sorted(expected_seeds)}"
+            )
 
     def _update_db_binary(self, new_scylla_bin, node_list, start_service=True):
         self.log.debug("User requested to update DB binary...")
@@ -7160,8 +7174,11 @@ class BaseScyllaCluster:
         )
         # simple config
         node.remoter.run(f"echo 'cluster_name: \"{self.name}\"' >> {node.offline_install_dir}/etc/scylla/scylla.yaml")
+        # the cluster's seeds, as config_setup writes them on a root install: wait_for_init_wrap validates them
+        # in this node's setup thread, before update_seed_provider rewrites them
+        seeds = ",".join(self.seed_nodes_addresses)
         node.remoter.run(
-            f"sed -ie 's/- seeds: .*/- seeds: {node.ip_address}/g' {node.offline_install_dir}/etc/scylla/scylla.yaml"
+            f"sed -ie 's/- seeds: .*/- seeds: {seeds}/g' {node.offline_install_dir}/etc/scylla/scylla.yaml"
         )
         node.remoter.run(
             f"sed -ie 's/^listen_address: .*/listen_address: {node.ip_address}/g' {node.offline_install_dir}/etc/scylla/scylla.yaml"
@@ -7223,7 +7240,7 @@ class BaseScyllaCluster:
                 self._generate_db_node_certs(node)
                 install_client_certificate(node.remoter, node.ip_address, force=True)
             # warm up raft cached_property per node to avoid rapid TLS session cycling
-            # during validate_raft_on_nodes (https://github.com/scylladb/python-driver/issues/614 workaround)
+            # during validate_raft_on_node (https://github.com/scylladb/python-driver/issues/614 workaround)
             _ = node.raft
             return
 

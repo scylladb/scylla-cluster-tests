@@ -108,9 +108,6 @@ class ClusterTesterForTests(ClusterTester):
     def argus_collect_manager_version(self):
         """No-op: the manager version is left unreported."""
 
-    def _db_post_validation(self):
-        pass
-
     def argus_get_scylla_version(self):
         """No-op: the Scylla version is left unreported."""
 
