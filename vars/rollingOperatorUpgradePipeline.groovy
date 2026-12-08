@@ -232,13 +232,11 @@ def call(Map pipelineParams) {
                                     }
                                 }
                                 stage("${phase} - Send email with result") {
-                                    catchError(stageResult: 'FAILURE') {
+                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
                                         script {
                                             wrap([$class: 'BuildUser']) {
                                                 dir('scylla-cluster-tests') {
-                                                    timeout(time: 10, unit: 'MINUTES') {
-                                                        runSendEmail(run_params, currentBuild)
-                                                    }
+                                                    runSendEmail(run_params, currentBuild)
                                                 }
                                             }
                                         }
