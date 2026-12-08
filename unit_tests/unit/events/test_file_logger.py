@@ -96,6 +96,7 @@ def _write_event_logs(events_log_dir, lines_by_file: dict[str, list[str]]) -> No
 
 
 def test_get_events_by_category_from_dir_groups_multiline_events(tmp_path) -> None:
+    """Event log files are read back as one entry per event, with traceback lines kept in their event."""
     _write_event_logs(
         tmp_path,
         {
@@ -121,6 +122,7 @@ def test_get_events_by_category_from_dir_groups_multiline_events(tmp_path) -> No
 
 
 def test_get_events_by_category_from_dir_missing_files_report_read_error(tmp_path) -> None:
+    """A missing event log file gives a read error entry instead of an exception."""
     grouped = get_events_by_category_from_dir(tmp_path)
 
     assert len(grouped["ERROR"]) == 1
