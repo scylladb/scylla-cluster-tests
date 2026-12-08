@@ -235,6 +235,7 @@ def _make_tester_params(**overrides) -> DotDict:
     return DotDict(
         {
             "region_name": "us-east-1",
+            "region_names": ["us-east-1"],
             "availability_zone": "a",
             "n_db_nodes": 1,
             **overrides,
@@ -242,11 +243,25 @@ def _make_tester_params(**overrides) -> DotDict:
     )
 
 
-def _make_tester_stub(params: dict) -> SimpleNamespace:
+def _make_tester_stub(params: dict, reuse_cluster=None) -> SimpleNamespace:
     """Build a stub with only the attributes the legacy-fallback helpers touch."""
     return SimpleNamespace(
-        params=params, log=MagicMock(), db_cluster=None, cs_db_cluster=None, loaders=None, monitors=None, credentials=[]
+        params=params,
+        log=MagicMock(),
+        db_cluster=None,
+        cs_db_cluster=None,
+        loaders=None,
+        monitors=None,
+        credentials=[],
+        test_config=SimpleNamespace(REUSE_CLUSTER=reuse_cluster, test_id=lambda: "test-id-123"),
     )
+
+
+@pytest.fixture
+def terminate_stray_test_instances():
+    """Patch the termination of the stray test instances, so that the cleanup calls no AWS API."""
+    with patch("sdcm.tester.terminate_stray_test_instances") as terminate:
+        yield terminate
 
 
 def _raise_or_none(queue):
@@ -256,6 +271,7 @@ def _raise_or_none(queue):
     return item
 
 
+@pytest.mark.usefixtures("terminate_stray_test_instances")
 def test_cleanup_destroys_existing_clusters_and_clears_credentials():
     """Legacy partial cleanup destroys the DB, loader and monitor clusters, unsets them and clears the credentials."""
     stub = _make_tester_stub(_make_tester_params())
@@ -276,6 +292,7 @@ def test_cleanup_destroys_existing_clusters_and_clears_credentials():
     assert stub.credentials == []
 
 
+@pytest.mark.usefixtures("terminate_stray_test_instances")
 def test_cleanup_skips_no_monitor_set_and_swallows_destroy_errors():
     """`NoMonitorSet` has no instances to terminate; `destroy()` failures must not propagate."""
     stub = _make_tester_stub(_make_tester_params())
@@ -289,6 +306,24 @@ def test_cleanup_skips_no_monitor_set_and_swallows_destroy_errors():
     broken.destroy.assert_called_once()
     assert stub.db_cluster is None
     assert isinstance(stub.monitors, NoMonitorSet)
+
+
+def test_cleanup_terminates_the_stray_instances_of_the_test(terminate_stray_test_instances):
+    """A failed cluster constructor leaves its started instances in no cluster attribute."""
+    stub = _make_tester_stub(_make_tester_params())
+
+    ClusterTester._cleanup_legacy_partial_aws_clusters(stub)
+
+    terminate_stray_test_instances.assert_called_once_with("test-id-123", "us-east-1")
+
+
+def test_cleanup_keeps_the_instances_of_a_reused_cluster(terminate_stray_test_instances):
+    """A reused cluster has the TestId of the test, so the cleanup must not terminate its instances."""
+    stub = _make_tester_stub(_make_tester_params(), reuse_cluster="test-id-123")
+
+    ClusterTester._cleanup_legacy_partial_aws_clusters(stub)
+
+    terminate_stray_test_instances.assert_not_called()
 
 
 @pytest.mark.parametrize(
