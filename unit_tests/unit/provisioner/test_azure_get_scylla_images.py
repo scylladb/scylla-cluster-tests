@@ -14,6 +14,7 @@
 
 import json
 import logging
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -24,6 +25,7 @@ from sdcm.provision.azure.utils import (
     get_scylla_images_private_galleries,
 )
 from sdcm.utils.azure_utils import AzureService
+from sdcm.utils.metaclasses import Singleton
 from sdcm.utils.vm_arch import VmArch
 from unit_tests.unit.provisioner.fake_azure_service import FakeAzureService
 
@@ -140,3 +142,28 @@ def test_get_image_tags_from_marketplace_urn():
     """get_image_tags derives the Scylla version and user-data format version from a marketplace URN."""
     tags = get_image_tags("scylladb1631195365807:scylladb-enterprise-vm:scylla-enterprise-vm:2026.2.5")
     assert tags == {"scylla_version": "2026.2.5", "user_data_format_version": "3"}
+
+
+PRIVATE_GALLERY_ID = (
+    "/subscriptions/sub/resourceGroups/SCYLLA-IMAGES/providers/Microsoft.Compute/galleries/scylladb_dev"
+    "/images/master-x64/versions/2026.1207.013645"
+)
+
+
+def test_get_image_tags_of_a_private_gallery_image_reads_real_azure_under_minicloud(monkeypatch):
+    """With minicloud active, private gallery tags come from real Azure: minicloud has no gallery API."""
+    monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
+    monkeypatch.setenv("SCT_CLUSTER_BACKEND", "azure")
+    monkeypatch.delenv("AZURE_ENDPOINT_URL", raising=False)
+    monkeypatch.delitem(Singleton._instances, AzureService, raising=False)
+    real = MagicMock()
+    real.compute.gallery_image_versions.get.return_value.tags = {"scylla_version": "2027.1.0~dev"}
+    monkeypatch.setattr(AzureService, "real_cloud", classmethod(lambda cls: real))
+
+    assert get_image_tags(PRIVATE_GALLERY_ID) == {"scylla_version": "2027.1.0~dev"}
+    real.compute.gallery_image_versions.get.assert_called_once_with(
+        resource_group_name="SCYLLA-IMAGES",
+        gallery_name="scylladb_dev",
+        gallery_image_name="master-x64",
+        gallery_image_version_name="2026.1207.013645",
+    )

@@ -276,11 +276,11 @@ MARKETPLACE_URN_REGEX = re.compile(
 def get_image_tags(link: str) -> dict:
     if match := IMAGE_URL_REGEX.search(link):
         params = match.groupdict()
-        azure_image: GalleryImageVersion = AzureService().compute.images.get(**params)
+        azure_image: GalleryImageVersion = AzureService.real_cloud().compute.images.get(**params)
         return azure_image.tags
     elif match := PRIVATE_GALLERY_IMAGE_URL_REGEX.search(link):
         params = match.groupdict()
-        azure_image: GalleryImageVersion = AzureService().compute.gallery_image_versions.get(**params)
+        azure_image: GalleryImageVersion = AzureService.real_cloud().compute.gallery_image_versions.get(**params)
         return azure_image.tags
     elif match := COMMUNITY_IMAGE_URL_REGEX.search(link):
         params = match.groupdict()
