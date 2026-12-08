@@ -47,6 +47,18 @@ EOF
     exit 1
 }
 
+# SCT-1335: a new SCT runner was seen refusing the SSH key for one connection. An empty `id -G` then
+# starts the container without the docker group, and sct.py fails minutes later on the Docker socket.
+function runner_id () {
+    local out attempt
+    for attempt in 1 2 3 4 5; do
+        out=$(${RUNNER_CMD} id "$@") && [[ -n "${out}" ]] && { echo "${out}"; return 0; }
+        [[ ${attempt} -lt 5 ]] && echo "Failed to run 'id $*' on the SCT runner, retrying in 5s..." 1>&2 && sleep 5
+    done
+    echo "Unable to run 'id $*' on the SCT runner after 5 attempts - aborting." 1>&2
+    return 1
+}
+
 export SCT_TEST_ID=${SCT_TEST_ID:-$(uuidgen)}
 export GIT_USER_EMAIL=$(git config --get user.email)
 
@@ -534,7 +546,8 @@ if [[ -n "$RUNNER_IP" ]]; then
     HOST_NAME="ip-${RUNNER_IP//./-}"
     RUNNER_CMD="ssh -o StrictHostKeyChecking=no ubuntu@${RUNNER_SSH_HOST}"
     if [ -z "$HYDRA_DRY_RUN" ]; then
-        USER_ID=$(${RUNNER_CMD} id -u):$(${RUNNER_CMD} id -g)
+        RUNNER_UID=$(runner_id -u) && RUNNER_GID=$(runner_id -g) || exit 1
+        USER_ID="${RUNNER_UID}:${RUNNER_GID}"
     else
         USER_ID=1000:1000
     fi
@@ -542,7 +555,8 @@ if [[ -n "$RUNNER_IP" ]]; then
 fi
 
 if [ -z "${DOCKER_GROUP_ARGS[@]}" ]; then
-    for gid in $(${RUNNER_CMD} id -G); do
+    RUNNER_GIDS=$(runner_id -G) || exit 1
+    for gid in ${RUNNER_GIDS}; do
         DOCKER_GROUP_ARGS+=(--group-add "$gid")
     done
 fi
