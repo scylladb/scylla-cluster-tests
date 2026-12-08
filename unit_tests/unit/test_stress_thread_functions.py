@@ -365,6 +365,7 @@ def test_extract_gemini_seed(gemini_cmd, expected_seed):
     ),
 )
 def test_docker_based_stress_thread_timeouts_cap_extension(timeout, hard_timeout, soft_timeout):
+    """Extends the hard and soft timeouts by 10% and 5% of the timeout, capped at 900s and 450s."""
     stress_thread = DockerBasedStressThread(
         loader_set=None, stress_cmd="", timeout=timeout, params={"cluster_backend": "docker"}
     )
