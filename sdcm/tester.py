@@ -96,6 +96,7 @@ from sdcm.provision.aws.region_fallback import (
     restore_region,
     switch_region,
 )
+from sdcm.provision.aws.utils import terminate_stray_test_instances
 from sdcm.kafka.kafka_cluster import LocalKafkaCluster
 from sdcm.provision.aws.emr_provisioner import EmrClusterProvisioner, ensure_emr_roles
 from sdcm.spark_migrator import build_spark4_bootstrap_actions
@@ -2115,6 +2116,12 @@ class ClusterTester(unittest.TestCase):
             with contextlib.suppress(Exception):
                 cluster.destroy()
             setattr(self, attr, None)
+
+        # A failed cluster constructor leaves its started instances in no cluster attribute. The next
+        # attempt would find them by their tags. A reused cluster has the same TestId, so keep it.
+        if not self.test_config.REUSE_CLUSTER:
+            for region in self.params.region_names:
+                terminate_stray_test_instances(self.test_config.test_id(), region)
 
         self.credentials = []
 

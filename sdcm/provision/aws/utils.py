@@ -439,6 +439,13 @@ def cleanup_abandoned_region(test_id: str, region: str) -> None:
     except Exception as exc:  # noqa: BLE001
         LOGGER.warning("Abandoned-region belt: failed to cancel capacity reservations for %s: %s", test_id, exc)
 
+    terminate_stray_test_instances(test_id, region)
+
+
+def terminate_stray_test_instances(test_id: str, region: str) -> None:
+    """Terminate the instances tagged with `test_id` in `region`, except the SCT runner. Never raise."""
+    if not test_id:
+        return
     try:
         instances = list_instances_aws(tags_dict={"TestId": test_id}, region_name=region, group_as_region=True).get(
             region, []
@@ -451,12 +458,7 @@ def cleanup_abandoned_region(test_id: str, region: str) -> None:
 
         if not instance_ids:
             return
-        LOGGER.info(
-            "Abandoned-region belt: terminating %d stray instance(s) in %s: %s",
-            len(instance_ids),
-            region,
-            instance_ids,
-        )
+        LOGGER.info("Terminating %d stray instance(s) in %s: %s", len(instance_ids), region, instance_ids)
         ec2_clients[region].terminate_instances(InstanceIds=instance_ids)
     except Exception as exc:  # noqa: BLE001
-        LOGGER.warning("Abandoned-region belt: failed to terminate stray instances in %s: %s", region, exc)
+        LOGGER.warning("Failed to terminate stray instances in %s: %s", region, exc)
