@@ -487,7 +487,7 @@ def call(Map pipelineParams) {
             stage("Send email with result") {
                 steps {
                     script {
-                        runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+                        nonFatalStep('SUCCESS', 10) {
                             wrap([$class: 'BuildUser']) {
                                 dir('scylla-cluster-tests') {
                                     runSendEmail(params, currentBuild)
@@ -560,7 +560,7 @@ def call(Map pipelineParams) {
                         }
                     }
                     if (!completed_stages['send_email']) {
-                        runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+                        nonFatalStep('SUCCESS', 10) {
                             script {
                                 wrap([$class: 'BuildUser']) {
                                     dir('scylla-cluster-tests') {

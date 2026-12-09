@@ -357,7 +357,7 @@ def call(Map pipelineParams) {
                                                     }
                                                 }
                                                 stage("Send email for Upgrade from ${base_version}") {
-                                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+                                                    nonFatalStep('SUCCESS', 10) {
                                                         wrap([$class: 'BuildUser']) {
                                                             dir('scylla-cluster-tests') {
                                                                 runSendEmail(params_mapping[base_version], currentBuild)
@@ -431,7 +431,7 @@ def call(Map pipelineParams) {
                                                     }
                                                 }
                                                 if (!completed_stages[base_version]['send_email']) {
-                                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+                                                    nonFatalStep('SUCCESS', 10) {
                                                         script {
                                                             wrap([$class: 'BuildUser']) {
                                                                 dir('scylla-cluster-tests') {
