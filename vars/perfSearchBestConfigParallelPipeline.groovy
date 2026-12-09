@@ -385,6 +385,7 @@ def call(Map pipelineParams) {
                                         }
                                         stage("Send email for ${sub_test}") {
 <<<<<<< HEAD
+<<<<<<< HEAD
                                             def email_recipients = groovy.json.JsonOutput.toJson(params.email_recipients)
                                             catchError(stageResult: 'FAILURE') {
 ||||||| parent of dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
@@ -392,6 +393,11 @@ def call(Map pipelineParams) {
 =======
                                             runWithSpotRetry.cleanupStep('SUCCESS', 10) {
 >>>>>>> dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
+||||||| parent of e188afcce (refactor(jenkins): move cleanupStep out of runWithSpotRetry as nonFatalStep)
+                                            runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+=======
+                                            nonFatalStep('SUCCESS', 10) {
+>>>>>>> e188afcce (refactor(jenkins): move cleanupStep out of runWithSpotRetry as nonFatalStep)
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
                                                         runSendEmail(params, currentBuild)
