@@ -365,10 +365,18 @@ class MinicloudVersionReporter(ToolReporterBase):
 
     TOOL_NAME = "minicloud"
 
-    def __init__(self, version: str, revision_id: str = "", image: str = "", argus_client: ArgusSCTClient = None):
+    def __init__(
+        self,
+        version: str,
+        revision_id: str = "",
+        date: str = "",
+        image: str = "",
+        argus_client: ArgusSCTClient = None,
+    ):
         super().__init__(None, "", argus_client)
         self.version = version
         self.revision_id = revision_id or None
+        self.date = date or None
         self.additional_data = image or None
 
     def _collect_version_info(self) -> None:
