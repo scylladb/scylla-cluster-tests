@@ -419,10 +419,7 @@ class YcsbStressThread(DockerBasedStressThread):
             docker_network = self.params.get("docker_network")
             use_dns_routing = self.params.get("alternator_use_dns_routing")
             dns_options, cpu_options = "", ""
-            # EXPERIMENT (do not merge): always run YCSB on the Docker bridge network (with NAT),
-            # even without DNS routing, to test whether NAT alone causes the 1 s / 3 s stalls.
-            network_options = ""
-            LOGGER.info("EXPERIMENT: YCSB container on bridge network (host networking disabled)")
+            network_options = "--network=host" if not use_dns_routing and not docker_network else ""
             if self.stress_num > 1:
                 cpu_options = f'--cpuset-cpus="{cpu_idx}"'
             if use_dns_routing:
