@@ -11,6 +11,7 @@
 #
 # Copyright (c) 2022 ScyllaDB
 
+import logging
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -171,20 +172,17 @@ def test_collector_tracks_critical_failures(test_id, tmp_path_factory, monkeypat
     assert "Failed to collect critical SCT runner logs" in error_msg
 
 
-def test_schema_log_collector_is_tracked_as_critical(tmp_path):
-    """Test that SchemaLogCollector (subclass of BaseSCTLogCollector) is tracked as critical."""
-    test_id = str(uuid.uuid4())
+def test_schema_log_collector_does_not_raise_when_no_schema_dump(tmp_path, caplog):
+    """A run whose DB nodes never became ready has no schema dump; that must not fail collection or log an error."""
     storage_dir = tmp_path / "storage"
     storage_dir.mkdir()
 
     collector = SchemaLogCollector(
-        nodes=[], test_id=test_id, storage_dir=str(storage_dir), params={"cluster_backend": "fake"}
+        nodes=[], test_id=str(uuid.uuid4()), storage_dir=str(storage_dir), params={"cluster_backend": "fake"}
     )
 
-    # SchemaLogCollector should also raise FileNotFoundError when no local files exist
-    # since it inherits from BaseSCTLogCollector
-    with pytest.raises(FileNotFoundError, match="No local files found for schema-logs"):
-        collector.collect_logs(local_search_path=str(tmp_path))
+    assert collector.collect_logs(local_search_path=str(tmp_path)) == []
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
 
 
 def test_failure_statistics_collector_does_not_raise_when_no_files(tmp_path):
