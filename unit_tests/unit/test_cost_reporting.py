@@ -197,8 +197,8 @@ def test_cleanup_reads_the_node_type_from_lowercased_gce_labels():
 
 @pytest.mark.parametrize(
     "tags, started_at",
-    [({"NodeType": "loader"}, START), (price_tags(_rate(1.0)), None)],
-    ids=["created-before-price-tags", "no-launch-time"],
+    [({"NodeType": "loader"}, START), (price_tags(_rate(1.0)), None), (price_tags(_rate(1.0)), "")],
+    ids=["created-before-price-tags", "no-launch-time", "empty-gce-launch-time"],
 )
 def test_cleanup_sends_nothing_it_cannot_price(tags, started_at):
     """An instance without price tags or without a launch time yields no cost item."""
