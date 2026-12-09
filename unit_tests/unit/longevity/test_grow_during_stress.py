@@ -19,7 +19,6 @@ which every other `cluster_target_size` user keeps.
 """
 
 import threading
-from concurrent.futures import Future
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -27,30 +26,13 @@ import pytest
 
 from longevity_test import LongevityTest
 from sdcm.sct_events import Severity
+from unit_tests.unit.longevity.fake_longevity import StubbedLongevityTest, stress_thread
 
-LongevityTest.__test__ = False
 
-
-class _OrderRecordingLongevityTest(LongevityTest):
-    def __init__(self, params):  # skip the full ClusterTester.__init__
-        self.params = params
-        self.calls = []
-        self.partitions_attrs = None
-        self.validate_large_collections = False
-        self.db_cluster = MagicMock()
+class _OrderRecordingLongevityTest(StubbedLongevityTest):
+    def __init__(self, params):
+        super().__init__(params)
         self.db_cluster.start_nemesis.side_effect = lambda: self.calls.append("nemesis")
-        for name in (
-            "get_nemesis_class",
-            "download_artifacts_from_s3",
-            "pre_create_alternator_tables",
-            "run_pre_create_keyspace",
-            "run_pre_create_schema",
-            "kafka_configure",
-            "verify_stress_thread",
-        ):
-            setattr(self, name, MagicMock())
-        self._get_scan_operation_params = MagicMock(return_value=None)
-        self._get_tombstone_gc_verification_params = MagicMock(return_value=None)
 
     def run_prepare_write_cmd(self):
         self.calls.append("prepare")
@@ -191,14 +173,6 @@ def test_nodes_that_a_nemesis_adds_for_a_while_are_not_counted_as_growth(monkeyp
 # ------------------------------------------------------------------ re-running stress_cmd during growth
 
 
-def _stress_thread(done: bool = True, failed: bool = False) -> SimpleNamespace:
-    """A stand-in for a stress thread: `results_futures` is waited for, and `failed` is what its verification finds."""
-    future = Future()
-    if done:
-        future.set_result(None)
-    return SimpleNamespace(results_futures=[future], failed=failed)
-
-
 def _finish_shortly_after(thread: SimpleNamespace, event: threading.Event) -> None:
     """End `thread` shortly after `event` is set, so that what the event reports is already done by then."""
 
@@ -218,11 +192,10 @@ class _TestStopped(BaseException):
     """What a critical event raises in the main thread of the test (`CriticalTestFailure`)."""
 
 
-class _RoundsLongevityTest(LongevityTest):
-    def __init__(self, grow, make_round):  # skip the full ClusterTester.__init__
-        self.params = {"stress_cmd": ["cassandra-stress write duration=1m"]}
+class _RoundsLongevityTest(StubbedLongevityTest):
+    def __init__(self, grow, make_round):
+        super().__init__({"stress_cmd": ["cassandra-stress write duration=1m"]})
         self.rounds = 0
-        self.log = MagicMock()
         self._grow = grow
         self._make_round = make_round
 
@@ -238,7 +211,7 @@ class _RoundsLongevityTest(LongevityTest):
     def verify_stress_thread(self, thread_pool, error_handler=None):
         if thread_pool.failed is _TestStopped:
             raise _TestStopped
-        return not thread_pool.failed
+        return super().verify_stress_thread(thread_pool)
 
 
 @pytest.fixture(autouse=True)
@@ -259,8 +232,8 @@ def error_event(monkeypatch):
 def test_stress_is_run_again_until_the_growth_finishes_and_once_more_after_it():
     """stress_cmd re-runs while the growth lasts, then once more on the full-size cluster."""
     third_round_started, growth_returned = threading.Event(), threading.Event()
-    round_that_outlives_the_growth = _stress_thread(done=False)
-    round_on_the_full_size_cluster = _stress_thread()
+    round_that_outlives_the_growth = stress_thread(ended=False)
+    round_on_the_full_size_cluster = stress_thread()
 
     def grow():
         third_round_started.wait(timeout=10)  # the growth outlasts two re-runs of stress_cmd
@@ -268,7 +241,7 @@ def test_stress_is_run_again_until_the_growth_finishes_and_once_more_after_it():
 
     def make_round(number):
         if number == 1:
-            return _stress_thread()
+            return stress_thread()
         if number == 2:
             third_round_started.set()
             _finish_shortly_after(round_that_outlives_the_growth, growth_returned)
@@ -278,7 +251,7 @@ def test_stress_is_run_again_until_the_growth_finishes_and_once_more_after_it():
         return _no_rerun_expected(number)
 
     test = _RoundsLongevityTest(grow, make_round)
-    first_round = [_stress_thread()]
+    first_round = [stress_thread()]
     stress_queue = list(first_round)
 
     test._grow_cluster_under_stress(stress_queue, first_round, keyspace_num=1)
@@ -292,11 +265,11 @@ def test_stress_is_run_again_until_the_growth_finishes_and_once_more_after_it():
 def test_only_one_round_is_run_after_the_growth_finished():
     """A stress round outliving the growth is followed by exactly one round on the full-size cluster."""
     growth_returned = threading.Event()
-    first_round = [_stress_thread(done=False)]
+    first_round = [stress_thread(ended=False)]
     _finish_shortly_after(first_round[0], growth_returned)
 
     def make_round(number):
-        return _stress_thread() if number == 1 else _no_rerun_expected(number)
+        return stress_thread() if number == 1 else _no_rerun_expected(number)
 
     test = _RoundsLongevityTest(growth_returned.set, make_round)
 
@@ -316,11 +289,11 @@ def test_stress_is_not_run_again_after_a_round_failed(error_event, healthy_round
 
     def make_round(number):
         if number <= healthy_rounds:
-            return _stress_thread(failed=number == healthy_rounds)
+            return stress_thread(failed=number == healthy_rounds)
         return _no_rerun_expected(number)
 
     test = _RoundsLongevityTest(grow, make_round)
-    first_round = [_stress_thread(failed=healthy_rounds == 0)]
+    first_round = [stress_thread(failed=healthy_rounds == 0)]
     stress_queue = list(first_round)
 
     test._grow_cluster_under_stress(stress_queue, first_round, keyspace_num=1)
@@ -335,7 +308,7 @@ def test_stress_is_not_run_again_after_a_round_failed(error_event, healthy_round
 def test_no_round_is_run_on_the_full_size_cluster_after_a_failed_round(error_event):
     """A failed round running when the growth ends publishes an ERROR event and skips the full-size round."""
     growth_returned = threading.Event()
-    first_round = [_stress_thread(done=False, failed=True)]
+    first_round = [stress_thread(ended=False, failed=True)]
     _finish_shortly_after(first_round[0], growth_returned)
     test = _RoundsLongevityTest(growth_returned.set, make_round=_no_rerun_expected)
 
@@ -348,7 +321,7 @@ def test_no_round_is_run_on_the_full_size_cluster_after_a_failed_round(error_eve
 def test_growth_failure_is_raised_once_the_running_round_ends():
     """A growth failure is raised after the running stress round ends."""
     growth_returned = threading.Event()
-    first_round = [_stress_thread(done=False)]
+    first_round = [stress_thread(ended=False)]
     _finish_shortly_after(first_round[0], growth_returned)
 
     def grow():
@@ -387,7 +360,7 @@ def test_stopped_test_does_not_wait_for_the_bootstrap_of_a_batch():
         growth_ended.set()
 
     test = _RoundsLongevityTest(grow, make_round=_no_rerun_expected)
-    first_round = [_stress_thread(failed=_TestStopped)]  # the test is stopped while the growth is still running
+    first_round = [stress_thread(failed=_TestStopped)]  # the test is stopped while the growth is still running
 
     with pytest.raises(_TestStopped):
         test._grow_cluster_under_stress(list(first_round), first_round, keyspace_num=1)
@@ -412,7 +385,7 @@ def test_stopped_test_waits_for_the_batch_that_is_being_created():
             batch_created.set()
 
     test = _RoundsLongevityTest(grow, make_round=_no_rerun_expected)
-    first_round = [_stress_thread(done=False, failed=_TestStopped)]
+    first_round = [stress_thread(ended=False, failed=_TestStopped)]
     _finish_shortly_after(first_round[0], creating_batch)  # the test is stopped while the batch is being created
 
     with pytest.raises(_TestStopped):
@@ -434,7 +407,7 @@ def test_stopped_test_gives_up_on_a_batch_that_takes_too_long_to_create(monkeypa
             batch_can_end.wait(timeout=10)
 
     test = _RoundsLongevityTest(grow, make_round=_no_rerun_expected)
-    first_round = [_stress_thread(done=False, failed=_TestStopped)]
+    first_round = [stress_thread(ended=False, failed=_TestStopped)]
     _finish_shortly_after(first_round[0], creating_batch)
 
     try:

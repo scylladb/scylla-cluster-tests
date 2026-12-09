@@ -1355,6 +1355,9 @@ class ClusterTester(unittest.TestCase):
         self._results = []
         self.status = "RUNNING"
         self.start_time = time.time()
+        # `start_time` is set again when the setup ends, for the timeout of the test. This one stays: the
+        # Jenkins stage that runs the test counts test_duration from here.
+        self.setup_start_time = self.start_time
         self.teardown_started = False
         self._init_params()
         if is_minicloud_active(self.params):
