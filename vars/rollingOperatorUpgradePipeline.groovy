@@ -236,15 +236,9 @@ def call(Map pipelineParams) {
                                     }
                                 }
                                 stage("${phase} - Send email with result") {
-                                    catchError(stageResult: 'FAILURE') {
-                                        script {
-                                            wrap([$class: 'BuildUser']) {
-                                                dir('scylla-cluster-tests') {
-                                                    timeout(time: 10, unit: 'MINUTES') {
-                                                        runSendEmail(run_params, currentBuild)
-                                                    }
-                                                }
-                                            }
+                                    wrap([$class: 'BuildUser']) {
+                                        dir('scylla-cluster-tests') {
+                                            sendResultEmail(run_params, currentBuild)
                                         }
                                     }
                                 }
