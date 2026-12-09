@@ -232,7 +232,7 @@ def call(Map pipelineParams) {
                                     }
                                 }
                                 stage("${phase} - Send email with result") {
-                                    runWithSpotRetry.cleanupStep('SUCCESS', 10) {
+                                    nonFatalStep('SUCCESS', 10) {
                                         script {
                                             wrap([$class: 'BuildUser']) {
                                                 dir('scylla-cluster-tests') {
