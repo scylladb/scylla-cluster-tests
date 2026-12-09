@@ -179,6 +179,12 @@ cmd_recommit() {
 cmd_push() {
     local remote="${1:?Remote required (e.g. origin)}"
     local branch="${2:?Branch name required}"
+    # GitHub sometimes answers "! [remote rejected] ... (failed)" with no reason, seen when
+    # two parallel runs pushed to the bot fork within 100 ms. Retry once; the lease still
+    # guards the branch, and a push that did land reports "up to date" on the retry.
+    git push --force-with-lease "$remote" "HEAD:$branch" && return
+    echo "Push failed; retrying once in 5s..."
+    sleep 5
     git push --force-with-lease "$remote" "HEAD:$branch"
 }
 
