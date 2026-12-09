@@ -200,16 +200,6 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-scylladb$"
     },
     {
-      "description": "The spresso image tag is a template that helm-values cannot read. The custom.regex manager tracks it",
-      "matchManagers": [
-        "helm-values"
-      ],
-      "matchPackageNames": [
-        "scylladb/spresso"
-      ],
-      "enabled": false
-    },
-    {
       "description": "Open PRs for Docker Hub image updates immediately as they appear",
       "matchDatasources": [
         "docker"
@@ -218,6 +208,16 @@
         "at any time"
       ],
       "enabled": true
+    },
+    {
+      "description": "The spresso image tag is a template that helm-values cannot read. The custom.regex manager tracks it",
+      "matchManagers": [
+        "helm-values"
+      ],
+      "matchPackageNames": [
+        "scylladb/spresso"
+      ],
+      "enabled": false
     },
     {
       "description": "uv bumps change the hydra image, and the image build re-locks uv.lock with the new uv",
