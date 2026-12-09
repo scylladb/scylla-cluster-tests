@@ -12,6 +12,7 @@ from sdcm.db_stats import PrometheusDBStats
 from sdcm.utils import perf_step_metrics
 from sdcm.utils.perf_step_metrics import (
     ALL_STEP_METRICS,
+    CACHE_ROW_HIT_RATE_QUERY,
     CPU_QUERY,
     DISK_QUEUE_DEPTH_QUERY,
     DISK_READ_LATENCY_QUERY,
@@ -19,10 +20,15 @@ from sdcm.utils.perf_step_metrics import (
     DISK_WRITE_IOPS_QUERY,
     PROMETHEUS_REQUEST_TIMEOUT_SEC,
     REACTOR_UTILIZATION_QUERY,
+    READ_TIMEOUTS_QUERY,
+    SCYLLA_IO_CLASSES,
     STEP_DISK_METRICS,
     STEP_METRIC_COLUMNS,
     STEP_METRICS,
+    STEP_SCYLLA_METRICS,
     STEP_TAIL_SEC,
+    WRITE_TIMEOUTS_QUERY,
+    StepMetric,
     StepMetricsQuerySkipped,
     StepWindow,
     capping_node_average,
@@ -129,7 +135,7 @@ def test_series_average_ignores_nan_samples():
 
 
 def test_capping_node_average_gives_the_busiest_node_average():
-    """Per role, the busiest node's average is given, and None for a role without nodes."""
+    """Per role, the busiest node's average is given with max, the lowest node's with min."""
     roles = {"10.0.0.1": "db", "10.0.0.2": "db", "10.0.1.1": "loader"}
     data = [
         series("10.0.0.1:9100", 40, 60),  # average 50
@@ -140,6 +146,30 @@ def test_capping_node_average_gives_the_busiest_node_average():
     assert capping_node_average(data, roles, "db") == 90
     assert capping_node_average(data, roles, "loader") == 100
     assert capping_node_average(data, roles, "monitor") is None
+    # 'min': the node with the lowest average, for a metric whose low value is the problem
+    assert capping_node_average(data, roles, "db", aggregation="min") == 50
+    assert capping_node_average(data, roles, "monitor", aggregation="min") is None
+
+
+def test_step_metric_takes_only_max_or_min():
+    """A step metric's column ends with its aggregation, and only max or min is accepted."""
+    assert StepMetric(column="Hit rate", query="q", role="db", aggregation="min").result_column == "Hit rate min"
+    with pytest.raises(ValueError, match="aggregation 'avg'"):
+        StepMetric(column="Hit rate", query="q", role="db", aggregation="avg")
+
+
+def test_collect_step_metrics_gives_the_lowest_cache_hit_rate():
+    """The cache row hit rate is the lowest node's, the node that reads from disk."""
+    roles = {"10.0.0.1": "db", "10.0.0.2": "db"}
+    prometheus = FakePrometheus({CACHE_ROW_HIT_RATE_QUERY: [series("10.0.0.1", 99.5), series("10.0.0.2", 71.234)]})
+
+    metrics, failures = collect_step_metrics(
+        prometheus=prometheus, window=StepWindow(0, 600, True), roles=roles, metrics=STEP_SCYLLA_METRICS
+    )
+
+    # The node that reads from disk holds the step's P99: max would hide it
+    assert failures == {}
+    assert metrics == {"Cache row hit rate min": 71.23}
 
 
 def test_collect_step_metrics_queries_each_query_once_over_the_window():
@@ -267,6 +297,54 @@ def test_collect_step_metrics_rounds_each_disk_metric_by_its_digits():
     assert all("[600s]" in query and "${window}" not in query for query, _, _ in prometheus.calls)
 
 
+def test_io_wait_class_groups_cover_every_class_once():
+    """Every Scylla I/O class falls in exactly one I/O wait group."""
+    groups = {
+        group: re.fullmatch(r'class(=~|!~|=)"(.+)"', class_filter).groups()
+        for group, class_filter in SCYLLA_IO_CLASSES.items()
+    }
+
+    def groups_of(io_class):
+        matched = []
+        for group, (op, pattern) in groups.items():
+            hit = re.fullmatch(pattern, io_class) is not None
+            if hit != (op == "!~"):
+                matched.append(group)
+        return matched
+
+    # The classes seen on 2026.x, and user service levels: each falls in exactly one group
+    assert groups_of("sl:default") == ["queries"]
+    assert groups_of("sl:driver") == ["queries"]
+    assert groups_of("sl:sl500_reads") == ["queries"]
+    assert groups_of("commitlog") == ["commitlog"]
+    assert groups_of("schema_commitlog") == ["commitlog"]
+    assert groups_of("memtable") == ["memtable"]
+    assert groups_of("compaction") == ["compaction"]
+    for io_class in ("main", "streaming", "gossip", "background_reclaim"):
+        assert groups_of(io_class) == ["other"]
+
+
+def test_scylla_queries_use_the_data_disk_io_group_and_zero_missing_timeouts():
+    """The I/O wait queries use the data disk, and a missing timeout counter counts 0."""
+    for metric in STEP_SCYLLA_METRICS:
+        assert metric.role == "db"
+        if metric.column.startswith("I/O wait"):
+            assert metric.query.count('mountpoint="/var/lib/scylla"') == 2
+    # Scylla exports the timeout counters only after the first timeout
+    assert " or 0 * avg by (instance) (scylla_reactor_utilization)" in READ_TIMEOUTS_QUERY
+
+
+@pytest.mark.parametrize("query", [READ_TIMEOUTS_QUERY, WRITE_TIMEOUTS_QUERY])
+def test_timeout_queries_count_the_first_timeouts(query):
+    """The timeout queries count the counter's first value, which increase() misses."""
+    counter = re.search(r"clamp_min\((\S+) - ", query).group(1)
+    # increase() would miss the counter's first value: the series appears already above 0
+    assert "increase(" not in query
+    # The value at the window's end minus the one at its start, 0 for a series not there yet
+    assert f"clamp_min({counter} - ({counter} offset ${{window}}s or 0 * {counter}), 0)" in query
+    assert counter.startswith("scylla_storage_proxy_coordinator_") and counter.endswith("_timeouts")
+
+
 MONITOR = SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])
 
 
@@ -323,19 +401,20 @@ def test_step_resource_usage_gives_the_busiest_node_values_over_the_step_window(
         {
             CPU_QUERY: [series("10.0.0.1:9100", 97), series("10.0.1.1:9100", 30)],
             DISK_WRITE_IOPS_QUERY: [series("10.0.0.1:9100", 20000)],
+            READ_TIMEOUTS_QUERY: [series("10.0.0.1", 0)],
         }
     )
     use_prometheus(monkeypatch, prometheus)
 
     metrics = step_resource_usage(fake_test(monitors=MONITOR))
 
-    # The values of all the metrics, CPU and disk, for the step's latency table
-    assert metrics == {"DB CPU max": 97, "Loader CPU max": 30, "Disk write IOPS max": 20000}
+    # The values of all the metrics, CPU, disk and Scylla internals, for the step's latency table
+    assert metrics == {"DB CPU max": 97, "Loader CPU max": 30, "Disk write IOPS max": 20000, "Read timeouts max": 0}
     window_end = 1800 - STEP_TAIL_SEC
     assert {call[1:] for call in prometheus.calls} == {(window_end, window_end)}
-    # Every query spans the window
+    # Every query spans the window: a range of it, or the offset of its start
     window = window_end - 180
-    assert all(f"[{window}s]" in call[0] for call in prometheus.calls)
+    assert all(f"[{window}s]" in call[0] or f"offset {window}s" in call[0] for call in prometheus.calls)
 
 
 def test_step_resource_usage_of_a_load_that_did_not_end_ends_now(monkeypatch):
@@ -473,10 +552,13 @@ def test_step_metric_columns_are_the_capping_node_value_of_every_metric():
     """The step metric columns are the capping node's value of every metric, each with its unit."""
     units = {column.name: column.unit for column in STEP_METRIC_COLUMNS}
     assert list(units) == [metric.result_column for metric in ALL_STEP_METRICS]
-    assert all(name.endswith(" max") for name in units)
+    # The lowest node for the cache hit rate, the highest for the others
+    assert [name for name in units if not name.endswith(" max")] == ["Cache row hit rate min"]
     assert len(set(units)) == len(ALL_STEP_METRICS)  # no metric shares a column
     assert units["DB reactor utilization max"] == "%"
     assert units["Disk write IOPS max"] == "ops/s"
+    assert units["I/O wait queries max"] == "ms"
+    assert units["Write timeouts max"] == ""
 
 
 def test_run_step_records_the_load_time_without_the_decorator_work(monkeypatch):

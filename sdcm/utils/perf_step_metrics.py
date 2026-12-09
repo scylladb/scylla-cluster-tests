@@ -10,14 +10,16 @@
 # See LICENSE for more details.
 #
 # Copyright (c) 2026 ScyllaDB
-"""Per-step resource usage and disk usage of the perf steps tests, from the monitor's Prometheus, for Argus.
+"""Per-step resource usage, disk usage and Scylla internals of the perf steps tests, from the monitor's Prometheus, for Argus.
 
 For each step, every query below gives each node's average over the step's window, and every node
 role (DB, loader) reports the average of the node that caps the step, not a single-sample spike:
-the busiest node ('<metric> max'). The values are columns of the step's latency table,
+the highest one, the busiest node ('<metric> max'), or the lowest one for a metric whose low value
+is the problem, the cache hit rate ('<metric> min'). The values are columns of the step's latency table,
 next to its P99 latency and throughput. They tell a step capped by the loaders (loader CPU near
-100%) from one capped by Scylla (reactor utilization near 100%), and whether Scylla's data disk is the
-limit.
+100%) from one capped by Scylla (reactor utilization near 100%), whether Scylla's data disk is the
+limit, and where Scylla waits: on its I/O queues, on memory for writes, or on timeouts and cache
+misses.
 """
 
 import logging
@@ -25,7 +27,7 @@ import statistics
 import time
 import urllib.parse
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, Literal
 
 import requests
 
@@ -46,6 +48,8 @@ PROMETHEUS_REQUEST_TIMEOUT_SEC = 30
 STEP_METRICS_TIME_LIMIT_SEC = 180
 # The errors of a monitor that can't be reached: no more queries are sent to it
 MONITOR_UNREACHABLE_ERRORS = (requests.ConnectionError, requests.Timeout)
+# How a metric picks the node that caps the step from the per-node averages
+NODE_AGGREGATIONS = {"max": max, "min": min}
 
 
 class StepMetricsQuerySkipped(Exception):
@@ -92,21 +96,77 @@ DISK_WRITE_LATENCY_QUERY = (
     f"/ {data_disk_rate('node_disk_writes_completed_total')}"
 )
 
+# Scylla's I/O queue wait per request, of a group of I/O classes, on the data disk: the time the
+# requests spent in the queue over their count. A node whose classes did no I/O in the window has
+# no value (0/0). Scylla's other I/O group, with an empty mountpoint, is left out.
+SCYLLA_IO_CLASSES = {
+    # Every service level ('sl:default', 'sl:driver', 'sl:<user service level>'), so the columns
+    # stay the same whatever service levels a test creates
+    "queries": 'class=~"sl:.*"',
+    "commitlog": 'class=~"commitlog|schema_commitlog"',
+    "memtable": 'class="memtable"',
+    "compaction": 'class="compaction"',
+    "other": 'class!~"sl:.*|commitlog|schema_commitlog|memtable|compaction"',
+}
+
+
+def io_queue_wait_query(class_filter: str) -> str:
+    labels = f'mountpoint="/var/lib/scylla", {class_filter}'
+    return (
+        f"1000 * sum by (instance) (rate(scylla_io_queue_total_delay_sec{{{labels}}}[${{window}}s])) "
+        f"/ sum by (instance) (rate(scylla_io_queue_total_operations{{{labels}}}[${{window}}s]))"
+    )
+
+
+def counter_delta_or_zero(counter: str) -> str:
+    """Each DB node's count of a counter in the window: its value at the end minus its value at the start.
+
+    Scylla exports the timeout counters only after the first timeout (set_skip_when_empty), so their
+    series start above 0. increase() never counts that first value, and has no value for a series
+    with one sample in the window: the step where the timeouts start would show too few or none. A
+    series that didn't exist at the window's start counts from 0. A counter reset in the window (a
+    Scylla restart) is clamped to 0, not counted. A node without the counter gets a 0 from a series
+    every DB node has.
+    """
+    return (
+        f"sum by (instance) (clamp_min({counter} - ({counter} offset ${{window}}s or 0 * {counter}), 0)) "
+        "or 0 * avg by (instance) (scylla_reactor_utilization)"
+    )
+
+
+# Writes that waited for the memtables' dirty memory to drop below its limit
+BLOCKED_WRITES_QUERY = "sum by (instance) (increase(scylla_database_requests_blocked_memory[${window}s]))"
+READ_TIMEOUTS_QUERY = counter_delta_or_zero("scylla_storage_proxy_coordinator_read_timeouts")
+WRITE_TIMEOUTS_QUERY = counter_delta_or_zero("scylla_storage_proxy_coordinator_write_timeouts")
+CACHE_ROW_HIT_RATE_QUERY = (
+    "100 * sum by (instance) (rate(scylla_cache_row_hits[${window}s])) / (sum by (instance) "
+    "(rate(scylla_cache_row_hits[${window}s])) + sum by (instance) (rate(scylla_cache_row_misses[${window}s])))"
+)
+
 
 @dataclass(frozen=True)
 class StepMetric:
-    """One value per step, of the busiest node with 'role', the one that caps it, in the column '<column> max'."""
+    """One value per step, of the node with 'role' that caps it, in the column '<column> <aggregation>'.
+
+    'max' takes the highest node average, the busiest node; 'min' the lowest, for a metric whose low
+    value is the problem.
+    """
 
     column: str
     query: str
     role: str
     unit: str = "%"
     digits: int = 1  # rounding of the values
+    aggregation: Literal["max", "min"] = "max"
+
+    def __post_init__(self):
+        if self.aggregation not in NODE_AGGREGATIONS:
+            raise ValueError(f"{self.column}: aggregation '{self.aggregation}' is not one of {list(NODE_AGGREGATIONS)}")
 
     @property
     def result_column(self) -> str:
         """The column of its value in the step's latency table."""
-        return f"{self.column} max"
+        return f"{self.column} {self.aggregation}"
 
 
 STEP_METRICS = (
@@ -126,6 +186,21 @@ STEP_DISK_METRICS = (
     StepMetric(column="Disk queue depth", query=DISK_QUEUE_DEPTH_QUERY, role="db", unit="", digits=2),
     StepMetric(column="Disk read latency", query=DISK_READ_LATENCY_QUERY, role="db", unit="ms", digits=3),
     StepMetric(column="Disk write latency", query=DISK_WRITE_LATENCY_QUERY, role="db", unit="ms", digits=3),
+)
+
+STEP_SCYLLA_METRICS = (
+    *(
+        StepMetric(column=f"I/O wait {group}", query=io_queue_wait_query(class_filter), role="db", unit="ms", digits=3)
+        for group, class_filter in SCYLLA_IO_CLASSES.items()
+    ),
+    # Counts over the step's window, per node
+    StepMetric(column="Blocked writes", query=BLOCKED_WRITES_QUERY, role="db", unit="", digits=0),
+    StepMetric(column="Read timeouts", query=READ_TIMEOUTS_QUERY, role="db", unit="", digits=0),
+    StepMetric(column="Write timeouts", query=WRITE_TIMEOUTS_QUERY, role="db", unit="", digits=0),
+    # The node with the lowest hit rate reads from disk and holds the step's P99
+    StepMetric(
+        column="Cache row hit rate", query=CACHE_ROW_HIT_RATE_QUERY, role="db", unit="%", digits=2, aggregation="min"
+    ),
 )
 
 
@@ -189,15 +264,17 @@ def series_average(values: list) -> float | None:
     return statistics.fmean(numbers) if numbers else None
 
 
-def capping_node_average(series: list[dict], roles: dict[str, str], role: str) -> float | None:
-    """The highest of the per-node averages of the nodes with 'role', the busiest node; None without data."""
+def capping_node_average(
+    series: list[dict], roles: dict[str, str], role: str, aggregation: Literal["max", "min"] = "max"
+) -> float | None:
+    """The highest ('max') or the lowest ('min') of the per-node averages of the nodes with 'role'; None without data."""
     node_averages = []
     for entry in series:
         if roles.get(instance_host(entry.get("metric", {}).get("instance", ""))) != role:
             continue
         if (average := series_average(entry.get("values", []))) is not None:
             node_averages.append(average)
-    return max(node_averages, default=None)
+    return NODE_AGGREGATIONS[aggregation](node_averages, default=None)
 
 
 def collect_step_metrics(
@@ -209,7 +286,7 @@ def collect_step_metrics(
 ) -> tuple[dict[str, float], dict[str, Exception]]:
     """Run the query of each of 'metrics' over the window.
 
-    Returns the values, {'<column> max': value}, and the error of each metric
+    Returns the values, {'<column> <aggregation>': value}, and the error of each metric
     whose query failed, by column, for the caller to report. A query that fails or returns no series
     for its role leaves its columns out, so one missing metric does not hide the others. A window
     with fewer than two node_exporter scrapes (about two minutes) has no CPU series.
@@ -247,7 +324,7 @@ def collect_step_metrics(
         if metric.query in errors_by_query:
             failures[metric.column] = errors_by_query[metric.query]
             continue
-        value = capping_node_average(series_by_query[metric.query], roles, metric.role)
+        value = capping_node_average(series_by_query[metric.query], roles, metric.role, metric.aggregation)
         if value is None:
             LOGGER.warning("Step metrics: no '%s' data for the %s nodes", metric.column, metric.role)
             continue
@@ -260,5 +337,5 @@ def metric_columns(metrics: Iterable[StepMetric]) -> list[ColumnMetadata]:
     return [ColumnMetadata(name=metric.result_column, unit=metric.unit, type=ResultType.FLOAT) for metric in metrics]
 
 
-ALL_STEP_METRICS = STEP_METRICS + STEP_DISK_METRICS
+ALL_STEP_METRICS = STEP_METRICS + STEP_DISK_METRICS + STEP_SCYLLA_METRICS
 STEP_METRIC_COLUMNS = metric_columns(ALL_STEP_METRICS)

@@ -557,7 +557,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         return {step: {"step": step, "legend": "", "cycles": []}}
 
     def step_resource_usage(self, step: str) -> dict[str, float]:
-        """The step's CPU and disk usage, from the monitor's Prometheus, for its latency table.
+        """The step's CPU, disk usage and Scylla internals, from the monitor's Prometheus, for its latency table.
 
         Called by latency_calculator_decorator after the step's load, also after a load that failed:
         its resource usage helps tell why. Never fails the test: a step without these values is still

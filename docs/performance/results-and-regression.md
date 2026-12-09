@@ -99,14 +99,15 @@ issues two query families:
 > This whole block is **best-effort** — skipped entirely when there is no monitoring set. It
 > feeds the local JSON and the Argus screenshots, not the pass/fail decision.
 
-### 2.3 Per-step resource usage and disk usage — `sdcm/utils/perf_step_metrics.py`
+### 2.3 Per-step resource usage, disk usage and Scylla internals — `sdcm/utils/perf_step_metrics.py`
 
 The perf steps tests (`performance_regression_gradual_grow_throughput.py`, cassandra-stress and
 latte alike) add one column per metric to each step's latency table, `<workload> - <step> -
-latencies`, after its own columns: the step's CPU and disk usage sit in its row,
+latencies`, after its own columns: the step's CPU, disk usage and Scylla internals sit in its row,
 next to its P99 latency and throughput. Each value is the average over the step of the node that
 caps it, not a single-sample spike: the busiest node, `<metric> max`, the highest of the nodes'
-averages. The resource columns tell a step capped by the loaders from one capped by Scylla:
+averages, or for the cache hit rate the node with the lowest one, `Cache row hit rate min`. The
+resource columns tell a step capped by the loaders from one capped by Scylla:
 
 | Columns | Query, per node |
 |---|---|
@@ -168,6 +169,34 @@ The disk columns have the DB nodes' Scylla data disk, from node_exporter's disks
   stop growing mean the disk is the limit. For scale, a write run on 3 `i8g.4xlarge` gave
   14.5K write IOPS, 1.8 GB/s, queue depth 2.9 and 0.1 ms at 350K op/s, and 20.3K, 2.5 GB/s, 3.9
   and 0.13 ms unthrottled.
+
+The Scylla internals columns have where Scylla waits, on the DB nodes:
+
+| Columns | Query, per node |
+|---|---|
+| `I/O wait queries` / `commitlog` / `memtable` / `compaction` / `other` `max` (ms) | `1000 * rate(scylla_io_queue_total_delay_sec{mountpoint="/var/lib/scylla", class=~...}) / rate(scylla_io_queue_total_operations{...})`: the average time a request of those I/O classes waited in Scylla's I/O queue |
+| `Blocked writes max` | `increase(scylla_database_requests_blocked_memory)`: writes that waited for the memtables' dirty memory, over the window |
+| `Read timeouts max` / `Write timeouts max` | `scylla_storage_proxy_coordinator_read_timeouts` / `write_timeouts` at the window's end minus at its start (0 for a series not there yet) |
+| `Cache row hit rate min` (%) | `rate(scylla_cache_row_hits) / (rate(scylla_cache_row_hits) + rate(scylla_cache_row_misses))` |
+
+- The I/O classes are grouped so the columns stay the same whatever service levels a test
+  creates: `queries` is every service level (`sl:default`, `sl:driver`, `sl:<name>`),
+  `commitlog` includes `schema_commitlog`, and `other` is the rest (`main`, `streaming`,
+  `gossip`, ...). Only the data disk's I/O group counts: Scylla's other one has an empty
+  `mountpoint`. A group without I/O in the window has no value: a write workload does no
+  `queries` I/O.
+- Scylla exports the timeout counters only after the first timeout, so their series start above
+  0, and `increase()` would miss the first timeouts. The timeout queries take the counter's value
+  at the window's end minus its value at the start, counting a series not there yet from 0, and fall
+  back to 0 on a DB node without them. A counter reset in the window (a Scylla restart) counts 0.
+  `Blocked writes`, `Read timeouts` and `Write timeouts` are counts over the window, of the node
+  with the most.
+- The cache row hit rate is the node with the lowest one: that node reads from disk and holds the
+  step's P99, which the highest one would hide.
+- Reading it: a growing I/O wait of `memtable` or `compaction` means the flushes and compactions
+  wait for the disk, which ends in blocked writes. For scale, a write run on 3 `i8g.4xlarge` had
+  memtable/compaction waits of 24/17 ms at 350K op/s, while a mixed run stayed under 0.4 ms in
+  every class up to unthrottled.
 
 ---
 

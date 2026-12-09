@@ -126,8 +126,8 @@ class PerformanceConfigMixin(BaseModel):
     perf_steps_metrics_warmup_sec: int = SctField(
         ge=0,
         description="Perf steps tests (performance_regression_gradual_grow_throughput): the first seconds of "
-        "every step left out of its resource usage columns in its Argus latency table (CPU and disk "
-        "usage, averaged from the monitor's Prometheus). Counted from the step start, which comes before the loaders "
+        "every step left out of its resource usage columns in its Argus latency table (CPU, disk and Scylla "
+        "internals, averaged from the monitor's Prometheus). Counted from the step start, which comes before the loaders "
         "launch their load; the last 60 seconds of the step are left out too. A step no longer than twice "
         "this plus 60 seconds is used whole. 0 disables the cut.",
     )
