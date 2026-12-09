@@ -404,7 +404,17 @@ class YcsbStressThread(DockerBasedStressThread):
                 )
         else:
             alternator_port = self.params.get("alternator_port")
-            dns_cmd = f"python3 /dns_server.py {self.db_node_to_query(loader)} {alternator_port}"
+            # EXPERIMENT (do not merge): raise the DNS server's TCP listen backlog from the
+            # socketserver default of 5 to 128, to test whether accept-queue overflow on the
+            # DNS-over-TCP server (use-vc) causes the 1 s / 3 s YCSB latency stalls.
+            dns_patch = (
+                "import socketserver,runpy,sys;"
+                "socketserver.TCPServer.request_queue_size=128;"
+                'print("DNS TCP backlog", socketserver.TCPServer.request_queue_size, flush=True);'
+                "sys.argv=sys.argv[1:];"
+                'runpy.run_path(sys.argv[0],run_name="__main__")'
+            )
+            dns_cmd = f"python3 -c '{dns_patch}' /dns_server.py {self.db_node_to_query(loader)} {alternator_port}"
             dns_image = self.params.get("stress_image.alternator-dns")
             docker_network = self.params.get("docker_network")
             use_dns_routing = self.params.get("alternator_use_dns_routing")
