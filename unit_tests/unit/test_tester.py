@@ -1345,3 +1345,38 @@ def test_hints_sending_in_progress_fails_without_prometheus_results():
 
     with patch("time.sleep"), pytest.raises(AssertionError, match="No results from Prometheus"):
         ClusterTester.hints_sending_in_progress(tester)
+
+
+# --- Tests for ClusterTester.clean_object_storage() ---
+
+
+def _object_storage_tester():
+    """ClusterTester stand-in with a DB cluster, for `clean_object_storage`."""
+    tester = MagicMock(spec=ClusterTester)
+    tester.log = logging.getLogger("test_clean_object_storage")
+    tester.db_cluster = MagicMock()
+    return tester
+
+
+def test_clean_object_storage_drops_keyspaces():
+    """The keyspaces in the bucket of the DB cluster are dropped."""
+    tester = _object_storage_tester()
+
+    with unittest.mock.patch("sdcm.tester.drop_object_storage_keyspaces", return_value=["keyspace1"]) as drop:
+        ClusterTester.clean_object_storage(tester)
+
+    drop.assert_called_once_with(tester.db_cluster)
+
+
+def test_clean_object_storage_failure_is_a_warning():
+    """A failed drop does not raise: it publishes a warning event, so the teardown goes on."""
+    tester = _object_storage_tester()
+
+    with (
+        unittest.mock.patch("sdcm.tester.drop_object_storage_keyspaces", side_effect=RuntimeError("no host")),
+        unittest.mock.patch("sdcm.tester.TestFrameworkEvent") as event,
+    ):
+        ClusterTester.clean_object_storage(tester)
+
+    assert event.call_args.kwargs["severity"] == Severity.WARNING
+    event.return_value.publish_or_dump.assert_called_once()

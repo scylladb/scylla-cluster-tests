@@ -229,7 +229,7 @@ from sdcm.utils.minicloud.endpoint import is_minicloud_active
 from sdcm.utils.minicloud.manager import MinicloudManager, resolve_minicloud_sizing
 from sdcm.utils.minicloud.sizing import load_sizing_record, submit_minicloud_sizing_to_argus
 from sdcm.utils.net import get_my_ip, get_sct_runner_ip
-from sdcm.utils.object_storage import object_storage_endpoints
+from sdcm.utils.object_storage import drop_object_storage_keyspaces, object_storage_endpoints
 from sdcm.utils.operations_thread import ThreadParams
 from sdcm.utils.parallel_object import ParallelObject
 from sdcm.utils.raft.common import validate_raft_on_nodes
@@ -4445,6 +4445,23 @@ class ClusterTester(unittest.TestCase):
             get_testrun_status(self.test_config.test_id(), self.logdir, only_critical=True)
         )
 
+    def clean_object_storage(self):
+        """Delete from the bucket the data of the keyspaces that the test kept on object storage.
+
+        A failure only leaves the data in the bucket, so it is a warning and not a test failure.
+        """
+        try:
+            if dropped := drop_object_storage_keyspaces(self.db_cluster):
+                self.log.info("Dropped the keyspaces on object storage: %s", dropped)
+        except Exception as exc:  # noqa: BLE001
+            TestFrameworkEvent(
+                source=self.__class__.__name__,
+                source_method="clean_object_storage",
+                message="Failed to drop the keyspaces on object storage, their data stays in the bucket",
+                exception=exc,
+                severity=Severity.WARNING,
+            ).publish_or_dump()
+
     def _set_perf_collector_running(self, running: bool):
         if not self.db_cluster:
             return
@@ -4571,6 +4588,9 @@ class ClusterTester(unittest.TestCase):
         with silence(parent=self, name="Collecting test artifacts"):
             self.collect_test_artifacts()
         time.sleep(1)  # Sleep is needed to let events from artifact collection being processed
+        # A keyspace in a bucket needs `object_storage_endpoints`, and kept DB nodes need their data
+        if object_storage_endpoints(self.params) and self.db_cluster and not self._db_nodes_outlive_test():
+            self.clean_object_storage()
         self.clean_resources()
         with silence(parent=self, name="Starting perf-collector on the kept cluster"):
             if self._db_nodes_outlive_test():
