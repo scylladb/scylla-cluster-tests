@@ -66,12 +66,16 @@ def test_every_supported_region_shifted_cidr_is_covered_by_host_routes(monkeypat
 
 
 class FakeHostNetwork:
-    """Emulates the host command layer used by `setup_host_networking()` (`ip`, `docker`, `sudo`, `firewall-cmd`).
+    """Emulates the host commands of `setup_host_networking()` (`ip`, `docker`, `sudo`, `firewall-cmd`, `systemctl`).
 
     `setup_applies` tells whether the image's `minicloud-setup.sh` applies the
     `MINICLOUD_VPC_ROUTES` override (`scylladb/minicloud#187`) or keeps legacy hardcoded ranges.
     `has_firewalld` tells whether `firewall-cmd` exists on PATH (see `_fake_host`).
     `tun_zone` is the current firewalld zone for the TUN device.
+    `forward_rules` tells whether the iptables FORWARD ACCEPT rules for the TUN device exist. By default, they exist
+    only on a host without firewalld. Like the real script, the setup script adds them only on such a host.
+    `iptables_lists` tells whether `sudo -n iptables -S` can list the chain.
+    `setup_adds_forward_rules` tells whether the setup script adds these rules. The real script ignores iptables errors.
     """
 
     def __init__(
@@ -83,6 +87,9 @@ class FakeHostNetwork:
         has_firewalld=False,
         tun_zone=None,
         zone_change_fails=False,
+        forward_rules=None,
+        iptables_lists=True,
+        setup_adds_forward_rules=True,
     ):
         self.tun_up = tun_up
         self.routes = set(routes)
@@ -91,10 +98,13 @@ class FakeHostNetwork:
         self.has_firewalld = has_firewalld
         self.tun_zone = tun_zone
         self.zone_change_fails = zone_change_fails
+        self.forward_rules = not has_firewalld if forward_rules is None else forward_rules
+        self.iptables_lists = iptables_lists
+        self.setup_adds_forward_rules = setup_adds_forward_rules
         self.commands = []
 
     def run(self, cmd, **_):
-        """Record the command and return the canned result for ip, docker, sudo and firewall-cmd calls."""
+        """Record the command and return its canned result (ip, docker, sudo, firewall-cmd, iptables, systemctl)."""
         self.commands.append(list(cmd))
         if cmd[:3] == ["ip", "addr", "show"]:
             if self.tun_up:
@@ -106,10 +116,12 @@ class FakeHostNetwork:
             return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr=b"")
         if cmd[0] == "docker":
             return subprocess.CompletedProcess(cmd, 0, stdout=b"#!/bin/bash\ntrue\n", stderr=b"")
-        if cmd[:3] == ["sudo", "-n", "firewall-cmd"]:
-            return self._run_firewall_cmd(cmd)
+        if (reply := self._run_query(cmd)) is not None:
+            return reply
         if cmd[0] == "sudo":
             self.tun_up = True
+            if self.setup_adds_forward_rules and not self.has_firewalld:
+                self.forward_rules = True
             if self.setup_applies:
                 self.routes = set(MINICLOUD_HOST_VPC_ROUTES)
                 self.tun_stdout = b"inet 10.127.0.1/24 scope global minicloud0"
@@ -117,6 +129,21 @@ class FakeHostNetwork:
                 self.routes = {LEGACY_BLANKET_ROUTE, "172.31.0.0/16"}
             return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
         raise AssertionError(f"unexpected command: {cmd}")
+
+    def _run_query(self, cmd):
+        """Answer the read-only firewall queries: firewall-cmd, the iptables FORWARD listing, the firewalld state."""
+        if cmd[:3] == ["sudo", "-n", "firewall-cmd"]:
+            return self._run_firewall_cmd(cmd)
+        if cmd[:4] == ["sudo", "-n", "iptables", "-S"]:
+            if not self.iptables_lists:
+                return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"sudo: a password is required\n")
+            rules = [f"-A FORWARD -{flag} {TUN_NAME} -j ACCEPT" for flag in ("i", "o")] if self.forward_rules else []
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="\n".join(["-P FORWARD DROP", *rules]).encode(), stderr=b""
+            )
+        if cmd[0] == "systemctl":
+            return subprocess.CompletedProcess(cmd, 0 if self.has_firewalld else 3, stdout=b"", stderr=b"")
+        return None
 
     def _run_firewall_cmd(self, cmd):
         action = cmd[3]
@@ -134,8 +161,8 @@ class FakeHostNetwork:
         raise AssertionError(f"unexpected firewall-cmd invocation: {cmd}")
 
     def sudo_commands(self):
-        """Return the recorded sudo commands other than firewall-cmd calls."""
-        return [cmd for cmd in self.commands if cmd[0] == "sudo" and "firewall-cmd" not in cmd]
+        """Return the recorded sudo commands other than firewall-cmd and iptables calls."""
+        return [cmd for cmd in self.commands if cmd[0] == "sudo" and not {"firewall-cmd", "iptables"} & set(cmd)]
 
 
 @contextmanager
@@ -163,7 +190,7 @@ def test_setup_host_networking_passes_range_overrides_to_setup_script(tmp_path):
 
 
 def test_setup_host_networking_skips_when_already_configured(tmp_path):
-    """A host already carrying the narrowed routes is left alone - no docker, no sudo."""
+    """A host already carrying the narrowed routes is left alone - no docker, no setup script."""
     fake = FakeHostNetwork(tun_up=True, routes=MINICLOUD_HOST_VPC_ROUTES)
     config = MinicloudConfig(docker_image="ghcr.io/scylladb/minicloud:test", state_dir=str(tmp_path))
     with _fake_host(fake):
@@ -180,6 +207,32 @@ def test_setup_host_networking_reconfigures_when_legacy_blanket_route_present(tm
         setup_host_networking(config)
     assert fake.sudo_commands()
     assert LEGACY_BLANKET_ROUTE not in fake.routes
+
+
+def test_setup_host_networking_reconfigures_when_forward_rules_are_gone(tmp_path):
+    """A firewall restart removes the FORWARD ACCEPT rules but keeps the TUN device and routes: the setup runs again."""
+    fake = FakeHostNetwork(tun_up=True, routes=MINICLOUD_HOST_VPC_ROUTES, forward_rules=False)
+    config = MinicloudConfig(docker_image="ghcr.io/scylladb/minicloud:test", state_dir=str(tmp_path))
+    with _fake_host(fake):
+        setup_host_networking(config)
+    assert fake.sudo_commands()
+
+
+def test_setup_host_networking_skips_rerun_when_forward_rules_cannot_be_listed(tmp_path):
+    """The setup does not run again when `iptables -S FORWARD` fails, for example without passwordless sudo."""
+    fake = FakeHostNetwork(tun_up=True, routes=MINICLOUD_HOST_VPC_ROUTES, forward_rules=False, iptables_lists=False)
+    config = MinicloudConfig(docker_image="ghcr.io/scylladb/minicloud:test", state_dir=str(tmp_path))
+    with _fake_host(fake):
+        setup_host_networking(config)
+    assert not fake.sudo_commands()
+
+
+def test_setup_host_networking_raises_when_setup_leaves_forward_rules_missing(tmp_path):
+    """When the setup script does not add the FORWARD ACCEPT rules, the start stops with the reason."""
+    fake = FakeHostNetwork(forward_rules=False, setup_adds_forward_rules=False)
+    config = MinicloudConfig(docker_image="ghcr.io/scylladb/minicloud:test", state_dir=str(tmp_path))
+    with _fake_host(fake), pytest.raises(MinicloudError, match="FORWARD"):
+        setup_host_networking(config)
 
 
 def test_setup_host_networking_old_image_ignoring_overrides_raises(tmp_path):

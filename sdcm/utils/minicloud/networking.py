@@ -51,6 +51,43 @@ def _host_networking_matches() -> bool:
     return all(_route_on_tun(route) for route in MINICLOUD_HOST_VPC_ROUTES)
 
 
+def _setup_uses_firewalld() -> bool:
+    """True when minicloud-setup.sh, run from here, will use firewalld, not iptables."""
+    if shutil.which("firewall-cmd") is None:
+        return False
+
+    try:
+        result = subprocess.run(["systemctl", "is-active", "--quiet", "firewalld"], capture_output=True, check=False)
+    except OSError as error:
+        LOGGER.debug("cannot query the firewalld state: %s", error)
+        return False
+
+    return result.returncode == 0
+
+
+def _forward_rules_missing() -> bool:
+    """True when the iptables FORWARD ACCEPT rules that minicloud-setup.sh adds for the TUN device are gone.
+
+    A firewall or Docker restart can remove them, and then the guests lose network access.
+    False when the rules cannot be read.
+    """
+    if _setup_uses_firewalld():
+        return False
+
+    try:
+        result = subprocess.run(["sudo", "-n", "iptables", "-S", "FORWARD"], capture_output=True, check=False)
+    except OSError as error:
+        LOGGER.debug("cannot list the iptables FORWARD chain: %s", error)
+        return False
+
+    if result.returncode != 0:
+        LOGGER.debug("cannot list the iptables FORWARD chain: %s", result.stderr.decode(errors="replace").strip())
+        return False
+
+    rules = result.stdout.decode(errors="replace").splitlines()
+    return not all(f"-A FORWARD -{flag} {TUN_NAME} -j ACCEPT" in rules for flag in ("i", "o"))
+
+
 def _ensure_tun_in_firewalld_trusted_zone() -> None:
     """Ensure minicloud TUN device is in firewalld trusted zone so guest IMDS works.
 
@@ -114,14 +151,23 @@ def setup_host_networking(config: MinicloudConfig) -> None:
     a blanket route would black-hole every real private IP - Argus included - on a host that
     itself sits in an AWS VPC, i.e. every sct-runner.
 
+    The setup is skipped when the TUN device, its routes and its iptables FORWARD ACCEPT rules are all in place
+    (the rules are not checked when minicloud-setup.sh uses firewalld).
+
     On firewalld hosts the TUN device is also moved into the trusted zone (runtime-only, on every run).
     """
     if _host_networking_matches():
-        LOGGER.info(
-            "Host networking already configured (%s has %s and the expected routes)", TUN_NAME, MINICLOUD_TUN_ADDR
+        if not _forward_rules_missing():
+            LOGGER.info(
+                "Host networking already configured (%s has %s and the expected routes)", TUN_NAME, MINICLOUD_TUN_ADDR
+            )
+            _ensure_tun_in_firewalld_trusted_zone()
+            return
+        LOGGER.warning(
+            "%s has its address and routes, but its iptables FORWARD ACCEPT rules are gone: "
+            "minicloud-setup.sh runs again",
+            TUN_NAME,
         )
-        _ensure_tun_in_firewalld_trusted_zone()
-        return
 
     LOGGER.info("Configuring host networking for minicloud...")
     image = config.docker_image
@@ -176,6 +222,13 @@ def setup_host_networking(config: MinicloudConfig) -> None:
             f"ranges (routes {' '.join(MINICLOUD_HOST_VPC_ROUTES)} on {TUN_NAME}, no "
             f"{LEGACY_BLANKET_ROUTE}). The image predates the MINICLOUD_VPC_ROUTES override "
             f"(scylladb/minicloud#187) - upgrade minicloud_docker to a release that includes it."
+        )
+    # the script ignores iptables errors, so check its FORWARD ACCEPT rules here
+    if _forward_rules_missing():
+        raise MinicloudError(
+            f"minicloud-setup.sh from image {image} did not add the iptables FORWARD ACCEPT rules for {TUN_NAME}, "
+            f"so the guests cannot reach the internet. Add them with "
+            f"'sudo iptables -A FORWARD -i {TUN_NAME} -j ACCEPT' and 'sudo iptables -A FORWARD -o {TUN_NAME} -j ACCEPT'."
         )
     _ensure_tun_in_firewalld_trusted_zone()
     LOGGER.info("Host networking configured successfully (routes: %s)", ", ".join(MINICLOUD_HOST_VPC_ROUTES))
