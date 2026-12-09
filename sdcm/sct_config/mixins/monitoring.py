@@ -93,9 +93,6 @@ class MonitoringConfigMixin(BaseModel):
         description="""Scylla will print kernel callstack to logs if True, otherwise, it will try and may print a message
          that it failed to.""",
     )
-    sct_ngrok_name: String = SctField(
-        description="DEPRECATED (see SCT-954, unused for years): expose the SCT runner under this ngrok hostname instead of its own address.",
-    )
     scylla_rsyslog_setup: Boolean = SctField(
         description="Configure rsyslog on Scylla nodes to send logs to monitoring nodes",
     )

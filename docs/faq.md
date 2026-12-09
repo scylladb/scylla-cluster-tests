@@ -67,25 +67,6 @@ export SCT_SCYLLA_MGMT_PKG=s3://downloads.scylladb.com/manager/rpm/unstable/cent
 export SCT_SCYLLA_MGMT_PKG=<path_to_my_rpms>/
 ```
 
-## exposing nemesis metrics from local dev machine
-
-since your computer isn't exposed to the internet, the monitor can't reach it
-
-```bash
-# ngrok can be used to help with it
-# goto https://ngrok.com/download, then in a separate terminal window
-./ngrok start --none
-
-# back when you want to run your test
-export SCT_NGROK_NAME=`whoami`
-
-# run you test
-hydra run-test ....
-
-# while test running your metrics api would be exposed for example:
-# http://fruch.ngrok.io
-```
-
 ## How can I connect to test machines in AWS ?
 
 ```bash
