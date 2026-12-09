@@ -1,9 +1,15 @@
-# (60min * 500 nodes) + 240min of margin. After the cluster reaches its target size, the test runs one
-# more stress_cmd round (10min) on it and ends.
-test_duration: 30240
+# The upper bound of the test: the prepare, the growth to 500 nodes and the stress_cmd rounds. The
+# timeout of the test counts it from the end of the cluster setup. The Jenkins stage that runs the test
+# (20 + test_duration + 40 minutes) counts the setup of the 450 nodes too, so the setup has to fit in it.
+# After the cluster reaches its target size, the test runs one more stress_cmd round (10min) on it, and
+# more rounds until minimum_nemesis_to_execute nemeses were executed. Then it ends, so a run uses all
+# this time only when the nemeses are slow. An extra round is started only while a full one still fits
+# in the test_duration counted from the start of the setup.
+test_duration: 600
 n_db_nodes: 450
 cluster_target_size: 500
 add_node_cnt: 50
+minimum_nemesis_to_execute: 3
 
 user_prefix: 'cluster-scale-450-500-test'
 

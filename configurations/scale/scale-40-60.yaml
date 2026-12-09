@@ -1,7 +1,15 @@
+# The upper bound of the test: the prepare, the growth to 60 nodes and the stress_cmd rounds. The
+# timeout of the test counts it from the end of the cluster setup. The Jenkins stage that runs the test
+# (20 + test_duration + 40 minutes) counts the setup of the 40 nodes too, so the setup has to fit in it.
+# After the cluster reaches its target size, the test runs one more stress_cmd round (10min) on it, and
+# more rounds until minimum_nemesis_to_execute nemeses were executed. Then it ends, so a run uses all
+# this time only when the nemeses are slow. An extra round is started only while a full one still fits
+# in the test_duration counted from the start of the setup.
 test_duration: 600
 n_db_nodes: 40
 cluster_target_size: 60
 add_node_cnt: 10
+minimum_nemesis_to_execute: 5
 
 user_prefix: 'cluster-scale-40-60-test'
 
