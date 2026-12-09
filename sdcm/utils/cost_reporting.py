@@ -149,10 +149,10 @@ def cost_item_from_tags(
 
     Cleanup sees only the live cloud instance, so the price must already be on it. An instance
     created before price tags existed, or one that could not be priced, yields None.
-    `started_at` is the cloud's launch time; GCE gives it as an ISO-8601 string.
+    `started_at` is the cloud's launch time; GCE gives it as an ISO-8601 string, empty when unset.
     """
     if isinstance(started_at, str):
-        started_at = datetime.fromisoformat(started_at)
+        started_at = datetime.fromisoformat(started_at) if started_at else None
     rate = rate_from_tags(tags)
     if rate is None or started_at is None:
         return None
