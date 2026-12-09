@@ -18,9 +18,10 @@ from unittest.mock import MagicMock, call
 import pytest
 import yaml
 
-from argus.client.generic_result import Cell, Status
+from argus.client.generic_result import Cell, ColumnMetadata, ResultType, Status
 from sdcm.argus_results import (
     LatencyCalculatorMixedResult,
+    LatencyCalculatorWriteResult,
     ReactorStallStatsResult,
     send_iotune_results_to_argus,
     send_microbenchmark_result_to_argus,
@@ -107,6 +108,105 @@ def test_send_result_to_argus_per_hdr_tag_rows_keep_cycle_prefix():
         c.args[0] for c in argus_mock.submit_results.call_args_list if c.args[0].name == "mixed - test - latencies"
     )
     assert {cell.row for cell in latency_table.results} == {f"Cycle #3 (HDR tag: {tag})" for tag in tags}
+
+
+def latency_table_of(argus_mock, name):
+    """The latency table sent to the Argus mock under the given name."""
+    return next(c.args[0] for c in argus_mock.submit_results.call_args_list if c.args[0].name == name)
+
+
+def test_send_result_to_argus_adds_the_extra_columns_and_their_values_in_the_cycle_row():
+    """The extra columns are added to the latency table, with their values in the cycle row."""
+    argus_mock = MagicMock()
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {"WRITE--WRITE-rt": {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}},
+    }
+    extra_columns = [
+        ColumnMetadata(name="DB CPU max", unit="%", type=ResultType.FLOAT),
+        ColumnMetadata(name="Disk write max", unit="MB/s", type=ResultType.FLOAT),
+    ]
+
+    send_result_to_argus(
+        argus_client=argus_mock,
+        workload="write",
+        name="350000",
+        description="",
+        cycle=1,
+        result=result,
+        extra_columns=extra_columns,
+        extra_results={"DB CPU max": 97.0},
+    )
+
+    table = latency_table_of(argus_mock, "write - 350000 - latencies")
+    # Every extra column, also one without a value, after the table's own
+    assert table.columns == [*LatencyCalculatorWriteResult().columns, *extra_columns]
+    cells = {(cell.column, cell.row): cell.value for cell in table.results}
+    assert cells[("DB CPU max", "Cycle #1")] == 97.0
+    assert cells[("P99 write", "Cycle #1")] == 2.0
+    assert ("Disk write max", "Cycle #1") not in cells
+    # The table class keeps its own columns, for the other tests' tables
+    assert "DB CPU max" not in {column.name for column in LatencyCalculatorWriteResult().columns}
+
+
+def test_send_result_to_argus_puts_the_extra_values_in_each_hdr_tag_row():
+    """With several HDR tags, each tag's row has the extra values, next to its latencies; no row of its own."""
+    argus_mock = MagicMock()
+    hdr_data = {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {f"WRITE--{tag}": dict(hdr_data) for tag in ("WRITE-rt-1", "WRITE-rt-2")},
+    }
+
+    send_result_to_argus(
+        argus_client=argus_mock,
+        workload="write",
+        name="350000",
+        description="",
+        cycle=1,
+        result=result,
+        extra_columns=[ColumnMetadata(name="DB CPU max", unit="%", type=ResultType.FLOAT)],
+        extra_results={"DB CPU max": 97.0},
+    )
+
+    table = latency_table_of(argus_mock, "write - 350000 - latencies")
+    rows = {f"Cycle #1 (HDR tag: {tag})" for tag in ("WRITE-rt-1", "WRITE-rt-2")}
+    assert {cell.row for cell in table.results} == rows
+    cells = {(cell.column, cell.row): cell.value for cell in table.results}
+    for row in rows:
+        assert cells[("DB CPU max", row)] == 97.0
+        assert cells[("P99 write", row)] == 2.0
+
+
+def test_send_result_to_argus_puts_the_extra_values_in_the_one_row_of_a_mixed_cycle():
+    """A mixed cycle's read and write tags share one row, which gets the extra values once."""
+    argus_mock = MagicMock()
+    hdr_data = {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {"WRITE--WRITE-rt": dict(hdr_data), "READ--READ-rt": dict(hdr_data)},
+    }
+
+    send_result_to_argus(
+        argus_client=argus_mock,
+        workload="mixed",
+        name="300000",
+        description="",
+        cycle=1,
+        result=result,
+        extra_columns=[ColumnMetadata(name="DB CPU max", unit="%", type=ResultType.FLOAT)],
+        extra_results={"DB CPU max": 97.0},
+    )
+
+    table = latency_table_of(argus_mock, "mixed - 300000 - latencies")
+    assert {cell.row for cell in table.results} == {"Cycle #1"}
+    assert [cell.value for cell in table.results if cell.column == "DB CPU max"] == [97.0]
 
 
 @pytest.mark.parametrize("run", [{}, {"test_id": None}], ids=["no-run-registered", "empty-test-id"])

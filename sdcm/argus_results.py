@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from itertools import count
 from threading import Event, Thread
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 from argus.client import ArgusClient
 from argus.client.base import ArgusClientError
@@ -352,12 +352,17 @@ def send_result_to_argus(  # noqa: PLR0914
     result: dict,
     start_time: float = 0,
     error_thresholds: dict = None,
+    extra_columns: Sequence[ColumnMetadata] = (),
+    extra_results: dict[str, float] | None = None,
 ):
     """Sends results to Argus service.
 
     This function creates following data tables in Argus:
     - Stress commands latency results table is registered always
       and it stores parsed values taken from the HDR histograms.
+      'extra_columns' are added after its own columns, always, so a cycle without their values
+      doesn't remove them from the table, and 'extra_results' are their values, in the cycle's row,
+      or in each of its HDR tag rows, so they sit next to every row's latencies.
     - Summary table for above results is registered
       when "result['hdr_summary']" has more than 2 rows with unique HDR tags.
       It is useful for cases when we run multiple stress commands of different types in parallel
@@ -369,6 +374,9 @@ def send_result_to_argus(  # noqa: PLR0914
       during the measured time range.
     """
     result_table, result_table_summary = workload_to_table[workload](), workload_to_table[workload]()
+    if extra_columns:
+        # A new list: the table class's columns are shared by all its tables
+        result_table.columns = [*result_table.columns, *extra_columns]
     if type(cycle) is int:
         cycle = f"Cycle #{cycle}"
     result_table.name = f"{workload} - {name} - latencies"
@@ -391,9 +399,12 @@ def send_result_to_argus(  # noqa: PLR0914
     hdr_summary = result.get("hdr_summary", {})
     hdr_summary_len = len(hdr_summary)
     skip_hdr_tag = hdr_summary_len == 1 or (workload == "mixed" and hdr_summary_len == 2)
+    cycle_rows = []  # the cycle's latency rows, one per HDR tag, or the cycle's one row
     for i, (workload_type_and_hdr_tag, hdr_data) in enumerate(hdr_summary.items()):
         (workload_type, hdr_tag) = workload_type_and_hdr_tag.split("--", maxsplit=1)
         row_name = cycle if skip_hdr_tag else f"{cycle} (HDR tag: {hdr_tag})"
+        if row_name not in cycle_rows:
+            cycle_rows.append(row_name)
         for percentile in ("90", "99"):
             if (workload_type, percentile) not in summary_worst_lat:
                 summary_worst_lat[(workload_type, percentile)] = 0.0
@@ -452,6 +463,10 @@ def send_result_to_argus(  # noqa: PLR0914
                 column="QA dashboard", row=summary_row_name, value=qa_screenshot[0], status=Status.UNSET
             )
         submit_results_to_argus(argus_client, result_table_summary)
+    # The cycle's values, not a tag's: in every latency row of the cycle, next to its P99 and throughput
+    for row in cycle_rows or [cycle]:
+        for column, value in (extra_results or {}).items():
+            result_table.add_result(column=column, row=row, value=value, status=Status.UNSET)
     submit_results_to_argus(argus_client, result_table)
     for event in result["reactor_stalls_stats"]:  # each stall event has own table
         event_name = event.split(".")[-1]

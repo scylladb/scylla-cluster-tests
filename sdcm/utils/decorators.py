@@ -19,7 +19,7 @@ import os
 import sys
 import time
 from functools import cached_property, partial, wraps
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional, Sequence
 
 from botocore.exceptions import ClientError
 from google.api_core.exceptions import ServiceUnavailable
@@ -33,6 +33,7 @@ from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.utils.cluster_tools import check_cluster_layout
 
 if TYPE_CHECKING:
+    from argus.client.generic_result import ColumnMetadata
     from sdcm.cluster import BaseCluster
 
 LOGGER = logging.getLogger(__name__)
@@ -190,6 +191,17 @@ def _find_hdr_tags(*args):
     raise ValueError("Failed to find 'hdr_tags'")
 
 
+def _call_extra_results(extra_results: Optional[Callable[[], dict[str, float]]], func_name: str):
+    """The values of latency_calculator_decorator's 'extra_columns'; None without them or when they fail."""
+    if not extra_results:
+        return None
+    try:
+        return extra_results()
+    except Exception:  # noqa: BLE001
+        LOGGER.exception("latency_calculator_decorator: the extra results of %s failed", func_name)
+        return None
+
+
 def latency_calculator_decorator(  # noqa: PLR0915
     original_function: Optional[Callable] = None,
     *,
@@ -197,6 +209,8 @@ def latency_calculator_decorator(  # noqa: PLR0915
     cycle_name: Optional[str] = None,
     workload_type: Optional[str] = None,
     row_name: Optional[str] = None,
+    extra_columns: Sequence[ColumnMetadata] = (),
+    extra_results: Optional[Callable[[], dict[str, float]]] = None,
 ):
     """
     Gets the start time, end time and then calculates the latency based on function 'calculate_latency'.
@@ -208,6 +222,10 @@ def latency_calculator_decorator(  # noqa: PLR0915
     are absent from the results, the rest is collected as usual.
 
     :param func: Remote method to run.
+    :param extra_columns: Columns added to the cycle's latency table in Argus, after its own.
+    :param extra_results: Called right after the method, also after one that raised, for the values of
+        'extra_columns' in the cycle's row; if it raises, the row has none. A method that raised has no HDR tags
+        to report, so no latency table: the values reach only what the callable itself logs.
     :return: Wrapped method.
     """
     # calling this import here, because of circular import
@@ -255,6 +273,8 @@ def latency_calculator_decorator(  # noqa: PLR0915
             end_node_list = cluster.nodes[:]
             all_nodes_list = list(set(start_node_list + end_node_list))
             end = time.time()
+            # Before the HDR work below, which fails for a method that raised: the values are still logged
+            extra_values = _call_extra_results(extra_results, func_name)
             test_name = tester.__repr__().split("testMethod=")[-1].split(">")[0]
             if not tester.params.get("use_hdrhistogram"):
                 if func_exception:
@@ -339,6 +359,8 @@ def latency_calculator_decorator(  # noqa: PLR0915
                     LOGGER.debug("latency_results: %s", latency_results)
                     LOGGER.debug("Send to Argus")
                     send_result_to_argus(
+                        extra_columns=extra_columns,
+                        extra_results=extra_values,
                         argus_client=tester.test_config.argus_client(),
                         workload=workload,
                         name=f"{func_name}",

@@ -99,6 +99,54 @@ issues two query families:
 > This whole block is **best-effort** — skipped entirely when there is no monitoring set. It
 > feeds the local JSON and the Argus screenshots, not the pass/fail decision.
 
+### 2.3 Per-step resource usage — `sdcm/utils/perf_step_metrics.py`
+
+The perf steps tests (`performance_regression_gradual_grow_throughput.py`, cassandra-stress and
+latte alike) add one column per metric to each step's latency table, `<workload> - <step> -
+latencies`, after its own columns: the step's CPU sits in its row,
+next to its P99 latency and throughput. Each value is the average over the step of the node that
+caps it, not a single-sample spike: the busiest node, `<metric> max`, the highest of the nodes'
+averages. The resource columns tell a step capped by the loaders from one capped by Scylla:
+
+| Columns | Query, per node |
+|---|---|
+| `DB CPU max` | `100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[<window>s])))` on the DB nodes |
+| `DB reactor utilization max` | `avg by (instance) (avg_over_time(scylla_reactor_utilization[<window>s]))` |
+| `Loader CPU max` | the CPU query on the loaders (the monitor scrapes their node_exporter) |
+
+- Every query is evaluated once, at the end of the step's window, over the whole window, so it
+  gives each node's exact average whatever the scrape interval. A fixed short range would not
+  work: scylla-monitoring scrapes node_exporter only every minute, and `rate(...[1m])` is empty.
+- Nodes get their role from their addresses, so the monitor's own node_exporter is not counted.
+- A step with several HDR tags has one latency row per tag. The values are the step's, not a
+  tag's, so each tag's row has them, next to its own P99 latency and throughput.
+- The window leaves out the first `perf_steps_metrics_warmup_sec` (180 by default) of the step,
+  counted from its start, before the loaders launch, and its last 60 seconds, where the loaders
+  end at different moments. A step no longer than twice the warm-up plus 60 seconds is used
+  whole; 0 disables the cut. The window is in the test log, with the step's values.
+- `latency_calculator_decorator` takes the columns (`extra_columns`) and a callable for their
+  values (`extra_results`): the test's `step_resource_usage`. The decorator calls it right after the
+  step's load and sends the values in the step's latency table. The columns are always in the
+  table, also for a step without their values: Argus keeps one column list per table and test,
+  and the last list sent is the one it shows for every run. A step whose load failed has no HDR tags, so the decorator sends no
+  latency table for it: its values are only in the test log.
+- `step_resource_usage` is best-effort: a query with no data has no value, and any failure, a failed
+  query included, is a WARNING `TestFrameworkEvent`, never a failed test. A monitor that accepts
+  connections but doesn't answer holds one query about 11 minutes (30 seconds per attempt, 4
+  attempts by the session, 5 times by `PrometheusDBStats.request`), so no more queries are sent
+  after the first that can't reach the monitor, nor after 3 minutes (`STEP_METRICS_TIME_LIMIT_SEC`):
+  their columns have no values, with one event for all of them. After a step whose monitor
+  couldn't be reached, its configuration read included, the next steps send no query and log
+  that they have no values: each would wait about 11 minutes again. A window shorter than two
+  node_exporter scrapes (about two minutes) has no CPU values. Values are sent with `Status.UNSET`
+  and have no validation rules.
+- Reading it: loader CPU near 100% with DB reactor utilization well below it means the step
+  measured the loaders. Reactor utilization near 100% means Scylla is the cap; more loaders
+  will not raise the throughput.
+- DB CPU is not a measure of Scylla's load: Seastar busy-polls on its idle shards, so the DB
+  nodes' CPU stays near 100% at any rate under load (97% on both steps of a write run, with
+  reactor utilization 70% and 94%). Use DB reactor utilization for Scylla's load.
+
 ---
 
 ## 3. The collection engine — `latency_calculator_decorator`
