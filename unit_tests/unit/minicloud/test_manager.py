@@ -841,36 +841,83 @@ def test_running_lightweight_cmd_follows_the_container_not_the_health_probe(tmp_
         assert REAL_RUNNING_LIGHTWEIGHT_CMD(manager) == cmd
 
 
-def test_version_info_container_reads_cli_label_and_image(tmp_path):
-    """A container minicloud gives the CLI version, the revision label and the running image."""
+MINICLOUD_SHA = "dedbdc837c56aa0b1c2d3e4f5a6b7c8d9e0f1a2b"
+MINICLOUD_DATE = "2026-12-06T11:02:14+02:00"
+JSON_0_18 = f'{{"commit_date":"{MINICLOUD_DATE}","commit_sha":"{MINICLOUD_SHA}","version":"0.18.0"}}\n'
+IMAGE = "ghcr.io/scylladb/minicloud:0.18.0"
+
+
+def test_version_info_container_reads_the_json_and_the_image(tmp_path):
+    """A container minicloud gives the version, SHA and date of `--version --json` and the running image."""
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path)))
+    with (
+        patch(
+            "sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0, stdout=JSON_0_18)
+        ) as mock_run,
+        patch.object(MinicloudManager, "_inspect_container", return_value="label-sha"),
+        patch.object(MinicloudManager, "_get_running_image", return_value=IMAGE),
+    ):
+        info = manager.version_info()
+    assert info == ("0.18.0", MINICLOUD_SHA, MINICLOUD_DATE, IMAGE)
+    assert (info.revision, info.date) == (MINICLOUD_SHA, MINICLOUD_DATE)
+    assert mock_run.call_args[0][0] == [
+        "docker",
+        "exec",
+        manager.config.container_name,
+        "minicloud",
+        "--version",
+        "--json",
+    ]
+
+
+def test_version_info_native_reads_the_json(tmp_path):
+    """A native minicloud gives the version, SHA and date of `--version --json`, with no image."""
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
+    with patch(
+        "sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0, stdout=JSON_0_18)
+    ) as mock_run:
+        assert manager.version_info() == ("0.18.0", MINICLOUD_SHA, MINICLOUD_DATE, "")
+    assert mock_run.call_args[0][0] == ["minicloud", "--version", "--json"]
+
+
+def test_version_info_old_container_falls_back_to_text_and_label(tmp_path):
+    """A minicloud before 0.18.0 ignores --json, so the version comes from the text and the SHA from the label."""
     manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path)))
     with (
         patch(
             "sdcm.utils.minicloud.manager.subprocess.run",
             return_value=MagicMock(returncode=0, stdout="minicloud 0.16.0\n"),
-        ) as mock_run,
+        ),
         patch.object(MinicloudManager, "_inspect_container", return_value="dedbdc83"),
         patch.object(MinicloudManager, "_get_running_image", return_value="ghcr.io/scylladb/minicloud:0.16.0"),
     ):
-        assert manager.version_info() == ("0.16.0", "dedbdc83", "ghcr.io/scylladb/minicloud:0.16.0")
-    assert mock_run.call_args[0][0][:2] == ["docker", "exec"]
+        assert manager.version_info() == ("0.16.0", "dedbdc83", "", "ghcr.io/scylladb/minicloud:0.16.0")
 
 
-def test_version_info_native_has_no_revision(tmp_path):
-    """A native minicloud gives only the CLI version, with no revision and no image."""
-    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
-    with patch(
-        "sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0, stdout="minicloud 0.16.0\n")
-    ) as mock_run:
-        assert manager.version_info() == ("0.16.0", "", "")
-    assert mock_run.call_args[0][0] == ["minicloud", "--version"]
+@pytest.mark.parametrize(
+    "label, revision",
+    [
+        pytest.param("label-sha", "label-sha", id="label-known"),
+        pytest.param("unknown", "", id="label-unknown"),
+    ],
+)
+def test_version_info_unknown_commit_falls_back_to_the_label(tmp_path, label, revision):
+    """A minicloud built without the git build args reports `unknown`, so the SHA comes from the label, if known."""
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path)))
+    unknown = '{"commit_date":"unknown","commit_sha":"unknown","version":"0.18.0"}\n'
+    with (
+        patch("sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0, stdout=unknown)),
+        patch.object(MinicloudManager, "_inspect_container", return_value=label),
+        patch.object(MinicloudManager, "_get_running_image", return_value="minicloud:test"),
+    ):
+        assert manager.version_info() == ("0.18.0", revision, "", "minicloud:test")
 
 
 def test_version_info_failed_cli_gives_empty_version(tmp_path):
-    """A minicloud CLI that cannot start gives empty strings for all three fields."""
+    """A minicloud CLI that cannot start gives empty strings for all four fields."""
     manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), native=True))
     with patch("sdcm.utils.minicloud.manager.subprocess.run", side_effect=FileNotFoundError("minicloud")):
-        assert manager.version_info() == ("", "", "")
+        assert manager.version_info() == ("", "", "", "")
 
 
 def test_host_node_exporter_reuses_a_served_port():

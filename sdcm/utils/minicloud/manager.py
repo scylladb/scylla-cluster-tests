@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from sdcm.node_exporter_setup import NODE_EXPORTER_DEFAULT_PORT, NODE_EXPORTER_VERSION
 from sdcm.sct_events import Severity
@@ -271,26 +272,45 @@ class MinicloudManager:
             return result.stdout.decode().strip()
         return ""
 
-    def version_info(self) -> tuple[str, str, str]:
-        """Return (version, revision, image) of the running minicloud; empty strings when unknown.
+    def version_info(self) -> MinicloudVersion:
+        """Return the version, commit SHA, commit date and image of the running minicloud.
 
-        The version comes from `minicloud --version`, which PR builds share with the release they
-        start from, so the container image and its OCI revision label are returned too.
+        The values come from `minicloud --version --json` (minicloud 0.18.0 and later). An older
+        minicloud ignores `--json` and prints only `minicloud X.Y.Z`. When the output has no known SHA, the
+        SHA comes from the OCI revision label of the container image. A value that is not known is an
+        empty string. A native minicloud has no image.
         """
         if self.config.native:
-            cmd = [MINICLOUD_BINARY, "--version"]
+            cmd = [MINICLOUD_BINARY, "--version", "--json"]
         else:
-            cmd = ["docker", "exec", self.config.container_name, MINICLOUD_BINARY, "--version"]
+            cmd = ["docker", "exec", self.config.container_name, MINICLOUD_BINARY, "--version", "--json"]
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
         except (OSError, subprocess.TimeoutExpired) as exc:
             LOGGER.warning("cannot read the minicloud version: %s", exc)
-            return "", "", ""
-        version = result.stdout.strip().removeprefix(MINICLOUD_BINARY).strip() if result.returncode == 0 else ""
+            return MinicloudVersion("", "", "", "")
+
+        version = revision = date = ""
+        if result.returncode == 0:
+            output = result.stdout.strip()
+            try:
+                fields = json.loads(output)
+            except json.JSONDecodeError:
+                fields = None
+            if isinstance(fields, dict):
+                version, revision, date = (
+                    known_value(fields.get(key)) for key in ("version", "commit_sha", "commit_date")
+                )
+            else:
+                version = output.removeprefix(MINICLOUD_BINARY).strip()
+
         if self.config.native:
-            return version, "", ""
-        revision = self._inspect_container('{{json (index .Config.Labels "org.opencontainers.image.revision")}}')
-        return version, revision if isinstance(revision, str) else "", self._get_running_image()
+            return MinicloudVersion(version, revision, date, "")
+        if not revision:
+            label = self._inspect_container('{{json (index .Config.Labels "org.opencontainers.image.revision")}}')
+            revision = known_value(label)
+
+        return MinicloudVersion(version, revision, date, self._get_running_image())
 
     def _inspect_container(self, go_template: str):
         """Return a JSON-decoded `docker inspect` field, or None if unavailable."""
@@ -1128,3 +1148,17 @@ def resolve_minicloud_sizing(params) -> bool:
     manager = MinicloudManager(MinicloudConfig.from_env(params=params))
     resolve_auto_sizing(params, manager.config, manager.running_lightweight_cmd())
     return True
+
+
+class MinicloudVersion(NamedTuple):
+    """The values that `MinicloudManager.version_info()` reads. A field that is not known is ""."""
+
+    version: str
+    revision: str
+    date: str
+    image: str
+
+
+def known_value(value) -> str:
+    """Return ``value``, or "" when minicloud reports it as `unknown` or when it is not a string."""
+    return value if isinstance(value, str) and value != "unknown" else ""

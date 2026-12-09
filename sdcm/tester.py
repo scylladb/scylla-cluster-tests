@@ -3160,9 +3160,13 @@ class ClusterTester(unittest.TestCase):
                 self.prepare_gcp_kms()
             self.minicloud = manager
             self._report_minicloud_sizing(cfg)
-            version, revision, image = manager.version_info()
+            info = manager.version_info()
             MinicloudVersionReporter(
-                version=version, revision_id=revision, image=image, argus_client=self.test_config.argus_client()
+                version=info.version,
+                revision_id=info.revision,
+                date=info.date,
+                image=info.image,
+                argus_client=self.test_config.argus_client(),
             ).report()
             self.filter_minicloud_oversized_allocations()
 
