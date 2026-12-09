@@ -443,7 +443,10 @@ class YcsbStressThread(DockerBasedStressThread):
                         dns_logs = loader.remoter.run(f"docker logs {dns.docker_id} 2>&1", ignore_status=True).stdout
                         raise RuntimeError(f"DNS container failed to bind port 53 after 30s. Logs:\n{dns_logs}")
                     time.sleep(1)
-                dns_options += f"--dns {dns_ip} --dns-option use-vc"
+                # EXPERIMENT (do not merge): --dns-search . disables search domains, so the
+                # resolver asks only for "alternator" and the DNS server never proxies a
+                # search-domain lookup (e.g. alternator.<region>.compute.internal) to 8.8.8.8.
+                dns_options += f"--dns {dns_ip} --dns-option use-vc --dns-search ."
             extra_docker_opts = (
                 f"{network_options} {dns_options} {cpu_options} "
                 f"--entrypoint /bin/bash --label shell_marker={self.shell_marker}"
