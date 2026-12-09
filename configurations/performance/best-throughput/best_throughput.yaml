@@ -23,17 +23,40 @@ perf_best_throughput_search:
     repeat_runs: 2
     max_repeat_steps: 6
 
-# Per-shard best throughput by DB instance family and sub-test, from the first runs on each family. With a
+# Per-shard best throughput by DB instance type and sub-test, from the first runs on each type. Keyed by the exact
+# type, not the family, so other sizes of a family (i8g.2xlarge) don't start at a 4xlarge result. With a
 # baseline the search starts at it, within +-25%, and takes about 4 steps instead of 7. Results that don't scale
 # with the shards move the bounds out and show in the Argus history.
-# i8g read: four runs of 3 x i8g.4xlarge on 2026.3.4 found 1.378M-1.566M op/s (30.6K-34.8K per shard); 32700 is
+# i8g.4xlarge read: four runs of 3 x i8g.4xlarge on 2026.3.4 found 1.378M-1.566M op/s (30.6K-34.8K per shard); 32700 is
 # their middle, so +-25% covers them all (SCT-580).
-# i8g mixed: one run of 3 x i8g.4xlarge on 2026.3.4 found 939,344 op/s (20,874 per shard), between a pass at
+# i8g.4xlarge mixed: one run of 3 x i8g.4xlarge on 2026.3.4 found 939,344 op/s (20,874 per shard), between a pass at
 # 939,582 and a fail at 970,122 op/s (SCT-580).
+# i8g.4xlarge write: one run of 3 x i8g.4xlarge on 2026.3.4 (Argus 9dda0653) found 641,208 op/s (14,249 per shard),
+# confirmed 3 of 3; 663,398 failed (SCT-580).
+# i8g.4xlarge read_disk_only: one run of 3 x i8g.4xlarge on 2026.3.4 (Argus 7318cf4e) found 499,600 op/s (11,102 per
+# shard), confirmed 3 of 3; 530,838 passed 2 of 3 (SCT-580).
+# i9g.4xlarge: one run per sub-test of 3 x i9g.4xlarge (45 shards) on 2026.3.4: read 1,671,041 (Argus 13439e17), mixed
+# 800,710 (09dcc8bc), write 581,510 (8719a2d4), read_disk_only 660,883 (a21a2811), each confirmed 3 of 3 (SCT-1473).
+# c4a-highmem-16-lssd: one run per sub-test of 3 x c4a-highmem-16-lssd (45 shards) on 2026.4.0: read 1,212,809,
+# mixed 616,000, write 337,554, read_disk_only 337,564, each confirmed 3 of 3 (SCT-1539). Write depends on the VMs'
+# local SSDs: another write run found 208,912 with slow SSDs on two nodes, which is below the -25% bound, so
+# such a run moves the lower bound out.
 perf_best_throughput_baselines:
-  i8g:
+  i8g.4xlarge:
     read: 32700
     mixed: 20874
+    write: 14249
+    read_disk_only: 11102
+  i9g.4xlarge:
+    read: 37134
+    mixed: 17793
+    write: 12922
+    read_disk_only: 14686
+  c4a-highmem-16-lssd:
+    read: 26951
+    mixed: 13688
+    write: 7501
+    read_disk_only: 7501
 
 # Write and mixed get 30 minutes, so that compactions and tablet splits run within a step. Read and
 # read_disk_only don't write, and get 10. On i8g read, every step of four runs either held steady to its end or
