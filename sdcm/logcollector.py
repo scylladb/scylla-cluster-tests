@@ -2233,6 +2233,16 @@ class SchemaLogCollector(BaseSCTLogCollector):
     cluster_log_type = "schema-logs"
     cluster_dir_prefix = "schema-logs"
 
+    def collect_logs(self, local_search_path: Optional[str] = None) -> list[str]:
+        # the schema is dumped only when a DB node was ready at teardown, so a run that never got
+        # Scylla up has none; that is not a lost runner log and must not fail the collection
+        for ent in self.log_entities:
+            ent.collect(None, self.local_dir, None, local_search_path=local_search_path)
+        if not os.listdir(self.local_dir):
+            LOGGER.warning("No schema dumps found for %s; no DB node was ready to dump the schema", self.test_id)
+            return []
+        return self.create_archive_and_upload()
+
 
 class FailureStatisticsCollector(LogCollector):
     """Failure diagnostic statistics log collector
