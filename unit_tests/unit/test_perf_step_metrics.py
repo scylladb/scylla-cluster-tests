@@ -13,8 +13,13 @@ from sdcm.utils import perf_step_metrics
 from sdcm.utils.perf_step_metrics import (
     ALL_STEP_METRICS,
     CPU_QUERY,
+    DISK_QUEUE_DEPTH_QUERY,
+    DISK_READ_LATENCY_QUERY,
+    DISK_READ_MBPS_QUERY,
+    DISK_WRITE_IOPS_QUERY,
     PROMETHEUS_REQUEST_TIMEOUT_SEC,
     REACTOR_UTILIZATION_QUERY,
+    STEP_DISK_METRICS,
     STEP_METRIC_COLUMNS,
     STEP_METRICS,
     STEP_TAIL_SEC,
@@ -211,6 +216,57 @@ def test_collect_step_metrics_stops_at_its_time_limit(monkeypatch):
     assert isinstance(failures["DB reactor utilization"], StepMetricsQuerySkipped)
 
 
+def test_disk_queries_use_only_the_scylla_data_device():
+    """The disk queries read only the device mounted on /var/lib/scylla."""
+    for metric in STEP_DISK_METRICS:
+        assert metric.role == "db"
+        assert '{mountpoint="/var/lib/scylla"}' in metric.query
+        assert metric.query.count("rate(") == metric.query.count("on (instance, device) group_left ()")
+
+
+def test_collect_step_metrics_sends_the_queries_url_encoded():
+    """The queries are sent URL-encoded, so a '+' is not read as a space."""
+    prometheus = MagicMock()
+    prometheus.query.return_value = []
+
+    collect_step_metrics(prometheus=prometheus, window=StepWindow(0, 600, True), roles={}, metrics=STEP_DISK_METRICS)
+
+    for call in prometheus.query.call_args_list:
+        query = call.args[0]
+        # A raw '+' (in '+ 1' and '/dev/(.+)') is a space in a URL: Prometheus answered 400 Bad Request
+        assert "+" not in query and " " not in query
+        assert urllib.parse.unquote(query) in {metric.query.replace("${window}", "600") for metric in STEP_DISK_METRICS}
+
+
+def test_collect_step_metrics_rounds_each_disk_metric_by_its_digits():
+    """Each disk metric is rounded to its digits, and a node's NaN is left out."""
+    roles = {"10.0.0.1": "db", "10.0.0.2": "db", "10.0.1.1": "loader"}
+    prometheus = FakePrometheus(
+        {
+            DISK_READ_MBPS_QUERY: [series("10.0.0.1:9100", 900.04), series("10.0.0.2:9100", 950.06)],
+            DISK_WRITE_IOPS_QUERY: [series("10.0.0.1:9100", 14321.6), series("10.0.0.2:9100", 14800.2)],
+            DISK_QUEUE_DEPTH_QUERY: [series("10.0.0.1:9100", 2.914), series("10.0.0.2:9100", 3.006)],
+            # A node without reads in the window: 0/0, NaN, left out of the mean
+            DISK_READ_LATENCY_QUERY: [series("10.0.0.1:9100", 0.2034), series("10.0.0.2:9100", "NaN")],
+        }
+    )
+
+    metrics, failures = collect_step_metrics(
+        prometheus=prometheus, window=StepWindow(0, 600, True), roles=roles, metrics=STEP_DISK_METRICS
+    )
+
+    assert failures == {}
+    assert metrics == {
+        "Disk read max": 950.1,
+        "Disk write IOPS max": 14800.0,
+        "Disk queue depth max": 3.01,
+        "Disk read latency max": 0.203,
+    }
+    # Only the disk queries, each over the whole window
+    assert len(prometheus.calls) == len(STEP_DISK_METRICS)
+    assert all("[600s]" in query and "${window}" not in query for query, _, _ in prometheus.calls)
+
+
 MONITOR = SimpleNamespace(nodes=[SimpleNamespace(external_address="10.9.9.9")])
 
 
@@ -266,14 +322,15 @@ def test_step_resource_usage_gives_the_busiest_node_values_over_the_step_window(
     prometheus = FakePrometheus(
         {
             CPU_QUERY: [series("10.0.0.1:9100", 97), series("10.0.1.1:9100", 30)],
+            DISK_WRITE_IOPS_QUERY: [series("10.0.0.1:9100", 20000)],
         }
     )
     use_prometheus(monkeypatch, prometheus)
 
     metrics = step_resource_usage(fake_test(monitors=MONITOR))
 
-    # The values of all the metrics, for the step's latency table
-    assert metrics == {"DB CPU max": 97, "Loader CPU max": 30}
+    # The values of all the metrics, CPU and disk, for the step's latency table
+    assert metrics == {"DB CPU max": 97, "Loader CPU max": 30, "Disk write IOPS max": 20000}
     window_end = 1800 - STEP_TAIL_SEC
     assert {call[1:] for call in prometheus.calls} == {(window_end, window_end)}
     # Every query spans the window
@@ -419,6 +476,7 @@ def test_step_metric_columns_are_the_capping_node_value_of_every_metric():
     assert all(name.endswith(" max") for name in units)
     assert len(set(units)) == len(ALL_STEP_METRICS)  # no metric shares a column
     assert units["DB reactor utilization max"] == "%"
+    assert units["Disk write IOPS max"] == "ops/s"
 
 
 def test_run_step_records_the_load_time_without_the_decorator_work(monkeypatch):

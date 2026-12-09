@@ -10,13 +10,14 @@
 # See LICENSE for more details.
 #
 # Copyright (c) 2026 ScyllaDB
-"""Per-step resource usage of the perf steps tests, from the monitor's Prometheus, for Argus.
+"""Per-step resource usage and disk usage of the perf steps tests, from the monitor's Prometheus, for Argus.
 
 For each step, every query below gives each node's average over the step's window, and every node
 role (DB, loader) reports the average of the node that caps the step, not a single-sample spike:
 the busiest node ('<metric> max'). The values are columns of the step's latency table,
 next to its P99 latency and throughput. They tell a step capped by the loaders (loader CPU near
-100%) from one capped by Scylla (reactor utilization near 100%).
+100%) from one capped by Scylla (reactor utilization near 100%), and whether Scylla's data disk is the
+limit.
 """
 
 import logging
@@ -58,6 +59,39 @@ class StepMetricsQuerySkipped(Exception):
 CPU_QUERY = '100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[${window}s])))'
 REACTOR_UTILIZATION_QUERY = "avg by (instance) (avg_over_time(scylla_reactor_utilization[${window}s]))"
 
+# Scylla's data disk: the device mounted at /var/lib/scylla, as node_exporter's diskstats names it
+# ('nvme0n1', 'md0'). Device names alone can't pick it: on AWS the instance-store disk is 'nvme0n1'
+# on some nodes and the EBS root on others, and the root filesystem is reported as '/dev/root'.
+SCYLLA_DATA_DEVICE = (
+    'label_replace(max by (instance, device) (node_filesystem_size_bytes{mountpoint="/var/lib/scylla"}), '
+    '"device", "$1", "device", "/dev/(.+)")'
+)
+
+
+def data_disk_rate(counter: str) -> str:
+    """Each node's rate of a node_disk counter over the window, on Scylla's data device only."""
+    return (
+        f"sum by (instance) (rate({counter}[${{window}}s]) "
+        f"* on (instance, device) group_left () (0 * {SCYLLA_DATA_DEVICE} + 1))"
+    )
+
+
+DISK_READ_MBPS_QUERY = f"{data_disk_rate('node_disk_read_bytes_total')} / 1e6"
+DISK_WRITE_MBPS_QUERY = f"{data_disk_rate('node_disk_written_bytes_total')} / 1e6"
+DISK_READ_IOPS_QUERY = data_disk_rate("node_disk_reads_completed_total")
+DISK_WRITE_IOPS_QUERY = data_disk_rate("node_disk_writes_completed_total")
+# The average number of requests in flight: the time all of them spent, per second
+DISK_QUEUE_DEPTH_QUERY = data_disk_rate("node_disk_io_time_weighted_seconds_total")
+# The average time of one request: the time they spent over their count
+DISK_READ_LATENCY_QUERY = (
+    f"1000 * {data_disk_rate('node_disk_read_time_seconds_total')} "
+    f"/ {data_disk_rate('node_disk_reads_completed_total')}"
+)
+DISK_WRITE_LATENCY_QUERY = (
+    f"1000 * {data_disk_rate('node_disk_write_time_seconds_total')} "
+    f"/ {data_disk_rate('node_disk_writes_completed_total')}"
+)
+
 
 @dataclass(frozen=True)
 class StepMetric:
@@ -82,6 +116,16 @@ STEP_METRICS = (
     StepMetric(column="DB CPU", query=CPU_QUERY, role="db"),
     StepMetric(column="DB reactor utilization", query=REACTOR_UTILIZATION_QUERY, role="db"),
     StepMetric(column="Loader CPU", query=CPU_QUERY, role="loader"),
+)
+
+STEP_DISK_METRICS = (
+    StepMetric(column="Disk read", query=DISK_READ_MBPS_QUERY, role="db", unit="MB/s"),
+    StepMetric(column="Disk write", query=DISK_WRITE_MBPS_QUERY, role="db", unit="MB/s"),
+    StepMetric(column="Disk read IOPS", query=DISK_READ_IOPS_QUERY, role="db", unit="ops/s", digits=0),
+    StepMetric(column="Disk write IOPS", query=DISK_WRITE_IOPS_QUERY, role="db", unit="ops/s", digits=0),
+    StepMetric(column="Disk queue depth", query=DISK_QUEUE_DEPTH_QUERY, role="db", unit="", digits=2),
+    StepMetric(column="Disk read latency", query=DISK_READ_LATENCY_QUERY, role="db", unit="ms", digits=3),
+    StepMetric(column="Disk write latency", query=DISK_WRITE_LATENCY_QUERY, role="db", unit="ms", digits=3),
 )
 
 
@@ -216,5 +260,5 @@ def metric_columns(metrics: Iterable[StepMetric]) -> list[ColumnMetadata]:
     return [ColumnMetadata(name=metric.result_column, unit=metric.unit, type=ResultType.FLOAT) for metric in metrics]
 
 
-ALL_STEP_METRICS = STEP_METRICS
+ALL_STEP_METRICS = STEP_METRICS + STEP_DISK_METRICS
 STEP_METRIC_COLUMNS = metric_columns(ALL_STEP_METRICS)
