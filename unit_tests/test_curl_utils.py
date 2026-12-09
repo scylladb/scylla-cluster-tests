@@ -41,6 +41,16 @@ from sdcm.utils.curl import curl_with_retry
             {"retry": 0},
             "curl --connect-timeout 10 http://localhost:9180/metrics",
         ),
+        (
+            "https://x.com/vector.rpm",
+            {"max_time": 600},
+            "curl --connect-timeout 10 --max-time 600 --retry 5 --retry-max-time 300 https://x.com/vector.rpm",
+        ),
+        (
+            "https://x.com/vector.rpm",
+            {"max_time": 600, "retry": 0},
+            "curl --connect-timeout 10 --max-time 600 https://x.com/vector.rpm",
+        ),
     ],
 )
 def test_curl_with_retry(url, kwargs, expected):
@@ -49,3 +59,8 @@ def test_curl_with_retry(url, kwargs, expected):
 
 def test_starts_with_curl():
     assert curl_with_retry("https://x.com").startswith("curl ")
+
+
+def test_max_time_omitted_by_default():
+    """A stalled transfer must be bounded only when the caller asks; other callers keep today's command."""
+    assert "--max-time" not in curl_with_retry("https://x.com")
