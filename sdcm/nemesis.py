@@ -5098,10 +5098,9 @@ class Nemesis(NemesisFlags):
             self._k8s_disrupt_memory_stress()
             return
 
-        if SkipPerIssues("scylladb/scylladb#11807", params=self.tester.params):
-            # since we might get into uncontrolled situations with this nemesis
-            # see https://github.com/scylladb/scylla-cluster-tests/issues/6928
-            raise UnsupportedNemesis("Disabled cause of https://github.com/scylladb/scylla-cluster-tests/issues/6928")
+        if SkipPerIssues("https://scylladb.atlassian.net/browse/SCT-1799", params=self.tester.params):
+            # stress-ng swaps out the node for 100s, and client reads time out
+            raise UnsupportedNemesis("Disabled cause of https://scylladb.atlassian.net/browse/SCT-1799")
 
         if self.target_node.distro.is_rhel_like:
             self.target_node.install_epel()
