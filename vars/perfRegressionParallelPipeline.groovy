@@ -487,13 +487,11 @@ def call(Map pipelineParams) {
                                                     }
                                                 }
                                                 stage("Send email for ${sub_test}") {
-                                                    catchError(stageResult: 'FAILURE') {
+                                                    nonFatalStep('SUCCESS', 10) {
                                                         wrap([$class: 'BuildUser']) {
                                                             dir('scylla-cluster-tests') {
-                                                                timeout(time: 10, unit: 'MINUTES') {
-                                                                    runSendEmail(params_mapping[sub_test], currentBuild)
-                                                                    completed_stages[sub_test]['send_email'] = true
-                                                                }
+                                                                runSendEmail(params_mapping[sub_test], currentBuild)
+                                                                completed_stages[sub_test]['send_email'] = true
                                                             }
                                                         }
                                                     }
@@ -563,13 +561,11 @@ def call(Map pipelineParams) {
                                                     }
                                                 }
                                                 if (!completed_stages[sub_test]['send_email']) {
-                                                    catchError {
+                                                    nonFatalStep('SUCCESS', 10) {
                                                         script {
                                                             wrap([$class: 'BuildUser']) {
                                                                 dir('scylla-cluster-tests') {
-                                                                    timeout(time: 10, unit: 'MINUTES') {
-                                                                        runSendEmail(params_mapping[sub_test], currentBuild)
-                                                                    }
+                                                                    runSendEmail(params_mapping[sub_test], currentBuild)
                                                                 }
                                                             }
                                                         }
