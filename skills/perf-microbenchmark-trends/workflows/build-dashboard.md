@@ -69,22 +69,18 @@ attached; delete it only if they ask.
 1. Generate the body from the same CSV the dashboard reads, never by retyping numbers:
    ```bash
    python3 skills/perf-microbenchmark-trends/build_email.py --csv <scratch>/microbench.csv \
-       --dashboard-url <dashboard url> --out <scratch>/email.html --spark-dir <scratch>/sparks
+       --dashboard-url <dashboard url> --out <scratch>/email.html
    ```
-   It applies the rules of the dashboard's `master_trend` and `ladder` calcs, so email and page agree to the decimal. Gmail strips
-   SVG, so the master-trend sparklines are PNGs in `--spark-dir`, referenced as `cid:att0..attN` in
-   the order of `attachments.json`. Attach them inline (`inline: true`, `image/png`) in that order.
-   Gmail drafts accept at most 10 attachments by file reference, so pass the small PNGs (up to 12
-   per benchmark) as base64
-   content instead; and `update_draft` cannot add files, so a changed body means a new draft (then
-   delete the superseded one). A chart with a single master run gets its value instead of a
-   sparkline.
-   **Gmail's web composer re-pairs inline images with the wrong cells** when it saves or sends a
-   draft it has edited, even when every image is distinct (the sent 11/18/2026 email had 22 of 24
-   sparklines in the wrong cells; its numbers were right). So never edit the draft in Gmail: change
-   the inputs, regenerate and create a new draft. Before sending, and after any save in Gmail,
-   re-read the draft as RAW and check that each `<img>` `cid` resolves to the part whose filename
-   is that cell's `spark-<benchmark>-<metric>-<workload>_<arch>.png`.
+   It applies the rules of the dashboard's `master_trend` and `ladder` calcs, so email and page agree to the decimal. The
+   master-trend sparklines are plain HTML (a one-row table, one dot per run, the run values in its
+   `title`), so the draft has no attachments. A chart with a single master run gets its value
+   instead of a sparkline.
+   **Do not go back to image sparklines.** Gmail strips SVG, and its web composer re-pairs inline
+   `cid:` images with the wrong cells when it saves or sends a draft, even when every image is
+   distinct (22 of 24 on the sent 11/18/2026 email, 29 of 30 on the 12/09 draft). Rebuilding such a
+   draft through the API also failed: the PNGs must be passed as base64 text, file references are
+   refused above 10 attachments, and hand-copied base64 drifted into neighbouring images. Still
+   never edit the draft in Gmail; change the inputs and regenerate.
 2. Fill the two placeholders in the generated file:
    - `NOTES-GO-HERE`: 2-4 `<li>` notes, each a fact the tables cannot show by themselves:
      - where a master change sits and which build brought it (e.g. "write only, both
@@ -96,9 +92,8 @@ attached; delete it only if they ask.
        (read both from the CSV).
    - `SIGNATURE`: the user's first name.
 3. Check the body before creating the draft: `grep -c 'NOTES-GO-HERE\|SIGNATURE' email.html`
-   prints 0, and the number of `cid:att` references in it equals the number of entries in
-   `attachments.json`. A leftover placeholder or a missing image would otherwise reach the
-   recipients.
+   prints 0, and `grep -c '<img' email.html` prints 0. A leftover placeholder or an image would
+   otherwise reach the recipients.
 4. Recipients: the regular perf weekly status report list (same To: as the master/release status
    emails). Subject: `Microbenchmark trends, MM/DD/YYYY`.
 5. The body layout, which the script produces and which must stay in sync with the dashboard:
@@ -107,7 +102,7 @@ attached; delete it only if they ask.
    |---|---|
    | Intro | One sentence on what the dashboard covers, then the link |
    | Date line | "Runs from START to END", lower is better, the color rule |
-   | Master trend | Run count and dates, then one table per benchmark: rows per metric (Argus names, monospace), columns read arm64, read x86_64, write arm64, write x86_64; each cell a sparkline image, the last-vs-first change and "N runs" (a single run: its value and "1 run") |
+   | Master trend | Run count and dates, then one table per benchmark: rows per metric (Argus names, monospace), columns read arm64, read x86_64, write arm64, write x86_64; each cell an HTML dot sparkline, the last-vs-first change and "N runs" (a single run: its value and "1 run") |
    | Across releases | One table per benchmark: metric, chart, then each release line in the data, oldest first, then master; latest value with the change against the previous release under it |
    | Styling | Inline CSS only (Gmail strips `<style>`); light gray `#c8ccd0` borders on every cell, light gray header row, `cpu_cycles_per_op` rows lightly shaded, changes of 1% or more in bold muted green (lower) or muted red (higher); no averages |
    | Notes | The placeholder list from step 2 |
@@ -115,11 +110,11 @@ attached; delete it only if they ask.
 6. Before creating, list existing drafts with subject `Microbenchmark trends`. Check each one's
    label first: a message the user already sent shows `SENT` and must not be edited or deleted;
    offer to send the new version as a reply in that thread. An unsent draft for this week is
-   replaced, not updated: `update_draft` cannot replace its attachments, so old sparklines would
-   stay under the same `cid:attN`. Create the new draft and name the old one for the user to
-   delete (they may have edited it).
+   updated in place with `update_draft` (pass `htmlBody` and no attachments, which also drops any
+   images an older version had). Read it back before updating: if the user edited its text, keep
+   those edits.
 7. Create it as a draft. Never send.
 
-**Exit:** the step 3 check passed; one current draft, its link given to the user, any stale drafts named for deletion, and a
+**Exit:** the step 3 check passed; one current draft, its link given to the user, and a
 reminder that the artifact is private until they share it from its Share menu; recipients cannot
 open the link before that.

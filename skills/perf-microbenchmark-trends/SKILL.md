@@ -88,11 +88,11 @@ draft per week.**
 
 The email repeats the dashboard summary; a hand-typed table drifts from the page at the first
 refresh. The script applies the same rules as the page's `master_trend` and `ladder` calcs and the
-same layout. Gmail strips SVG, so the script draws the sparklines as small PNGs (filled with the
-row's background, reduced to 8 colors, ~250 bytes each) referenced by `cid:`. Only the notes and
-signature are written by hand. When the summary changes, create a new draft and name the old one
-for deletion; never update it in place, because `update_draft` cannot replace the sparkline
-attachments and the old images would stay in the cells (see Phase 5 of the workflow).
+same layout. The sparklines are plain HTML (a one-row table, one dot per run), never images:
+Gmail strips SVG, and a save or send from its web composer re-pairs inline `cid:` images with the
+wrong cells (22 of 24 on the sent 11/18/2026 email, 29 of 30 on the 12/09 draft). Only the notes
+and signature are written by hand. With no attachments, a changed summary replaces the body of the
+existing draft in place with `update_draft`, so there is never a second draft to send by mistake.
 
 ### Never Send, Never Share
 
@@ -124,7 +124,7 @@ draft labeled `SENT` was already sent by the user: never edit or delete it.
 | Dashboard | `<DASHBOARD_URL>`: the team's Microbenchmark Trends artifact (Data artifact type); ask its owner for the URL and edit access |
 | Dataset id | `ipo` (CSV file source; every chart and calc reads it) |
 | Collector | `python3 skills/perf-microbenchmark-trends/collect_microbench.py --since YYYY-MM-DD --out FILE` |
-| Email body | `python3 skills/perf-microbenchmark-trends/build_email.py --csv FILE --dashboard-url URL --out email.html --spark-dir DIR` (needs Pillow), then fill `NOTES-GO-HERE` and `SIGNATURE` |
+| Email body | `python3 skills/perf-microbenchmark-trends/build_email.py --csv FILE --dashboard-url URL --out email.html`, then fill `NOTES-GO-HERE` and `SIGNATURE` |
 | Email | Subject `Microbenchmark trends, MM/DD/YYYY`; To: the regular perf weekly status report list; draft only |
 | Argus tests | 12 jobs (3 benchmarks x read/write x arm64/x86_64), ids in `TESTS` in the collector |
 | Metric cells | first row of the single result table: `instructions_per_op`, `cpu_cycles_per_op`, `allocs_per_op` (also available: `tasks_per_op`, `logallocs_per_op`, `median tps`) |

@@ -2,11 +2,11 @@
 """Build the Gmail-ready HTML body of the Microbenchmark Trends email from the collector CSV.
 
 Usage:
-    python3 build_email.py --csv microbench.csv --dashboard-url URL --out email.html --spark-dir sparks/
+    python3 build_email.py --csv microbench.csv --dashboard-url URL --out email.html
 
-Gmail strips SVG, so the master-trend sparklines are PNGs written to --spark-dir. The email
-references them as cid:att0, cid:att1, ... in that order; attachments.json in --spark-dir lists the
-files in the same order, to attach inline when creating the draft. Needs Pillow.
+The master-trend sparklines are plain HTML (a one-row table, one dot per run), so the draft has no
+attachments. Images do not survive Gmail: it strips SVG, and a save or send from its web composer
+re-pairs inline cid images with the wrong cells.
 
 The summary follows the same rules as the dashboard's `master_trend` and `ladder` calcs, so the
 numbers in the email and on the page always agree:
@@ -21,11 +21,7 @@ Benchmarks with no runs in the CSV are left out of both tables and the intro.
 
 import argparse
 import csv
-import json
 import math
-import os
-
-from PIL import Image, ImageDraw
 
 BENCHMARKS = ["perf-simple-query", "perf-cql-raw", "perf-alternator"]
 METRICS = ["instructions_per_op", "cpu_cycles_per_op", "allocs_per_op"]
@@ -103,38 +99,33 @@ def metric_cell(metric: str, rowspan: int = 1) -> str:
     return f'<td{span} style="{BORDER}font-family:Consolas,Menlo,monospace;vertical-align:top;">{metric}</td>'
 
 
-def draw_sparkline(values: list, path: str, background: str = "#ffffff") -> None:
-    """Draw a 64x20 sparkline (at 2x for sharpness) like the dashboard: gray line, last point dark.
+def html_sparkline(values: list, title: str) -> str:
+    """Render a 20px-high dot sparkline as a one-row HTML table: gray dots, the last one dark.
 
-    The background is filled with the table row's tint, because some mail clients render
-    transparent PNGs on black; the image is then reduced to 8 colors to keep it under ~500 bytes.
+    Each run is a column whose top padding places its dot, so the highest value sits at the top
+    and the lowest at the bottom, like the dashboard's sparkline. The run values go in the title.
     """
-    scale, width, height = 2, 64, 20
-    img = Image.new("RGB", (width * scale, height * scale), background)
-    draw = ImageDraw.Draw(img)
+    height, dot = 20, 5
     low, high = min(values), max(values)
     span = (high - low) or 1
-
-    def point(i: int, v: float) -> tuple:
-        x = 3 + (i * (width - 6) / (len(values) - 1) if len(values) > 1 else (width - 6) / 2)
-        y = height - 3 - (v - low) / span * (height - 6)
-        return x * scale, y * scale
-
-    pts = [point(i, v) for i, v in enumerate(values)]
-    if len(pts) > 1:
-        draw.line(pts, fill=(108, 117, 125), width=int(1.3 * scale), joint="curve")
-    for i, (x, y) in enumerate(pts):
-        last = i == len(pts) - 1
-        r = (2.6 if last else 1.6) * scale
-        color = (51, 51, 51) if last else (108, 117, 125)
-        draw.ellipse([x - r, y - r, x + r, y + r], fill=color)
-    img.quantize(colors=8).save(path, optimize=True)
+    cols = ""
+    for i, v in enumerate(values):
+        top = round((high - v) / span * (height - dot)) if high > low else (height - dot) // 2
+        color = "#333333" if i == len(values) - 1 else "#8a939b"
+        cols += (
+            f'<td style="padding:{top}px 2px 0;vertical-align:top;">'
+            f'<div style="width:{dot}px;height:{dot}px;background-color:{color};border-radius:3px;'
+            'font-size:0;line-height:0;"></div></td>'
+        )
+    return (
+        f'<table cellpadding="0" cellspacing="0" title="{title}" '
+        f'style="height:{height}px;border-collapse:collapse;"><tr>{cols}</tr></table>'
+    )
 
 
-def master_trend_table(rows: list, bench: str, sparks: list, spark_dir: str) -> str:
+def master_trend_table(rows: list, bench: str) -> str:
     """Per metric x chart: a sparkline of every master run, the change of the last against the first, the run count.
 
-    Each sparkline PNG is appended to `sparks`; its position is its cid index (cid:attN).
     A chart with a single master run shows its value instead of a sparkline.
     """
     lines = [table_open(["Metric", *CHARTS])]
@@ -147,23 +138,17 @@ def master_trend_table(rows: list, bench: str, sparks: list, spark_dir: str) -> 
                 continue
             values = [float(r[metric]) for r in runs]
             if len(values) == 1:
-                # No trend yet: show the value, not a one-dot image that reads like history.
+                # No trend yet: show the value, not a one-dot sparkline that reads like history.
                 cells += (
                     f'<td style="{BORDER}">{fmt_value(metric, values[0])}<br>'
                     f'<span style="color:#6c757d;font-size:11px;">{runs_label(1)}</span></td>'
                 )
                 continue
             change = pct_span(pct(values[-1], values[0]))
-            name = f"spark-{bench}-{metric}-{chart.replace(' ', '_')}.png"
-            path = os.path.join(spark_dir, name)
-            draw_sparkline(values, path, METRIC_TINT[metric])
-            cid = f"att{len(sparks)}"
-            sparks.append(path)
-            alt = ", ".join(fmt_short(metric, v) for v in values)
+            title = ", ".join(fmt_short(metric, v) for v in values)
             cells += (
                 f'<td style="{BORDER}"><table cellpadding="0" cellspacing="0"><tr>'
-                f'<td style="padding:0 8px 0 0;vertical-align:middle;">'
-                f'<img src="cid:{cid}" width="64" height="20" alt="{alt}" style="display:block;"></td>'
+                f'<td style="padding:0 8px 0 0;vertical-align:middle;">{html_sparkline(values, title)}</td>'
                 f'<td style="padding:0;vertical-align:middle;line-height:1.2;">{change}<br>'
                 f'<span style="color:#6c757d;font-size:11px;">{runs_label(len(values))}</span></td>'
                 "</tr></table></td>"
@@ -216,10 +201,7 @@ def main() -> None:
     parser.add_argument("--csv", required=True)
     parser.add_argument("--dashboard-url", required=True)
     parser.add_argument("--out", default="email.html")
-    parser.add_argument("--spark-dir", required=True, help="directory for the sparkline PNGs")
     args = parser.parse_args()
-    os.makedirs(args.spark_dir, exist_ok=True)
-    sparks = []
 
     with open(args.csv, encoding="utf-8") as src:
         rows = list(csv.DictReader(src))
@@ -230,7 +212,7 @@ def main() -> None:
     benches = [b for b in BENCHMARKS if any(r["benchmark"] == b for r in rows)]
     bench_list = " and ".join([", ".join(benches[:-1]), benches[-1]]) if len(benches) > 1 else benches[0]
     sub = 'style="font-weight:bold;margin:12px 0 4px;"'
-    trend = "\n".join(f"<p {sub}>{b}</p>\n{master_trend_table(rows, b, sparks, args.spark_dir)}" for b in benches)
+    trend = "\n".join(f"<p {sub}>{b}</p>\n{master_trend_table(rows, b)}" for b in benches)
     ladder_html = "\n".join(f"<p {sub}>{b}</p>\n{ladder_table(rows, b, release_ladder(rows))}" for b in benches)
     h3 = 'style="font-size:15px;font-weight:bold;margin:18px 0 2px;"'
     html = f"""<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#333333;max-width:900px;">
@@ -253,8 +235,6 @@ def main() -> None:
 """
     with open(args.out, "w", encoding="utf-8") as out:
         out.write(html)
-    with open(os.path.join(args.spark_dir, "attachments.json"), "w", encoding="utf-8") as out:
-        json.dump([{"cid": f"att{i}", "path": os.path.abspath(p)} for i, p in enumerate(sparks)], out, indent=1)
     print(f"{len(rows)} runs, {m_runs} master runs per chart ({m_first}..{m_last}) -> {args.out}")
 
 

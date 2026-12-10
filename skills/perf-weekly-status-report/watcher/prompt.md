@@ -41,7 +41,9 @@ Settings:
    If the file is missing or its `week_start` differs, start a fresh state for this week.
 3. In scope: every master (~dev) and release run of the tests in the skill's Test Registry whose
    start time is at or after `week_start`, after the skill's exclusions (manual re-runs by `avi`,
-   aborted runs that were re-run later).
+   aborted runs that were re-run later). The `alternator-weekly-microbenchmark` tests run only on
+   master and releases 2026.4 and later: their absence for an older release is expected, so never
+   report them as missing or pending.
 
 ## How to check runs
 
@@ -49,6 +51,9 @@ Settings:
   default limit is 10, which can cut a busy week), and `argus run get --run-id <id> --full` for
   the version, `started_by` and `build_job_url` (the Jenkins build number is its last path part);
   `argus run results` for tables.
+- The CLI prints JSON by default; there is no `--json` flag (`--text` switches to a table, so never
+  pass it). Add `--no-cache` so a list is never an old cached copy. Do not pass `--non-interactive`:
+  it stops the CLI from refreshing its Cloudflare token, so calls fail even while the login is valid.
 - A run is a capacity failure when `argus run events --run-id <id>` contains
   `CapacityReservationError` (usually with no result tables). Record it with `caperr: true`.
 - For runs with no tables, recover the workload from the Jenkins build's `sub_tests` parameter as
@@ -127,8 +132,8 @@ Reporting period: `week_start` to now. Refresh the state first, as in MONITOR.
      and a plain-text `body` with the same Summary, Issues and Overview, as the report workflow
      requires (some clients show only the text).
    - `Weekly performance status for releases, MM/DD/YYYY`: the same, for the release report.
-   - `Microbenchmark trends, MM/DD/YYYY`: the generated body with the sparkline PNGs as inline
-     base64 attachments in `attachments.json` order (`cid:att0..`).
+   - `Microbenchmark trends, MM/DD/YYYY`: the generated body as `htmlBody`, with no attachments
+     (its sparklines are HTML, not images).
    If a body is too large for one call, shrink only repeated font styles; keep per-cell borders,
    `bgcolor` badge cells and `white-space:nowrap` links, which Gmail needs. Before creating, list
    drafts with the same subject and do not create a duplicate.

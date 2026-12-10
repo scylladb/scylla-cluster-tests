@@ -420,8 +420,10 @@ under `jenkins-pipelines/performance/branch-perf-v17/scylla-enterprise/perf-regr
 > `test_method` field before treating a cql-raw run as a cql-raw result.
 >
 > **`alternator-weekly-microbenchmark` is not the alternator perf job.** It runs perf-alternator
-> (master only, since 2026-11-22) and belongs in the report like the other microbenchmarks. The
-> throughput job `scylla-release-perf-regression-alternator` stays out of the registry.
+> (since 2026-11-22, on master and releases 2026.4 and later) and belongs in the report like the
+> other microbenchmarks. Its trigger excludes older releases on purpose, so its absence from an
+> older release's week is expected, not a missing run. The throughput job
+> `scylla-release-perf-regression-alternator` stays out of the registry.
 
 **Most of this registry is usually empty for a given week, and that is expected.** These tests are not all scheduled weekly, and several run predominantly on release branches -- their runs get filtered out by the master-only rule. It is normal for a whole category (such as i8g Vnodes) to contribute zero rows because they only ran release builds such as `2026.2.2` / `2026.1.9`.
 
