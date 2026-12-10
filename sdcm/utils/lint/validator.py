@@ -64,6 +64,8 @@ _CLOUD_API_PATCHES = {
     "sdcm.sct_config.config.get_scylla_ami_versions": lambda **kw: [_FAKE_IMAGE],
     # EC2 branched AMI lookup
     "sdcm.sct_config.config.get_branched_ami": lambda **kw: [_FAKE_IMAGE],
+    # Vector Store AMI lookup (EC2 DescribeImages)
+    "sdcm.sct_config.config.get_vector_store_ami_versions": lambda **kw: [_FAKE_IMAGE],
     # GCE image version lookup
     "sdcm.sct_config.config.get_scylla_gce_images_versions": lambda **kw: [_FAKE_IMAGE],
     # GCE branched image lookup
