@@ -19,7 +19,7 @@ import pytest
 from click.testing import CliRunner
 from ssh2.exceptions import AuthenticationError
 
-from sct import provision_resources
+from sct import _wait_for_runner_cloud_init, create_runner_instance, provision_resources
 from sdcm.remote.base import RetryableNetworkException
 from sdcm.remote.libssh2_client.exceptions import ConnectTimeout, FailedToRunCommand
 from sdcm.sct_config.sections.agent import AgentConfig
@@ -327,3 +327,63 @@ def test_verify_runner_ssh_retries_failed_login():
 
     assert remoter.run.call_count == 2
     mock_sleep.assert_called_once_with(30)
+
+
+def test_create_runner_instance_reports_cloud_init_failure_to_argus(monkeypatch, tmp_path):
+    """An OCI runner whose cloud-init failed is not handed to hydra, and the failure reaches Argus."""
+    monkeypatch.setenv("SCT_CLUSTER_BACKEND", "oci")
+    monkeypatch.chdir(tmp_path)
+
+    with (
+        patch("sct.SCTConfiguration") as mock_config,
+        patch("sct.get_sct_runner") as mock_get_sct_runner,
+        patch("sct.get_test_config") as mock_test_config,
+        patch("sct.add_file_logger"),
+        patch("sdcm.utils.sct_cmd_helpers.get_all_regions", return_value=["us-ashburn-1"]),
+    ):
+        mock_config.return_value.get.side_effect = lambda key, default=None: {"test_id": "runner-test-id"}.get(
+            key, default
+        )
+        sct_runner = mock_get_sct_runner.return_value
+        sct_runner.get_instance_public_ip.return_value = "10.0.0.1"
+        sct_runner.get_remoter.return_value.run.side_effect = [
+            MagicMock(exit_status=0),
+            MagicMock(exit_status=1, stdout="...\nstatus: error\nerrors:\n\t- runcmd failed\n", stderr=""),
+        ]
+        mock_argus_client = MagicMock()
+        mock_test_config.return_value.argus_client.return_value = mock_argus_client
+
+        result = CliRunner().invoke(
+            create_runner_instance,
+            ["--cloud-provider", "oci", "--region", "us-ashburn-1", "--test-id", "runner-test-id", "--duration", "60"],
+        )
+
+    assert result.exit_code == 1
+    assert not (tmp_path / "sct_runner_ip").exists()
+    event_payload = mock_argus_client.submit_event.call_args.args[0]
+    assert (
+        "Failed to provision oci SCT runner: RuntimeError: cloud-init on the SCT runner at 10.0.0.1 failed:\n"
+        "status: error\nerrors:\n\t- runcmd failed"
+    ) in event_payload["message"]
+
+
+@pytest.mark.parametrize("exit_status", [0, 2], ids=["done", "recoverable_errors"])
+def test_wait_for_runner_cloud_init_passes(exit_status):
+    """A finished cloud-init lets the runner go to hydra, also with recoverable errors such as a deprecated key."""
+    remoter = MagicMock()
+    remoter.run.return_value = MagicMock(exit_status=exit_status, stdout="..\nstatus: done\n", stderr="")
+
+    _wait_for_runner_cloud_init(remoter=remoter, host="10.0.0.1")
+
+    remoter.run.assert_called_once_with(
+        "timeout 180 cloud-init status --wait --long", timeout=210, ignore_status=True, verbose=False, retry=0
+    )
+
+
+def test_wait_for_runner_cloud_init_times_out():
+    """A cloud-init that is still running after the timeout fails the step."""
+    remoter = MagicMock()
+    remoter.run.return_value = MagicMock(exit_status=124, stdout="....\n", stderr="")
+
+    with pytest.raises(RuntimeError, match="did not finish in 180s"):
+        _wait_for_runner_cloud_init(remoter=remoter, host="10.0.0.1")
