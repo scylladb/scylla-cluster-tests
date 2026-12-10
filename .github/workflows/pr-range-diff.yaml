@@ -99,7 +99,7 @@ jobs:
           NEW_HEAD: ${{ github.event.workflow_run.head_sha }}
         shell: python
         run: |
-          import html, os, re
+          import html, os, re, subprocess
 
           # Commit pair lines look like "1:  abc1234 ! 1:  def5678 title", with
           # the numbers padded to a common width; everything else is the diff of
@@ -111,8 +111,14 @@ jobs:
               m = pair.match(line)
               if m:
                   dropped = m[3] == "<"
-                  commits.append({"pos": m[1] if dropped else m[4], "sha": m[2] if dropped else m[5],
-                                  "status": m[3], "title": m[6], "diff": []})
+                  sha, title = (m[2] if dropped else m[5]), m[6]
+                  # The title on a pair line is the title of the old commit. A
+                  # modified commit shows the title of its new version.
+                  if m[3] == "!":
+                      title = subprocess.run(["git", "-C", "repo", "log", "-1", "--format=%s", sha],
+                                             capture_output=True, text=True, check=True).stdout.strip()
+                  commits.append({"pos": m[1] if dropped else m[4], "sha": sha,
+                                  "status": m[3], "title": title, "diff": []})
               elif commits:
                   # Dropping the indent puts the outer +/- in the first column,
                   # where GitHub's diff highlighting looks for it.
