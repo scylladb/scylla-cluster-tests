@@ -13,8 +13,10 @@
 
 import logging
 import random
+import re
 import time
 
+from cassandra import InvalidRequest
 from cassandra.query import SimpleStatement
 
 from sdcm.cluster import BaseNode
@@ -26,6 +28,9 @@ from sdcm.sct_events.system import InfoEvent
 from sdcm.utils.cql_utils import cql_quote_if_needed, cql_unquote_if_needed
 
 LOGGER = logging.getLogger(__name__)
+
+# A type name in a CQL type string: a quoted identifier or a plain word.
+CQL_TYPE_NAME = re.compile(r'"(?:[^"]|"")*"|\w+')
 
 
 def is_cf_a_view(node: BaseNode, ks, cf) -> bool:
@@ -60,14 +65,42 @@ def get_column_names(
         f" AND {filter_kind}"
         f" ALLOW FILTERING"
     )
-    res_list = list(res)
+    rows = list(res)
 
-    filter_out = [*filter_out_column_types] if filter_out_column_types else []
     if filter_out_collections:
-        filter_out += ["list", "set", "map"]
+        rows = [row for row in rows if not str(row.type).startswith(("list", "set", "map"))]
+    if filter_out_column_types:
+        user_types = get_user_type_field_types(session, ks)
+        rows = [row for row in rows if not cql_type_references(str(row.type), set(filter_out_column_types), user_types)]
+    return [row.column_name for row in rows]
 
-    column_names = [row.column_name for row in res_list if not str(row.type).startswith(tuple(filter_out))]
-    return column_names
+
+def get_user_type_field_types(session, ks) -> dict[str, list[str]]:
+    """Return the field types of each user-defined type in `ks`, keyed by the type name."""
+    rows = session.execute(f"SELECT type_name, field_types FROM system_schema.types WHERE keyspace_name = '{ks}'")
+    return {row.type_name: list(row.field_types) for row in rows}
+
+
+def cql_type_references(cql_type: str, type_names: set[str], user_types: dict[str, list[str]]) -> bool:
+    """Return True when `cql_type` is one of `type_names`, or contains one of them at any depth.
+
+    The search goes into tuples, frozen collections and the fields of user-defined types.
+    Scylla applies the same rule to the primary key of a materialized view: it rejects
+    `frozen<tuple<int, duration>>` and a frozen UDT with a duration field, not only `duration`.
+
+    :param user_types: the field types of each user-defined type, from `get_user_type_field_types`.
+    """
+    pending = [cql_type]
+    seen_user_types = set()
+    while pending:
+        for token in CQL_TYPE_NAME.findall(pending.pop()):
+            name = token[1:-1].replace('""', '"') if token.startswith('"') else token
+            if name in type_names:
+                return True
+            if name in user_types and name not in seen_user_types:
+                seen_user_types.add(name)
+                pending.extend(user_types[name])
+    return False
 
 
 def get_random_column_name(
@@ -238,9 +271,11 @@ def create_materialized_view_for_random_column(
     Creates a materialized view for a randomly selected column in the specified base table.
 
     This function selects a random column from the base table that is not a collection type,
-    static column, or of an unsupported type (e.g., 'duration', 'counter') and uses it to
+    static column, or of an unsupported type (e.g., 'duration', 'counter'), also when nested in a
+    tuple, a frozen collection or a user-defined type, and uses it to
     create a materialized view. The primary key columns of the base table are also included
-    in the materialized view.
+    in the materialized view. When Scylla rejects the column as a view key, for example a
+    non-frozen UDT column, the function tries the next column in random order.
 
     Args:
         session (cassandra.cluster.Session): The Cassandra session to execute queries.
@@ -251,7 +286,7 @@ def create_materialized_view_for_random_column(
             ``NemesisRunner.random`` so the pick replays from nemesis_seed.
 
     Raises:
-        UnsupportedNemesis: If no suitable column is found for creating the materialized view.
+        UnsupportedNemesis: If no suitable column is found, or Scylla rejects every column as a view key.
 
     Notes:
         - The function filters out unsupported column types ('duration', 'counter') and
@@ -268,32 +303,36 @@ def create_materialized_view_for_random_column(
         is_primary_key=True,
         filter_out_column_types=unsupported_primary_key_columns,
     )
-    # selecting a supported column for creating a materialized-view (not a collection type).
-    column = get_random_column_name(
+    candidates = get_column_names(
         session=session,
         ks=keyspace_name,
         cf=base_table_name,
         filter_out_collections=True,
         filter_out_static_columns=True,
         filter_out_column_types=unsupported_primary_key_columns,
-        random_generator=random_generator,
     )
-    if not column:
+    if not candidates:
         raise UnsupportedNemesis("A supported column for creating MV is not found. nemesis can't run")
+    random_generator.shuffle(candidates)
     InfoEvent(message=f"Create a materialized-view for table {keyspace_name}.{base_table_name}").publish()
-    with EventsFilter(
-        event_class=DatabaseLogEvent, regex=".*Error applying view update.*", extra_time_to_expiration=180
-    ):
-        create_materialized_view(
-            session,
-            keyspace_name,
-            base_table_name,
-            view_name,
-            [column],
-            primary_key_columns,
-            mv_columns=[column] + primary_key_columns,
-        )
-    return column
+    for column in candidates:
+        try:
+            with EventsFilter(
+                event_class=DatabaseLogEvent, regex=".*Error applying view update.*", extra_time_to_expiration=180
+            ):
+                create_materialized_view(
+                    session,
+                    keyspace_name,
+                    base_table_name,
+                    view_name,
+                    [column],
+                    primary_key_columns,
+                    mv_columns=[column] + primary_key_columns,
+                )
+            return column
+        except InvalidRequest as error:
+            LOGGER.info("Scylla rejects %s as a view key: %s", column, error)
+    raise UnsupportedNemesis(f"Scylla rejects every column of {keyspace_name}.{base_table_name} as a view key")
 
 
 def base_table_has_rows_with_column(session, ks, cf, column, sample_size=1000) -> bool:
