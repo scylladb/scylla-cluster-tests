@@ -22,6 +22,7 @@ import pathlib
 import random
 import re
 import tempfile
+from bisect import bisect_left
 from functools import cached_property
 from typing import Callable, ClassVar, List, Set
 
@@ -56,6 +57,7 @@ from sdcm.sct_config.helpers import (
     DOCKER_RACK_ARG_MIN_VERSION,
     _load_docker_images_defaults_cached,
     env_bool_or_str,
+    load_config_files,
     merge_dicts_append_strings,
     nested_env_key_path,
     set_nested_env_value,
@@ -536,7 +538,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
         self.load_docker_images_defaults()
 
         # 1) load the default backend config files
-        files = anyconfig.load(list(backend_config_files))
+        files = load_config_files(backend_config_files)
         merge_dicts_append_strings(self, files, SCTConfiguration)
 
         # 2) load the config files
@@ -545,7 +547,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
             for conf_file in list(config_files):
                 if not os.path.exists(conf_file):
                     raise FileNotFoundError(f"Couldn't find config file: {conf_file}")
-            files = anyconfig.load(list(config_files))
+            files = load_config_files(config_files)
             # Record which keys the user actually set, before the merge makes them indistinguishable from the
             # `defaults/` values. Only user config files count here - the backend defaults loaded in step 1 are
             # not an explicit choice.
@@ -1505,7 +1507,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
         if self.cluster_backend and include_backend:
             default_config_files += self.defaults_config_files[str(self.cluster_backend)]
 
-        return anyconfig.load(list(default_config_files)).get(key, None)
+        return load_config_files(default_config_files).get(key, None)
 
     def _load_environment_variables(self):
         """Load configuration from environment variables.
@@ -1517,6 +1519,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
         4. Backwards compatibility with existing SCT_* environment variable naming
         """
         environment_vars = {}
+        sct_env_keys = sorted(key for key in os.environ if key.startswith("SCT_"))
         for field_name, field in self.__class__.model_fields.items():
             if field.exclude or is_ignored_field(field):
                 continue
@@ -1540,7 +1543,9 @@ class SCTConfiguration(*CONFIG_GROUPS):
             else:
                 from_env_func = no_op
 
-            if field_env and any(key.startswith(field_env) for key in os.environ.keys()):
+            # sct_env_keys is sorted, so the keys starting with field_env follow right after it
+            first_candidate = bisect_left(sct_env_keys, field_env)
+            if first_candidate < len(sct_env_keys) and sct_env_keys[first_candidate].startswith(field_env):
                 if field_env in os.environ.keys():
                     try:
                         raw_value = os.environ[field_env]
