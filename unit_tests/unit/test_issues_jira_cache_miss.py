@@ -21,6 +21,9 @@ from types import SimpleNamespace
 
 from sdcm.utils.issues import Issue, JiraIssueRetriever
 
+# `mock_cloud_services` stubs `get_issue` for the session; modules are imported before it runs
+JIRA_GET_ISSUE = JiraIssueRetriever.__wrapped__.get_issue
+
 
 def test_jira_cache_miss_falls_back_to_live_api(monkeypatch):
     """An issue absent from the S3 cache is fetched from the Jira API and returned as an Issue."""
@@ -28,6 +31,7 @@ def test_jira_cache_miss_falls_back_to_live_api(monkeypatch):
         key="SCT-999999",
         fields=SimpleNamespace(summary="live", status=SimpleNamespace(name="Open"), labels=["sct-2026.1-skip"]),
     )
+    monkeypatch.setattr(JiraIssueRetriever.__wrapped__, "get_issue", JIRA_GET_ISSUE)
     retriever = JiraIssueRetriever()
     monkeypatch.setattr(retriever.s3_cache, "get_project", lambda project: {})
     monkeypatch.setitem(retriever.__dict__, "jira", SimpleNamespace(issue=lambda issue_id, expand: live_issue))

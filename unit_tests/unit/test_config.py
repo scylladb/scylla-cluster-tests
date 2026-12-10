@@ -26,16 +26,12 @@ from sdcm.sct_config import config as sct_config
 from sdcm.sct_config import helpers as sct_config_helpers
 from sdcm.test_config import TestConfig
 from sdcm.utils.azure_utils import AzureService
-from sdcm.utils.common import get_latest_scylla_release
 from sdcm.utils.metaclasses import Singleton
 from sdcm.utils.minicloud.endpoint import MinicloudActivationError
 from sdcm.utils.vm_arch import VmArch
+from unit_tests.lib import SCYLLA_VERSION
 
 LOGGER = logging.getLogger(__name__)
-
-
-def _get_latest_scylla_release():
-    return get_latest_scylla_release(verify=False)
 
 
 def _set_gce_instance_types(monkeypatch):
@@ -70,7 +66,7 @@ def fixture_env(monkeypatch):
 
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "docker")
     monkeypatch.setenv("SCT_USE_MGMT", "false")
-    monkeypatch.setenv("SCT_SCYLLA_VERSION", _get_latest_scylla_release())
+    monkeypatch.setenv("SCT_SCYLLA_VERSION", SCYLLA_VERSION)
     monkeypatch.setenv("SCT_CONFIG_FILES", "unit_tests/test_configs/minimal_test_case.yaml")
 
 
