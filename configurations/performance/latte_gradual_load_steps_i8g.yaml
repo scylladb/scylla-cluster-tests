@@ -6,18 +6,22 @@
 # in docs/plans/performance/branch-perf-v18/spec.md, "Tuning the latte parameters".
 # The read steps are tuned; the other workloads still have their starting values.
 
+# The read commands use '--replica-selection least-in-flight --tokio-event-interval 8'
+# (scylladb/latte#255). The released latte has neither option.
+# TODO: switch to a released latte image once scylladb/latte#255 is merged.
+stress_image:
+  latte: scylladb/hydra-loaders:debug-latte-0.60.0-scylladb-load-aware
+
 perf_gradual_throttle_steps:
-  # Sized from the unthrottled sweep (16 threads x 40, 1 connection per shard: 1.32M ops/s,
-  # 1.94 ms end to end). In flight per loader = rate / 4 loaders x end-to-end latency at
-  # that rate x 1.5, with latte P90 of run 1 as the latency. Capped at the unthrottled 640:
-  # more in flight only queues in Scylla (sweep step 5), and latte tops out at 1.32M, so
-  # 1.2M and 1.5M take the unthrottled setting.
+  # 32 x 20 per loader, 2,560 in flight for 4 loaders (c-s keeps 2,480). With the two options
+  # the unthrottled step got 1.40M ops/s at P99 3.2 ms, Scylla 93.6 % reactor, no read queue
+  # (Argus e6c1aa70). More in flight added latency and no throughput on SCT-1800 runs.
   read:
-    - {threads: 16, concurrency: 11, rate: '500000'}  # 125k/s x 0.91 ms x 1.5 = 171
-    - {threads: 16, concurrency: 23, rate: '900000'}  # 225k/s x 1.06 ms x 1.5 = 358
-    - {threads: 16, concurrency: 40, rate: '1200000'}
-    - {threads: 16, concurrency: 40, rate: '1500000'}
-    - {threads: 16, concurrency: 40, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, rate: '500000'}
+    - {threads: 32, concurrency: 20, rate: '900000'}
+    - {threads: 32, concurrency: 20, rate: '1200000'}
+    - {threads: 32, concurrency: 20, rate: '1500000'}
+    - {threads: 32, concurrency: 20, rate: 'unthrottled'}
 
   mixed:
     - {threads: 32, concurrency: 250, rate: '250000'}

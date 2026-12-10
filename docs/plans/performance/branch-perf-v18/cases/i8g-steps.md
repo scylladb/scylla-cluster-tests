@@ -105,6 +105,26 @@ The rates are the c-s rates, divided by 4 loaders. Threads are 32 per loader
 The unthrottled step starts at the c-s in-flight count. The tuning raises it by
 1.5 times for each run, until ops/s grows less than 5 % or loader CPU passes 70 %.
 
+The job uses 32 x 20 for every read step, with the latte options
+`--replica-selection least-in-flight --tokio-event-interval 8`
+([scylladb/latte#255](https://github.com/scylladb/latte/pull/255)). Without them,
+latte stopped at 1.37M: each request waited about 1.3 ms in the client, and more
+requests in flight made one shard queue thousands of reads (SCT-1029, builds #9-#13).
+
+First full read run with the options, on the Scylla build of c-s run 1ea44881
+(2027.1.0~dev-0.20261130), Argus e6c1aa70:
+
+| Step | latte ops/s | latte P99 | c-s ops/s (1ea44881) |
+|---|---|---|---|
+| 500k | 500k | 1.17 ms | 500k |
+| 900k | 900k | 1.19 ms | 900k |
+| 1.2M | 1.20M | 1.64 ms | 1.20M |
+| 1.5M | 1.40M (backlog, P99 210 s) | - | 1.50M |
+| unthrottled | 1.40M | 3.22 ms | 1.53M |
+
+In the unthrottled step, Scylla was at 93.6 % median reactor load (42 of 45 cores),
+30 µs CPU per request, and no shard queued reads. c-s filled all 45 cores at 29.4 µs.
+
 ## Steps
 
 The job reaches its final form one change at a time. Each step runs 3 times on

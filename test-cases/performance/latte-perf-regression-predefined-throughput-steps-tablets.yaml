@@ -95,6 +95,7 @@ stress_cmd_r:
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 8
     --start-cycle 1 --end-cycle 5000001
     -P row_count=650000005
     -P column_count=1 -P column_size=1024
@@ -102,6 +103,7 @@ stress_cmd_r:
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 8
     --start-cycle 5000001 --end-cycle 10000001
     -P row_count=650000005
     -P column_count=1 -P column_size=1024
@@ -109,6 +111,7 @@ stress_cmd_r:
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 8
     --start-cycle 10000001 --end-cycle 15000001
     -P row_count=650000005
     -P column_count=1 -P column_size=1024
@@ -116,6 +119,7 @@ stress_cmd_r:
   - >-
     latte run --function read --consistency QUORUM --duration $duration
     --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 8
     --start-cycle 15000001 --end-cycle 20000001
     -P row_count=650000005
     -P column_count=1 -P column_size=1024
