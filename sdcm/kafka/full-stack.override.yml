@@ -1,0 +1,13 @@
+# Merged over full-stack.yml of kafka-stack-docker-compose, which sets no restart policy.
+# On a busy host, kafka1 can give up on zoo1 and kafka-connect gives up on kafka1
+# after 40s (`cub kafka-ready`) while starting.
+# Without a restart they stay down, and the Kafka Connect API never comes up.
+services:
+  zoo1:
+    restart: on-failure
+  kafka1:
+    restart: on-failure
+  kafka-schema-registry:
+    restart: on-failure
+  kafka-connect:
+    restart: on-failure

@@ -53,7 +53,8 @@ class LocalKafkaCluster(cluster.BaseCluster):
 
     @property
     def compose_context(self):
-        return f"cd {self.docker_compose_path}; docker compose -f full-stack.yml"
+        override = Path(__file__).parent / "full-stack.override.yml"
+        return f"cd {self.docker_compose_path}; docker compose -f full-stack.yml -f {override}"
 
     @property
     def kafka_connect_url(self):
@@ -63,7 +64,9 @@ class LocalKafkaCluster(cluster.BaseCluster):
         self.remoter.run(f"{self.compose_context} {cmd}")
 
     def start(self):
-        self.compose("up -d")
+        # kafka-connect and the services it depends on; ksqldb and conduktor are not used,
+        # and only take CPU and memory from the broker while it starts.
+        self.compose("up -d kafka-connect")
         self.start_journal_thread()
 
     def stop(self):
@@ -76,7 +79,24 @@ class LocalKafkaCluster(cluster.BaseCluster):
         else:
             self.install_connector_from_url(connector_version)
 
+    def wait_for_kafka_connect_api(self):
+        def kafka_connect_api_available():
+            res = requests.head(url=self.kafka_connect_url)
+            res.raise_for_status()
+            return True
+
+        wait_for(
+            func=kafka_connect_api_available,
+            step=2,
+            text="waiting for kafka-connect api",
+            # room for one restart of kafka-connect after it gave up on the broker
+            timeout=300,
+            throw_exc=True,
+        )
+
     def install_connector_from_hub(self, connector_version: str = "scylladb/scylla-cdc-source-connector:latest"):
+        # `exec` fails while kafka-connect is down between restarts
+        self.wait_for_kafka_connect_api()
         self.compose(f"exec kafka-connect confluent-hub install --no-prompt {connector_version}")
         self.compose("restart kafka-connect")
 
@@ -139,19 +159,7 @@ class LocalKafkaCluster(cluster.BaseCluster):
                     connector_data["config"]["scylla.password"] = credentials[1]
 
         self.install_connector(connector_config.source)
-
-        def kafka_connect_api_available():
-            res = requests.head(url=self.kafka_connect_url)
-            res.raise_for_status()
-            return True
-
-        wait_for(
-            func=kafka_connect_api_available,
-            step=2,
-            text="waiting for kafka-connect api",
-            timeout=120,
-            throw_exc=True,
-        )
+        self.wait_for_kafka_connect_api()
         LOGGER.debug(connector_data)
         res = requests.post(url=f"{self.kafka_connect_url}/connectors", json=connector_data)
         LOGGER.debug(res)
