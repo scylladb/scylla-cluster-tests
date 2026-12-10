@@ -92,8 +92,13 @@ jobs:
           # Hunk headers name the Python function or class of each change.
           echo '*.py diff=python' > .git/info/attributes
           # A creation factor of 80 pairs a small commit with its fixed version,
-          # so the comment shows the diff of the fix.
-          git range-diff --no-color --creation-factor=80 "$old_base..$OLD_HEAD" "$new_base..$NEW_HEAD" | tee ../range-diff.txt
+          # so the comment shows the diff of the fix. A series of one commit
+          # always pairs with a new series of one commit, however much it changed.
+          factor=80
+          if [[ $(git rev-list --count "$old_base..$OLD_HEAD") == 1 && $(git rev-list --count "$new_base..$NEW_HEAD") == 1 ]]; then
+            factor=1000
+          fi
+          git range-diff --no-color --creation-factor="$factor" "$old_base..$OLD_HEAD" "$new_base..$NEW_HEAD" | tee ../range-diff.txt
 
       - name: Format comment
         if: steps.push.outputs.old_head != ''
