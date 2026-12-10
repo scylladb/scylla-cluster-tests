@@ -1,0 +1,5 @@
+jobs:
+  - name: "latte-perf-regression-predefined-throughput-steps-tablets"
+    reason: "Renamed to scylla-enterprise-perf-regression-predefined-throughput-steps-i8g-tablets-latte (SCT-1029)"
+  - name: "latte-perf-regression-predefined-throughput-steps-vnodes"
+    reason: "Renamed to scylla-enterprise-perf-regression-predefined-throughput-steps-i8g-vnodes-latte (SCT-1029)"

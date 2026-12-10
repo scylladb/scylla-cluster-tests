@@ -137,17 +137,48 @@ are the targets. They are not tuned.
 
 **Tuned:** `threads`, `concurrency`, and `connections` only.
 
-1. Unthrottled step first. Increase the concurrency by 1.5 times for each
-   run. Stop when ops/s increases by less than 5 %, or when loader CPU goes
-   above 70 %. Use the lowest concurrency that saturates the cluster. The
-   rate search of SCT-580 can do this step.
-2. Throttled steps. Calculate the requests in flight from the rate and the
-   c-s P99 of the step (Little's law), and add 2 to 3 times headroom, so
-   the loader does not queue. Each step must reach its target rate within
-   2 %. When a step does not reach it, the loader is the limit: increase
-   the concurrency or the threads, never the rate.
-3. Run 3 times with the selected values, on the same Scylla build as the
+The sizing quantity is the number of requests in flight, as Scylla sees it.
+A c-s thread has one request in flight. A latte loader has
+`threads × concurrency`. Little's law relates the two to the result:
+
+```text
+in flight = ops/s × end-to-end latency                    (per loader)
+client time per request = in flight × loaders / ops/s − Scylla read latency
+```
+
+Scylla reports its side: `scylla_transport_requests_serving` (in flight)
+and `scylla_storage_proxy_coordinator_read_latency` (latency).
+`argus prometheus start --run-id <run>` serves the monitoring data of a run.
+
+1. Baseline. From one fast c-s run, record ops/s, Scylla read latency, and
+   in flight at Scylla for each step.
+2. Sweep. Run one staging job with unthrottled 10-minute steps on one
+   cluster. Each step changes one knob against the first step: the thread
+   count at a constant in flight, then more in flight, then 2 and 4
+   connections per shard. Pin the cache warmup, because SCT gives it the
+   largest threads and the largest concurrency of all the steps. The sweep
+   is a config overlay in `test_config`; a step key such as `connections`
+   fills `$connections` in the stress command.
+3. Select. Remove the steps with stress errors or loader CPU above 70 %.
+   The highest unthrottled ops/s wins. Within 3 % of it, the lowest P99
+   wins, then the fewest threads × connections. Keep 1 connection per
+   shard, as c-s does, unless more connections give more than 3 %.
+4. Unthrottled step: the in flight of the c-s baseline, with the selected
+   threads and connections.
+5. Throttled steps: in flight = rate per loader × end-to-end latency
+   measured at that rate × 1.5. Do not use a P99 or a larger headroom.
+   Spare slots do no work until the loader falls behind; then latte sends
+   them all at once, and the flood lowers the throughput of Scylla.
+   When a step does not reach its rate, increase the threads or the
+   concurrency, never the rate.
+6. Run 3 times with the selected values, on the same Scylla build as the
    c-s job.
+
+The i8g steps case found these rules: its first runs sized the throttled
+steps on the c-s P99 × 3. Latte stopped at 1.15-1.31M ops/s, against 1.72M
+for c-s. Up to 7,000 requests reached Scylla at once, against 900 for c-s.
+The loaders were 14 % busy, and Scylla's reactor 82 %. The case page has
+the data and the sweep results.
 
 **Stop when all are true:** each throttled step reaches its rate within
 2 %, the unthrottled ops/s stops increasing, loader CPU is below 70 %, and
@@ -262,6 +293,10 @@ perf_gradual_throttle_steps:
 - Latte-only workloads come after the twins, as new jobs. (PR review)
 - Only threads, concurrency, and connections are tuned, in at most 3
   rounds, on a staging copy of the job. (PR review)
+- Latte is sized on the requests in flight at Scylla, found with an
+  unthrottled sweep. Throttled steps get 1.5 times the measured
+  end-to-end latency, not a P99 with 2 to 3 times headroom. (i8g steps
+  runs 1-3)
 - Latte-only jobs without a c-s twin (custom-d1 steady state, logstor) keep
   their names. (spec)
 - Cut v18 now. SCT-1402 gets the `backport/perf-v18` label when it
