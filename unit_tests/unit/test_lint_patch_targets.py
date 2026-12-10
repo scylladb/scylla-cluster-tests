@@ -28,6 +28,8 @@ import ast
 import inspect
 import pathlib
 import pkgutil
+from functools import cache
+from typing import NamedTuple
 from unittest.mock import patch
 
 import pytest
@@ -47,6 +49,44 @@ def _module_level_target_ids():
     the class shares, so it has nothing to shadow.
     """
     return [target for target in _target_ids() if inspect.ismodule(pkgutil.resolve_name(target.rpartition(".")[0]))]
+
+
+class ModuleImports(NamedTuple):
+    """What one sdcm module imports with `from <module> import <attr>` and which names it reads."""
+
+    name: str
+    bare_from_imports: frozenset[tuple[str, str]]
+    loaded_names: frozenset[str]
+
+
+@cache
+def sdcm_module_imports() -> tuple[ModuleImports, ...]:
+    """Parse every sdcm module once, for all the parametrized cases of the shadowing test."""
+    sdcm_root = pathlib.Path(sct_abs_path("sdcm"))
+    assert sdcm_root.is_dir(), f"cannot find the sdcm package at {sdcm_root}"
+    modules = []
+    for path in sorted(sdcm_root.rglob("*.py")):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        nodes = list(ast.walk(tree))
+        modules.append(
+            ModuleImports(
+                name=str(path.relative_to(sdcm_root.parent).with_suffix("")).replace("/", "."),
+                bare_from_imports=frozenset(
+                    (node.module, alias.name)
+                    for node in nodes
+                    if isinstance(node, ast.ImportFrom)
+                    for alias in node.names
+                    if alias.asname is None
+                ),
+                loaded_names=frozenset(
+                    node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+                ),
+            )
+        )
+    return tuple(modules)
 
 
 @pytest.mark.parametrize("target", _target_ids())
@@ -71,30 +111,13 @@ def test_no_call_site_shadows_the_patch_target(target):
     """
     module_path, _, attr = target.rpartition(".")
 
-    shadowing = []
-    sdcm_root = pathlib.Path(sct_abs_path("sdcm"))
-    assert sdcm_root.is_dir(), f"cannot find the sdcm package at {sdcm_root}"
-    for path in sorted(sdcm_root.rglob("*.py")):
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:
-            continue
-        module_name = str(path.relative_to(sdcm_root.parent).with_suffix("")).replace("/", ".")
-        if module_name == module_path:
-            continue
-        imports_it = any(
-            isinstance(node, ast.ImportFrom)
-            and node.module == module_path
-            and any(alias.name == attr and alias.asname is None for alias in node.names)
-            for node in ast.walk(tree)
-        )
-        if not imports_it:
-            continue
-        calls_it_bare = any(
-            isinstance(node, ast.Name) and node.id == attr and isinstance(node.ctx, ast.Load) for node in ast.walk(tree)
-        )
-        if calls_it_bare:
-            shadowing.append(module_name)
+    shadowing = [
+        module.name
+        for module in sdcm_module_imports()
+        if module.name != module_path
+        and (module_path, attr) in module.bare_from_imports
+        and attr in module.loaded_names
+    ]
 
     assert not shadowing, (
         f"{target} is patched, but {shadowing} do `from {module_path} import {attr}` and call it "
