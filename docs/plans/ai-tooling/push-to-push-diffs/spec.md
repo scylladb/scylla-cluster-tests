@@ -153,7 +153,8 @@ The comment on the pull request:
 </details>
 ````
 
-The list holds only the commits that changed. The formatter escapes Markdown
+The list holds only the commits that changed. A modified commit shows the
+title of its new version. The formatter escapes Markdown
 and HTML in each commit title, and breaks each `@` with a zero-width space.
 The fence of each diff block is longer than each backtick run in the diff.
 
@@ -195,10 +196,11 @@ Change per Commit":
   for `pull_request_target`. The job takes the old head from the force-push
   event on GitHub, so a changed recorder cannot choose the commits, and two
   quick pushes each keep their comment. (review)
-- The port differs from scylla in six points: the trigger, it runs on
+- The port differs from scylla in these points: the trigger, it runs on
   drafts, it takes the tip of the base branch as the base, it sets Python
-  hunk headers, it pairs commits with a creation factor of 80, and a failed
-  `git range-diff` fails the job. (spec)
+  hunk headers, it pairs commits with a creation factor of 80, a modified
+  commit shows its new title, and a failed `git range-diff` fails the job.
+  (spec)
 - The workflow comments on draft pull requests. The standard opens each pull
   request as a draft, and reviews start on drafts. (spec)
 - The workflow runs for each author, and for pull requests to `master` and
