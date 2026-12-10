@@ -20,6 +20,11 @@ permissions: {}
 jobs:
   range-diff:
     if: github.event.workflow_run.conclusion == 'success'
+    # GitHub can send two synchronize events for one push. The runs for one
+    # head wait for each other, so the second run finds the first comment.
+    concurrency:
+      group: pr-range-diff-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -209,4 +214,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ steps.push.outputs.pr }}
-        run: gh pr comment "$PR" --body-file comment.md
+        run: |
+          # The first line names the old head and the new head. A comment with
+          # this line is on the PR when an earlier run or attempt posted it.
+          export HEADER=$(head -n 1 comment.md)
+          for attempt in 1 2 3; do
+            if posted=$(gh api "repos/$GH_REPO/issues/$PR/comments" --paginate \
+                --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | split("\n")[0]) == env.HEADER) | .id'); then
+              if [[ -n "$posted" ]]; then
+                echo "The PR has this comment: $posted"
+                exit 0
+              fi
+              gh pr comment "$PR" --body-file comment.md && exit 0
+            fi
+            sleep 30
+          done
+          exit 1

@@ -70,7 +70,7 @@ merge-base is the start of the series of the author.
 | Fetch | `git init`, then `git fetch --filter=blob:none` of the two heads and the base branch from the base repository |
 | Compute | `git range-diff --no-color --creation-factor=80` to a text file, with Python hunk headers |
 | Format | An inline Python step parses the text file and writes the comment body |
-| Post | `gh pr comment` with the body file |
+| Post | `gh pr comment` with the body file, when the pull request has no comment with the same first line |
 
 The formatter stays inline in the workflow file and stays near the scylla
 text. A later fix in scylla then applies with a small diff.
@@ -97,7 +97,8 @@ round, next to the review comments of that round.
 | The force-push only rebases | The comment says `Rebased only; no commit changed.` |
 | The comment is over 60 KB | The comment keeps what fits, closes its open blocks, and links to the job summary. The job summary holds the full text |
 | The fetch of a SHA fails | The job fails in the Actions tab. A `workflow_run` job adds no check to the pull request. The pull request gets no comment |
-| `gh pr comment` fails | The job fails. The workflow log holds the full range-diff |
+| GitHub sends two `synchronize` events for one push | The two runs for one head run one after the other. The second run finds the comment of the first run and posts no comment |
+| `gh pr comment` fails | The job tries three times. Before each try, it looks for a comment with the same first line. After three failures, the job fails. The workflow log holds the full range-diff |
 | The job runs longer than 10 minutes | GitHub stops it |
 
 ## Contracts
@@ -199,8 +200,8 @@ Change per Commit":
 - The port differs from scylla in these points: the trigger, it runs on
   drafts, it takes the tip of the base branch as the base, it sets Python
   hunk headers, it pairs commits with a creation factor of 80, a modified
-  commit shows its new title, and a failed `git range-diff` fails the job.
-  (spec)
+  commit shows its new title, the post step tries three times and posts no
+  duplicate, and a failed `git range-diff` fails the job. (spec)
 - The workflow comments on draft pull requests. The standard opens each pull
   request as a draft, and reviews start on drafts. (spec)
 - The workflow runs for each author, and for pull requests to `master` and
