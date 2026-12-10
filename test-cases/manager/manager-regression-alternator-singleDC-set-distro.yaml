@@ -13,6 +13,7 @@ test_metadata:
   workload: alternator
   features:
     - authorization
+    - backup-restore
   team_ownership: scylladb/mgmt
 
 test_duration: 240

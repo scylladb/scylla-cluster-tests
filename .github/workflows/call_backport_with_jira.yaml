@@ -13,7 +13,7 @@
 #   * Backports are created in parallel by default (one PR per target branch at once),
 #     since the branches are independent and there is no chained gating to walk.
 #     Add the 'cascade_backport' label to a PR to opt into chained (highest->lowest)
-#     backports instead.
+#     backports instead. See "Cascade backports" in docs/contribution-handbook.md.
 #
 # Jira: a backport sub-task is created under the issue referenced in the PR body
 # (Fixes: SCT-123 -> project SCT) and assigned to the original author. If the PR
@@ -81,8 +81,8 @@ jobs:
       dockerhub_username: ${{ secrets.DOCKERHUB_USERNAME }}
       dockerhub_token: ${{ secrets.DOCKERHUB_TOKEN }}
 
-  # A backport PR was merged: mark the original label done (chain handling is a no-op
-  # for the always-parallel model, but kept for parity with the shared workflow).
+  # A backport PR was merged: mark its label done on the original PR and, for a PR
+  # with 'cascade_backport', create the backport PR for the next lower version.
   backport-chain:
     if: github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
     uses: scylladb/github-automation/.github/workflows/backport-with-jira.yaml@4b9c52e9de56cb6478a33dca5abcef282974607b # main

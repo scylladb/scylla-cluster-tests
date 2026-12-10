@@ -139,15 +139,19 @@ def commit(repo, message, **files):
     git(repo, "commit", "-q", "-m", message)
 
 
-def test_fix_branch_drops_conflicted_hydra_commit(tmp_path, monkeypatch):
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """Empty git repo on branch-2026.1, with a fixed author and committer."""
+    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(var, "t@t")
+    path = tmp_path / "repo"
+    path.mkdir()
+    git(path, "init", "-q", "-b", "branch-2026.1")
+    return path
+
+
+def test_fix_branch_drops_conflicted_hydra_commit(repo):
     """The #14337 shape: a dependency commit, then master's image commit with conflict markers."""
-    monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
-    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "t@t")
-    monkeypatch.setenv("GIT_COMMITTER_NAME", "t")
-    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "t@t")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "branch-2026.1")
     commit(repo, "release tip", **{"docker/env/version": "1.131-PR1-abc\n", "pyproject.toml": "deps = []\n"})
     git(repo, "checkout", "-q", "-b", "backport/14318/to-2026.1")
     commit(repo, "fix(deps): update scylla-driver", **{"pyproject.toml": "deps = ['scylla-driver']\n"})
@@ -166,13 +170,9 @@ def test_fix_branch_drops_conflicted_hydra_commit(tmp_path, monkeypatch):
     assert (repo / "docker/env/version").read_text() == "1.131-PR1-abc\n"
 
 
-def test_fix_branch_drops_image_commit_carried_by_chained_backport(tmp_path, monkeypatch):
+def test_fix_branch_drops_image_commit_carried_by_chained_backport(repo):
     """A `cascade_backport` hop: branch-2026.1's own image commit is picked to branch-2025.4 without -x."""
-    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(var, "t@t")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "branch-2025.4")
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/branch-2025.4")
     commit(repo, "release tip", **{"docker/env/version": "1.131-PR1-abc\n", "pyproject.toml": "deps = []\n"})
     git(repo, "checkout", "-q", "-b", "branch-2026.1")
     commit(repo, "chore(hydra): create image 1.150-PR17000-aaa", **{"docker/env/version": "1.150-PR17000-aaa\n"})
@@ -193,13 +193,9 @@ def test_fix_branch_drops_image_commit_carried_by_chained_backport(tmp_path, mon
     assert (repo / "docker/env/version").read_text() == "1.131-PR1-abc\n"
 
 
-def test_fix_branch_reports_lock_added_to_branch_without_one(tmp_path, monkeypatch):
+def test_fix_branch_reports_lock_added_to_branch_without_one(repo):
     """The #16383 shape: branch-2025.1 has no uv.lock, and the backported commit adds one."""
-    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(var, "t@t")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "branch-2025.1")
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/branch-2025.1")
     commit(repo, "release tip", **{"docker/env/version": "1.120-PR1-abc\n"})
     git(repo, "checkout", "-q", "-b", "backport/16373/to-2025.1")
     commit(
@@ -222,13 +218,8 @@ def test_fix_branch_reports_lock_added_to_branch_without_one(tmp_path, monkeypat
     assert markers == []
 
 
-def test_fix_branch_rerun_keeps_the_image_built_for_the_branch(tmp_path, monkeypatch):
+def test_fix_branch_rerun_keeps_the_image_built_for_the_branch(repo):
     """A `--pr` re-run: the bot's own image commit has no `cherry picked from` trailer and stays."""
-    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(var, "t@t")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "branch-2026.1")
     commit(repo, "release tip", **{"docker/env/version": "1.131-PR1-abc\n", "pyproject.toml": "deps = []\n"})
     git(repo, "checkout", "-q", "-b", "backport/14318/to-2026.1")
     commit(
@@ -257,13 +248,8 @@ def test_fix_branch_rerun_keeps_the_image_built_for_the_branch(tmp_path, monkeyp
     assert (repo / "docker/env/version").read_text() == "1.134-PR14318-def\n"
 
 
-def test_relock_crash_restores_uv_lock_and_records_why(tmp_path, monkeypatch):
+def test_relock_crash_restores_uv_lock_and_records_why(repo, tmp_path, monkeypatch):
     """A crash after the release lock was written must leave a clean tree, so the rebase goes on."""
-    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(var, "t@t")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "branch-2026.1")
     commit(repo, "release tip", **{"uv.lock": lock(attrs="25.1.0")})
     commit(repo, "fix(deps): bump attrs", **{"uv.lock": lock(attrs="25.3.0")})
     failed = tmp_path / "failed"
