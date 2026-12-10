@@ -243,6 +243,8 @@ class CpuNotHighEnoughEvent(InformationalEvent):
 
 
 class TestStepEvent(ContinuousEvent):
+    __test__ = False  # Mark this class to be not collected by pytest.
+
     def __init__(self, step, severity=Severity.NORMAL, publish_event=True):
         self.step = step
         self.duration = None

@@ -42,6 +42,8 @@ class TestMetadata(BaseModel):
     Valid values are loaded from docs/pipeline-labels/taxonomy.yaml.
     """
 
+    __test__ = False  # Mark this class to be not collected by pytest.
+
     description: str | None = Field(default=None)
     test_type: str | None = Field(default=None)
     tier: str | None = Field(default="ondemand")

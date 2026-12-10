@@ -759,7 +759,7 @@ def test_check_spot_termination_uses_oci_api_without_ssh(mock_event):
 def test_ssh_check_timeout_checks_the_libssh2_connection():
     """With `is_up(timeout=0)` the libssh2 remoter never checked SSH, so the metadata was never read (PR-16977 build 6)."""
     connection = Mock(**{"check_if_alive.return_value": True})
-    remoter = RemoteLibSSH2CmdRunner.__new__(RemoteLibSSH2CmdRunner)
+    remoter = RemoteLibSSH2CmdRunner(hostname="10.0.0.1")
     with patch.object(RemoteLibSSH2CmdRunner, "connection", new=connection):
         assert remoter.is_up(timeout=SSH_CHECK_TIMEOUT)
 

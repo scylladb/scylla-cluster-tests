@@ -11,3 +11,5 @@
 #
 # Copyright (c) 2020 ScyllaDB
 #
+
+SCYLLA_VERSION = "2026.1.0"  # a released version, `mock_cloud_services` fakes its repo lookups

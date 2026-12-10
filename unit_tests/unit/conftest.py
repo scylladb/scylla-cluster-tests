@@ -33,6 +33,7 @@ from sdcm.cluster import _DOCKER_HOST_CHECKS
 from sdcm.keystore import KeyStore, SSHKey
 from sdcm.remote import RemoteCmdRunnerBase
 from sdcm.test_config import TestConfig
+from sdcm.utils.issues import GithubIssueRetriever, JiraIssueRetriever
 from sdcm.utils.metaclasses import Singleton
 from unit_tests.lib.fake_remoter import FakeRemoter
 
@@ -160,6 +161,8 @@ def mock_cloud_services(tmp_path_factory):
     - get_s3_scylla_repos_mapping: lists S3 buckets for version-to-repo mapping
     - get_arch_from_instance_type: calls EC2 DescribeInstanceTypes
     - KeyStore: accesses S3 for credentials and SSH keys
+    - GithubIssueRetriever.get_issue, JiraIssueRetriever.get_issue: read the S3 issues cache and the
+      GitHub / Jira API; return no issue
     - _file validator: SCTConfiguration uses ExistingFile (pydantic BeforeValidator)
       to check user_credentials_path exists on disk
     """
@@ -222,6 +225,9 @@ def mock_cloud_services(tmp_path_factory):
         patch.object(KeyStore, "sync", return_value=None),
         patch.object(KeyStore, "s3", new_callable=PropertyMock, return_value=MagicMock()),
         patch.object(KeyStore, "s3_client", new_callable=PropertyMock, return_value=MagicMock()),
+        # the retrievers are wrapped in `functools.cache`, patch the classes themselves
+        patch.object(GithubIssueRetriever.__wrapped__, "get_issue", return_value=None),
+        patch.object(JiraIssueRetriever.__wrapped__, "get_issue", return_value=None),
     ):
         yield
 

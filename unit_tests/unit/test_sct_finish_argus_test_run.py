@@ -19,7 +19,7 @@ import pytest
 from click.testing import CliRunner
 
 import sct
-from argus.common.enums import TestStatus
+from argus.common.enums import TestStatus as ArgusStatus  # not "Test*", pytest would try to collect it
 from sdcm.sct_events.events_device import EVENTS_LOG_DIR
 from sdcm.sct_events.file_logger import CRITICAL_LOG, ERROR_LOG, SEVERITY_LOG_FILES
 
@@ -63,8 +63,8 @@ def _run_finish(runner, *extra_args):
 @pytest.mark.parametrize(
     "critical_events, error_events, expected_status",
     [
-        pytest.param([SPOT_EVENT], [], TestStatus.TEST_ERROR, id="spot-termination-gives-test-error"),
-        pytest.param([], [UNRELATED_EVENT], TestStatus.ABORTED, id="no-infra-error-stays-aborted"),
+        pytest.param([SPOT_EVENT], [], ArgusStatus.TEST_ERROR, id="spot-termination-gives-test-error"),
+        pytest.param([], [UNRELATED_EVENT], ArgusStatus.ABORTED, id="no-infra-error-stays-aborted"),
     ],
 )
 def test_aborted_status_from_events(runner, test_config, tmp_path, critical_events, error_events, expected_status):
@@ -87,5 +87,5 @@ def test_aborted_without_testrun_dir_stays_aborted(runner, test_config) -> None:
 
     assert result.exit_code == 0, result.output
     get_testrun_dir.assert_called_once_with("/custom/logdir", TEST_ID)
-    test_config.argus_client().set_sct_run_status.assert_called_once_with(TestStatus.ABORTED)
+    test_config.argus_client().set_sct_run_status.assert_called_once_with(ArgusStatus.ABORTED)
     test_config.argus_client().finalize_sct_run.assert_called_once()
