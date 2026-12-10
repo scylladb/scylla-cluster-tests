@@ -7,6 +7,7 @@ back to a healthy state.
 """
 
 import contextlib
+import threading
 import time
 from collections.abc import Callable, Iterable
 from functools import partial
@@ -17,7 +18,7 @@ from sdcm.cluster import (
     NodeCleanedAfterDecommissionAborted,
     NodeStayInClusterAfterDecommission,
 )
-from sdcm.exceptions import BootstrapStreamErrorFailure
+from sdcm.exceptions import BootstrapStreamErrorFailure, UnsupportedNemesis
 from sdcm.mgmt.common import RepairIncrementalMode
 from sdcm.nemesis import NemesisBaseClass, NemesisRunner, target_data_nodes
 from sdcm.nemesis.utils.common import destroy_data_and_restart_scylla
@@ -33,11 +34,17 @@ from sdcm.utils.features import is_tablets_feature_enabled
 from sdcm.utils.parallel_object import ParallelObject
 from sdcm.utils.raft import Group0MembersNotConsistentWithTokenRingMembersException, TopologyOperations
 from sdcm.utils.raft.common import NodeBootstrapAbortManager
-from sdcm.utils.tablets.common import temporarily_disable_auto_repair
+from sdcm.utils.tablets.common import (
+    is_file_stream_enabled,
+    tablet_balancing_disabled,
+    temporarily_disable_auto_repair,
+)
 from sdcm.utils.topology_ops import FailedDecommissionOperationMonitoring
 
 # Azure can take up to 20 minutes to initiate a reboot.
 AZURE_REBOOT_EXTRA_TIMEOUT = 1200
+# Seconds the watcher waits for the local copy of the node log after the operation ended.
+STOP_EVENT_LOG_GRACE = 10
 
 
 def call_disrupt_func_after_expression_logged(
@@ -48,7 +55,8 @@ def call_disrupt_func_after_expression_logged(
     sleep: int = 1,
     delay: int = 10,
     timeout: int = 600,
-) -> None:
+    stop_event: threading.Event | None = None,
+) -> bool:
     """Call `disrupt_func` once the followed expression shows up in the node log.
 
     The errors that an interrupted streaming operation logs on the target node
@@ -62,6 +70,10 @@ def call_disrupt_func_after_expression_logged(
         sleep: Seconds between two checks of the log.
         delay: Seconds to wait between the match and the call of `disrupt_func`.
         timeout: Seconds to wait for the expression. `disrupt_func` is not called when it expires.
+        stop_event: Set when the operation ended. The log is read once more after a short wait, then the wait stops.
+
+    Returns:
+        True when `disrupt_func` was called, False when the timeout expired or `stop_event` stopped the wait.
     """
     start_time = time.time()
 
@@ -81,8 +93,16 @@ def call_disrupt_func_after_expression_logged(
             if list(log_follower):
                 time.sleep(delay)
                 disrupt_func(**(disrupt_func_kwargs or {}))
+                return True
+            if stop_event and stop_event.is_set():
+                # The local log copy lags the node, so a line logged just before nodetool returned can still arrive.
+                time.sleep(STOP_EVENT_LOG_GRACE)
+                if list(log_follower):
+                    disrupt_func(**(disrupt_func_kwargs or {}))
+                    return True
                 break
             time.sleep(sleep)
+    return False
 
 
 def _hard_reboot_after_expression_logged(runner: NemesisRunner, log_follower: Iterable[str], **kwargs) -> Callable:
@@ -141,26 +161,39 @@ class DecommissionStreamingErrMonkey(NemesisBaseClass):
     def disrupt(self):
         """Decommission the target node, hard reboot it mid-operation, then rebuild it or its replacement."""
         target_node = self.runner.target_node
+        with_tablets = is_tablets_feature_enabled(target_node)
+        if with_tablets and self.runner.cluster.get_non_system_ks_cf_with_tablets_list(db_node=target_node):
+            if not is_file_stream_enabled(target_node):
+                raise UnsupportedNemesis(
+                    "Tablet migration without file streaming does not log the stream_blob line that triggers the reboot"
+                )
+            operation = TopologyOperations.DECOMMISSION_TABLETS
+        else:
+            operation = TopologyOperations.DECOMMISSION
         terminate_pattern = target_node.raft.get_random_log_message(
-            operation=TopologyOperations.DECOMMISSION, random_generator=self.runner.random
+            operation=operation, random_generator=self.runner.random
         )
         self.runner.log.debug("Reboot node after log message: '%s'", terminate_pattern.log_message)
 
         nodetool_decommission_timeout = terminate_pattern.timeout + 600
         full_operations_timeout = nodetool_decommission_timeout + 3600
+        decommission_finished = threading.Event()
 
-        log_follower = target_node.follow_system_log(patterns=[terminate_pattern.log_message])
-        trigger = partial(
-            target_node.run_nodetool,
-            sub_cmd="decommission",
-            timeout=nodetool_decommission_timeout,
-            warning_event_on_exception=(Exception,),
-            long_running=True,
-            retry=0,
-        )
-        watcher = _hard_reboot_after_expression_logged(
-            self.runner, log_follower, timeout=terminate_pattern.timeout, delay=0
-        )
+        def trigger():
+            try:
+                target_node.run_nodetool(
+                    sub_cmd="decommission",
+                    timeout=nodetool_decommission_timeout,
+                    warning_event_on_exception=(Exception,),
+                    long_running=True,
+                    retry=0,
+                )
+            finally:
+                decommission_finished.set()
+
+        if operation == TopologyOperations.DECOMMISSION_TABLETS:
+            # A tablet with data only in memtables sends no files, so it never logs "Finished sending".
+            target_node.run_nodetool("flush")
 
         with contextlib.ExitStack() as stack:
             stack.enter_context(suppress_expected_unavailability_errors())
@@ -170,11 +203,33 @@ class DecommissionStreamingErrMonkey(NemesisBaseClass):
                 stack.enter_context(expected_start_failed_context)
             with (
                 self.runner.node_allocator.run_nemesis(nemesis_label="DecommissionStreamingErr") as verification_node,
+                # Scylla still drains a leaving node with balancing off, and no balancing migration off the
+                # target logs "Finished sending". The target can be gone at exit, so the verification node runs it.
+                tablet_balancing_disabled(verification_node)
+                if operation == TopologyOperations.DECOMMISSION_TABLETS
+                else contextlib.nullcontext(),
                 FailedDecommissionOperationMonitoring(
                     target_node=target_node, verification_node=verification_node, timeout=full_operations_timeout
                 ),
                 self.runner.action_log_scope(f"Reboot {target_node.name} node during decommission streaming"),
             ):
+                log_follower = target_node.follow_system_log(patterns=[terminate_pattern.log_message])
+                reboot_after_pattern = _hard_reboot_after_expression_logged(
+                    self.runner,
+                    log_follower,
+                    timeout=terminate_pattern.timeout,
+                    delay=0,
+                    stop_event=decommission_finished,
+                )
+
+                def watcher():
+                    if not reboot_after_pattern():
+                        self.runner.log.warning(
+                            "Decommission of %s ended before '%s' was logged; node not rebooted",
+                            target_node.name,
+                            terminate_pattern.log_message,
+                        )
+
                 ParallelObject(objects=[trigger, watcher], timeout=full_operations_timeout).call_objects()
             node_to_rebuild = self._replace_node_if_decommissioned() or target_node
             node_to_rebuild.wait_node_fully_start()
