@@ -141,6 +141,7 @@ def commit(repo, message, **files):
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
+    """Empty git repo on branch-2026.1, with a fixed author and committer."""
     for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
         monkeypatch.setenv(var, "t@t")
     path = tmp_path / "repo"
