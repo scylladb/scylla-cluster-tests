@@ -3274,7 +3274,7 @@ def _verify_runner_ssh(remoter, host: str) -> None:
 @click.option("-r", "--region", required=True, type=CloudRegion(), help="Cloud region")
 @click.option("-z", "--availability-zone", default="", type=str, help="Name of availability zone, ex. 'a'")
 @click.option("-i", "--instance-type", required=False, type=str, default="", help="Instance type")
-@click.option("-i", "--root-disk-size-gb", required=False, type=int, default=0, help="Root disk size in Gb")
+@click.option("--root-disk-size-gb", required=False, type=int, default=0, help="Root disk size in Gb")
 @click.option("-t", "--test-id", required=True, type=str, help="Test ID")
 @click.option("-tn", "--test-name", required=False, type=str, default="", help="Test Name")
 @click.option("-d", "--duration", required=True, type=int, help="Test duration in MINUTES")
