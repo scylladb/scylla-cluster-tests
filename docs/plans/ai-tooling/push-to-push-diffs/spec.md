@@ -21,7 +21,8 @@ commits that the reviewers read.
 
 The fetch, the range-diff, the format, and the post steps are a port of
 `.github/workflows/pr-range-diff.yaml` from scylladb/scylladb, commit
-`b97a8e03965e`.
+`b97a8e03965e`. The formatter keeps the logic of the scylla formatter, in
+`.github/scripts/pr_range_diff_comment.py`.
 
 ## Constraints
 
@@ -31,8 +32,9 @@ The fetch, the range-diff, the format, and the post steps are a port of
 - A `pull_request` run takes its workflow file from the pull request. Its
   output is untrusted. The job with the write token runs from `master`, and
   takes the old head and the new head from GitHub, not from that output.
-- The job with the write token fetches git objects only. It does not check
-  out or run a file from the pull request.
+- The job with the write token fetches the git objects of the pull request,
+  and checks out `.github/scripts` from `master`. It does not check out or
+  run a file from the pull request.
 - Commit titles and diff lines come from the author of the pull request. The
   comment must not let them add links, images, mentions, or HTML.
 - GitHub limits a comment to 65536 characters.
@@ -69,11 +71,12 @@ merge-base is the start of the series of the author.
 | Find | Download the artifact, check that it holds a number, read the base branch from `pulls/<number>`, and find the force-push event in the GraphQL timeline of the pull request |
 | Fetch | `git init`, then `git fetch --filter=blob:none` of the two heads and the base branch from the base repository |
 | Compute | `git range-diff --no-color --creation-factor=80` to a text file, with Python hunk headers |
-| Format | An inline Python step parses the text file and writes the comment body |
+| Format | Check out `.github/scripts` from the commit of `master` that the workflow file comes from. `pr_range_diff_comment.py` parses the text file and writes the comment body |
 | Post | `gh pr comment` with the body file, when the pull request has no comment with the same first line |
 
-The formatter stays inline in the workflow file and stays near the scylla
-text. A later fix in scylla then applies with a small diff.
+The formatter is `.github/scripts/pr_range_diff_comment.py`, with unit
+tests in `unit_tests/unit/test_pr_range_diff_comment.py`. The job runs it
+from `master`.
 
 The workflow runs for each author, and for draft pull requests.
 `workflow_run` takes the workflow file from the default branch, so
@@ -216,9 +219,8 @@ Change per Commit":
   the timeline. (spec)
 - A force-push that only rebases gets a short comment. The reviewer learns
   that there is nothing to read again. (spec)
-- The formatter stays inline. It is a near copy of the scylla formatter,
-  which runs on each scylla pull request. Its checks are a local run of the
-  workflow steps and a run in a fork, on a pull request between two branches
-  of the fork. A pull request from a fork to SCT runs it only after the
-  two pull requests merge, because `workflow_run` takes the file from
-  `master`. (spec)
+- The formatter is a script with unit tests. The unit tests run on each
+  pull request, before the script reaches `master`. A change to the steps of
+  the workflow gets a run in a fork, on a pull request between two branches
+  of the fork, because `workflow_run` takes the file from `master`.
+  (review)
