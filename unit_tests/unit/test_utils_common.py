@@ -347,7 +347,6 @@ def test_redact_cli_secrets_does_not_touch_benign_text():
     "name, expected",
     [
         ("TargetUtilization", "targetUtilization"),
-        ("Min", "min"),
         ("alreadyCamel", "alreadyCamel"),
         ("", ""),
     ],

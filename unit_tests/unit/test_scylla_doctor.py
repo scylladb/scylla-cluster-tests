@@ -670,7 +670,6 @@ def test_install_scylla_doctor_uses_scylla_install_home_for_python3(mock_node, m
 @pytest.mark.parametrize(
     "n_db_nodes,authenticator,auth_analyzer_off,replication_analyzer_off",
     [
-        pytest.param([1], None, True, True, id="1_node_no_auth"),
         pytest.param([1], "PasswordAuthenticator", False, True, id="1_node_with_auth"),
         pytest.param([3], None, True, False, id="3_nodes_no_auth"),
         pytest.param([3], "PasswordAuthenticator", False, False, id="3_nodes_with_auth"),

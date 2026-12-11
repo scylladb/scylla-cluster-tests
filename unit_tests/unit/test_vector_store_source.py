@@ -102,18 +102,11 @@ def test_source_build_rejected_off_aws(backend):
     assert "vector_store_docker_image" in str(excinfo.value)
 
 
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"vector_store_source_repo": FORK},
-        {"vector_store_source_ref": "my-branch"},
-        {"vector_store_source_repo": FORK, "vector_store_source_ref": "my-branch"},
-    ],
-    ids=["repo-only", "ref-only", "both"],
-)
-def test_source_build_accepted_on_aws_without_a_pinned_ami(params):
+def test_source_build_accepted_on_aws_without_a_pinned_ami():
     """No 'ami_id_vector_store' required: the base AMI is resolved automatically."""
-    _FakeConfig(cluster_backend="aws", **params)._validate_vector_store_source_params()
+    _FakeConfig(
+        cluster_backend="aws", vector_store_source_repo=FORK, vector_store_source_ref="my-branch"
+    )._validate_vector_store_source_params()
 
 
 def test_ami_mode_is_not_validated():
@@ -278,13 +271,9 @@ def test_install_command_passes_the_repo_and_ref():
     assert "--ref my-branch" in cmd
 
 
-@pytest.mark.parametrize(
-    "ref",
-    ["a-branch; rm -rf /", "$(id)", "with space", "quote'and\"more"],
-    ids=["semicolon", "substitution", "space", "quotes"],
-)
-def test_install_command_quotes_a_hostile_ref(ref):
+def test_install_command_quotes_a_hostile_ref():
     """Both params come from test config, so they must not be able to break out of the argument."""
+    ref = "quote'and\"more"
     cmd = _install_cmd(FORK, ref)
     assert shlex.split(cmd)[shlex.split(cmd).index("--ref") + 1] == ref
 

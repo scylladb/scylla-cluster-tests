@@ -109,16 +109,9 @@ def test_topology_barrier_stall_line_matching_follows_enabled_flag(enabled, expe
     assert matched.severity == expected_severity
 
 
-@pytest.mark.parametrize(
-    "event_class",
-    [
-        pytest.param(DatabaseLogEvent.KERNEL_CALLSTACK, id="kernel-callstack"),
-        pytest.param(DatabaseLogEvent.REACTOR_STALLED, id="reactor-stalled-with-callstack-line"),
-    ],
-)
-def test_add_info_kernel_callstack_line_sets_node_and_line_number(event_class):
-    """A kernel callstack line starts at DEBUG and add_info() records its node and line number for the report."""
-    event = event_class()
+def test_add_info_kernel_callstack_line_sets_node_and_line_number():
+    """A reactor stall starts at DEBUG and add_info() records the node and line number of its kernel callstack line."""
+    event = DatabaseLogEvent.REACTOR_STALLED()
     assert event.severity == Severity.DEBUG
 
     assert event is event.add_info(node="n1", line="kernel callstack 0xffffffffffffff80", line_number=1)

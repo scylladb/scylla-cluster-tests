@@ -35,7 +35,6 @@ def _other_role(role: str) -> str:
     "role_provision, expected",
     [
         pytest.param("on_demand", "on_demand", id="on_demand"),
-        pytest.param("spot", "spot", id="spot"),
         pytest.param(None, "spot_fleet", id="unset-follows-instance_provision"),
     ],
 )

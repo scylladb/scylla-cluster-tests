@@ -41,7 +41,6 @@ WAIT = "sdcm.provision.gce.instance_provider.wait_for_extended_operation"
 
 # Verbatim from scylla-2026.4 artifacts-gce-image-test #17
 ZERO_CPU_QUOTA = "QUOTA_EXCEEDED: Quota 'CPUS_PER_VM_FAMILY' exceeded.  Limit: 0.0 in region us-central1."
-ZERO_SSD_QUOTA = "QUOTA_EXCEEDED: Quota 'LOCAL_SSD_TOTAL_GB_PER_VM_FAMILY' exceeded.  Limit: 0.0 in region us-central1."
 USED_UP_CPU_QUOTA = "QUOTA_EXCEEDED: Quota 'CPUS_PER_VM_FAMILY' exceeded.  Limit: 24.0 in region us-central1."
 
 
@@ -83,12 +82,11 @@ def _create(vm_provider):
     return vm_provider.get_or_create(definitions=[_definition("node-1")], pricing_model=PricingModel.ON_DEMAND)
 
 
-@pytest.mark.parametrize("message", [ZERO_CPU_QUOTA, ZERO_SSD_QUOTA])
-def test_zero_quota_on_the_insert_operation_fails_without_retry(vm_provider, message):
+def test_zero_quota_on_the_insert_operation_fails_without_retry(vm_provider):
     """A zero-limit quota error from the insert operation raises ZeroQuotaError after a single insert attempt."""
     with (
         patch.object(vm_provider, "_build_and_insert_instance", return_value=MagicMock()) as insert,
-        patch(WAIT, side_effect=google.api_core.exceptions.Forbidden(message)),
+        patch(WAIT, side_effect=google.api_core.exceptions.Forbidden(ZERO_CPU_QUOTA)),
         pytest.raises(ZeroQuotaError, match="quota limit is 0"),
     ):
         _create(vm_provider)

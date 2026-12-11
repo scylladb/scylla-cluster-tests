@@ -75,8 +75,7 @@ def test_a_store_df_cannot_read_fails_with_dfs_error():
 PARAMS = {"docker_min_free_space_gb_loader": 3, "docker_min_free_space_gb_monitor": 10}
 
 
-@pytest.mark.parametrize("first,second", [("loader", "monitor"), ("monitor", "loader")])
-def test_a_host_with_two_roles_is_checked_once_against_their_sum(monkeypatch, first, second):
+def test_a_host_with_two_roles_is_checked_once_against_their_sum(monkeypatch):
     """Whichever role reaches the host first checks the space of both, before either pulls an image."""
     version_check = MagicMock()
     monkeypatch.setattr("sdcm.cluster.ensure_docker_version", version_check)
@@ -87,12 +86,12 @@ def test_a_host_with_two_roles_is_checked_once_against_their_sum(monkeypatch, fi
     first_node.private_ip_address = second_node.private_ip_address = "10.0.0.7"
 
     with pytest.raises(NodeSetupFailed, match=r"has 9GB free, the run needs 13GB"):
-        docker_host_preflight(first_node, PARAMS, first)
+        docker_host_preflight(first_node, PARAMS, "loader")
 
     first_node = make_node("/var/lib/containerd", 13)
     first_node.private_ip_address = "10.0.0.7"
-    docker_host_preflight(first_node, PARAMS, first)
-    docker_host_preflight(second_node, PARAMS, second)
+    docker_host_preflight(first_node, PARAMS, "loader")
+    docker_host_preflight(second_node, PARAMS, "monitor")
 
     second_node.remoter.run.assert_not_called()
     second_node.remoter.sudo.assert_not_called()

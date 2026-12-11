@@ -302,9 +302,8 @@ def _core(thread) -> CoreDumpInfo:
         NoCredentialsError(),
         PartialCredentialsError(provider="env", cred_var="AWS_SECRET_ACCESS_KEY"),
         ClientError({"Error": {"Code": "AccessDeniedException"}}, "GetSecretValue"),
-        ClientError({"Error": {"Code": "InternalServiceError"}}, "GetSecretValue"),
     ],
-    ids=["no-credentials", "partial-credentials", "other-account", "keystore-error"],
+    ids=["no-credentials", "partial-credentials", "other-account"],
 )
 def test_upload_without_signed_url_falls_back_to_public_bucket(monkeypatch, error):
     """When signing the upload URL fails on credentials or keystore errors, the core goes to the public bucket."""

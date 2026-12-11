@@ -94,6 +94,7 @@ Use one PR with one commit per group, so each commit can be reviewed and reverte
   - Trim parametrize cases that take the same branch as a kept case. The test stays.
   - Only verdicts with medium or high confidence are applied.
   - A third audit, after the next rebase, read the ~790 tests added and the ~100 tests edited upstream since the second one. It re-judged every deletion of the branch too. Seven more duplicates are deleted and two parametrize tables are trimmed, each after a re-read of the covering test. `test_spark_migrator.py::test_submit_migration_job_still_uses_cluster_deploy_mode` is restored: it is the only test of `submit_migration_job` on the Spark 4 bootstrap path. `test_remoter.py::test_sudo_root` stays, because upstream changed it to call `sudo()`.
+  - Mutation runs then checked the verdicts of the third audit, and the ~180 tests that upstream added during it. The production code was changed one edit at a time and the test files of that code were run. A deletion or a trimmed parametrize case stays only when every mutation that fails it also fails a test or a case that is kept. Two deleted tests came back, three more duplicates and one new upstream test went, and the parametrize cases proven redundant were dropped. A case that any mutation fails on its own stays, also when that mutation is contrived.
 - **Check each deletion against coverage**
   - Re-run per-test coverage.
   - Confirm that no `sdcm/` or `utils/` line covered before the change is left uncovered afterwards.

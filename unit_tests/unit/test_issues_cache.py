@@ -39,7 +39,6 @@ from utils.issues_cache.refs import extract_python, extract_yaml, normalize
         ("1234", None),  # bare numbers are not refs: no active branch uses them
         ("#1234", None),
         ("see https://github.com/scylladb/scylladb/issues/1", None),  # not a whole-string ref
-        ("hello", None),
     ],
 )
 def test_normalize(value, expected):

@@ -262,22 +262,6 @@ def test_stress_is_run_again_until_the_growth_finishes_and_once_more_after_it():
     assert stress_queue[-2:] == [round_that_outlives_the_growth, round_on_the_full_size_cluster]
 
 
-def test_only_one_round_is_run_after_the_growth_finished():
-    """A stress round outliving the growth is followed by exactly one round on the full-size cluster."""
-    growth_returned = threading.Event()
-    first_round = [stress_thread(ended=False)]
-    _finish_shortly_after(first_round[0], growth_returned)
-
-    def make_round(number):
-        return stress_thread() if number == 1 else _no_rerun_expected(number)
-
-    test = _RoundsLongevityTest(growth_returned.set, make_round)
-
-    test._grow_cluster_under_stress(list(first_round), first_round, keyspace_num=1)
-
-    assert test.rounds == 1
-
-
 @pytest.mark.parametrize("healthy_rounds", [0, 2], ids=["first-round-fails", "third-round-fails"])
 def test_stress_is_not_run_again_after_a_round_failed(error_event, healthy_rounds):
     """A failed round publishes an ERROR event, stops the re-runs, and the growth is still awaited."""

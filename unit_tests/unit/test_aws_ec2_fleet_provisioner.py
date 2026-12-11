@@ -77,7 +77,6 @@ def fleet_mocks():
 @pytest.mark.parametrize(
     "instance_parameters, expected_types",
     [
-        pytest.param(["i7i.large"], ["i7i.large"], id="single_type"),
         pytest.param(
             ["i7i.large", "i7ie.large", "i4i.large"], ["i7i.large", "i7ie.large", "i4i.large"], id="three_types"
         ),

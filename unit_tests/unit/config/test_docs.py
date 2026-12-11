@@ -72,8 +72,6 @@ def test_yaml_shows_default(yaml_docs, field_name, default_value):
     ("field_name", "default_value"),
     [
         pytest.param("collect_logs", "False", id="collect_logs-false"),
-        pytest.param("cloud_credentials_path", "N/A", id="cloud_credentials_path-na"),
-        pytest.param("sizing_db", "N/A", id="sizing_db-na"),
         pytest.param("instance_type_loader", "N/A", id="instance_type_loader-na"),
     ],
 )

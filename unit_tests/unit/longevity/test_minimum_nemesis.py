@@ -191,7 +191,6 @@ def test_stress_is_not_run_again_when_the_minimum_is_reached_in_the_first_round(
     [
         pytest.param([[NemesisStatus.SKIPPED] * 3, [NemesisStatus.SUCCEEDED] * 2], 2, id="skipped-are-not-counted"),
         pytest.param([[NemesisStatus.FAILED], [NemesisStatus.FAILED]], 2, id="failed-are-counted"),
-        pytest.param([[NemesisStatus.SKIPPED, NemesisStatus.FAILED, NemesisStatus.SUCCEEDED]], 1, id="mixed"),
     ],
 )
 def test_only_the_nemeses_that_ran_are_counted(statuses_per_round, expected_rounds):
