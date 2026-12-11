@@ -16,6 +16,7 @@ Tests exercise the actual code path rather than re-implementing the logic.
 """
 
 import logging
+from functools import partial
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -84,7 +85,7 @@ def test_parallel_execution_calls_all_nodes(mock_event_cls, mock_timeout, cluste
     cluster_instance.check_cluster_health()
 
     for node in cluster_instance.nodes:
-        node.check_node_health.assert_called_once_with()
+        node.check_node_health.assert_called_once_with(confirmed_down=set())
 
 
 @patch("sdcm.cluster.adaptive_timeout")
@@ -98,7 +99,7 @@ def test_sequential_execution_with_single_worker(mock_event_cls, mock_timeout, c
     cluster_instance.check_cluster_health()
 
     for node in cluster_instance.nodes:
-        node.check_node_health.assert_called_once_with()
+        node.check_node_health.assert_called_once_with(confirmed_down=set())
 
 
 @patch("sdcm.cluster.adaptive_timeout")
@@ -112,7 +113,7 @@ def test_sequential_execution_with_single_node(mock_event_cls, mock_timeout, clu
 
     cluster_instance.check_cluster_health()
 
-    cluster_instance.nodes[0].check_node_health.assert_called_once_with()
+    cluster_instance.nodes[0].check_node_health.assert_called_once_with(confirmed_down=set())
 
 
 @patch("sdcm.cluster.adaptive_timeout")
@@ -137,7 +138,7 @@ def test_parallel_failure_publishes_event_and_raises(mock_event_cls, mock_timeou
     # Other nodes should still have been checked
     for i, node in enumerate(cluster_instance.nodes):
         if i != 2:
-            node.check_node_health.assert_called_once_with()
+            node.check_node_health.assert_called_once_with(confirmed_down=set())
 
 
 @patch("sdcm.cluster.adaptive_timeout")
@@ -208,7 +209,7 @@ def test_parallel_workers_bounds_checking(mock_event_cls, mock_timeout, cluster_
 
     # All nodes should be checked regardless of worker count
     for node in cluster_instance.nodes:
-        node.check_node_health.assert_called_once_with()
+        node.check_node_health.assert_called_once_with(confirmed_down=set())
 
 
 @patch("sdcm.cluster.time.sleep")
@@ -225,3 +226,127 @@ def test_check_node_health_backs_off_and_publishes_on_last_attempt(mock_sleep):
         event.dont_publish.assert_called_once_with()
         event.publish.assert_not_called()
     failing_events[-1].publish.assert_called_once_with()
+
+
+ONE_RETRY_BUDGET = [1, 2, 4, 8] + [15] * 7
+
+
+def _event(subject=None):
+    """A health event about `subject`, or about the reporting node itself when None."""
+    event = MagicMock()
+    event._subject = subject
+    return event
+
+
+def _use_real_check_node_health(node, *event_batches):
+    """Run the real BaseNode.check_node_health on a mock node; each attempt gets the next batch of events,
+    the last batch repeats.
+    """
+    batches = list(event_batches)
+
+    def next_events():
+        return iter([_event(subject) for subject in (batches.pop(0) if len(batches) > 1 else batches[0])])
+
+    node.node_health_events.side_effect = next_events
+    node.check_node_health = partial(BaseNode.check_node_health, node)
+
+
+@pytest.mark.parametrize("parallel_workers", [1, 5])
+@patch("sdcm.cluster.adaptive_timeout")
+@patch("sdcm.cluster.ClusterHealthValidatorEvent")
+def test_gate_passes_one_shared_record_to_every_node(
+    mock_event_cls, mock_timeout, cluster_instance, setup_params, parallel_workers
+):
+    """Sequential and parallel gates hand every node the same confirmed-down record."""
+    setup_params(parallel_workers=parallel_workers)
+
+    cluster_instance.check_cluster_health()
+
+    records = [node.check_node_health.call_args.kwargs["confirmed_down"] for node in cluster_instance.nodes]
+    assert all(record is records[0] for record in records)
+
+
+@patch("sdcm.cluster.time.sleep")
+@patch("sdcm.cluster.adaptive_timeout")
+@patch("sdcm.cluster.ClusterHealthValidatorEvent")
+def test_one_down_node_costs_one_retry_budget_for_the_gate(
+    mock_event_cls, mock_timeout, mock_sleep, cluster_instance, setup_params
+):
+    """Every reporter sees node X down: the first one retries the full budget, the rest report X at once."""
+    setup_params(parallel_workers=1)
+    down_node = MagicMock(name="X")
+    for node in cluster_instance.nodes:
+        _use_real_check_node_health(node, [down_node])
+
+    cluster_instance.check_cluster_health()
+
+    assert [call.args[0] for call in mock_sleep.call_args_list] == ONE_RETRY_BUDGET
+    assert [node.node_health_events.call_count for node in cluster_instance.nodes] == [12, 1, 1, 1, 1]
+
+
+@patch("sdcm.cluster.time.sleep")
+@patch("sdcm.cluster.adaptive_timeout")
+@patch("sdcm.cluster.ClusterHealthValidatorEvent")
+def test_problem_on_the_reporting_node_is_still_retried_per_node(
+    mock_event_cls, mock_timeout, mock_sleep, cluster_instance, setup_params
+):
+    """A reporter that also disagrees about itself keeps its own retry budget after X is settled."""
+    setup_params(parallel_workers=1)
+    down_node = MagicMock(name="X")
+    for node in cluster_instance.nodes:
+        _use_real_check_node_health(node, [down_node])
+    _use_real_check_node_health(cluster_instance.nodes[3], [down_node, None])
+
+    cluster_instance.check_cluster_health()
+
+    assert [call.args[0] for call in mock_sleep.call_args_list] == ONE_RETRY_BUDGET * 2
+    assert [node.node_health_events.call_count for node in cluster_instance.nodes] == [12, 1, 1, 12, 1]
+
+
+@patch("sdcm.cluster.time.sleep")
+def test_check_node_health_stops_retrying_once_another_node_settles_the_subject(mock_sleep):
+    """A reporter mid-retry on X stops sleeping as soon as another reporter confirms X down."""
+    node = MagicMock()
+    down_node = MagicMock(name="X")
+    confirmed_down = set()
+    events = []
+
+    def next_events():
+        if len(events) == 2:  # another reporter exhausts its retries on X meanwhile
+            confirmed_down.add(down_node)
+        events.append(_event(down_node))
+        return iter(events[-1:])
+
+    node.node_health_events.side_effect = next_events
+
+    BaseNode.check_node_health(node, confirmed_down=confirmed_down)
+
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [1, 2]
+    for event in events[:-1]:
+        event.publish.assert_not_called()
+    events[-1].publish.assert_called_once_with()
+
+
+@patch("sdcm.cluster.time.sleep")
+def test_check_node_health_condition_that_clears_mid_retry_is_not_settled(mock_sleep):
+    """X comes back after three attempts: nothing is published and X is not recorded as down."""
+    node = MagicMock()
+    down_node = MagicMock(name="X")
+    _use_real_check_node_health(node, [down_node], [down_node], [down_node], [])
+    confirmed_down = set()
+
+    BaseNode.check_node_health(node, confirmed_down=confirmed_down)
+
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [1, 2, 4]
+    assert confirmed_down == set()
+
+
+@patch("sdcm.cluster.time.sleep")
+def test_check_node_health_without_a_gate_record_keeps_the_full_retry(mock_sleep):
+    """Callers outside the gate (upgrade and artifacts tests) pass no record and retry as before."""
+    node = MagicMock()
+    _use_real_check_node_health(node, [MagicMock(name="X")])
+
+    BaseNode.check_node_health(node)
+
+    assert [call.args[0] for call in mock_sleep.call_args_list] == ONE_RETRY_BUDGET

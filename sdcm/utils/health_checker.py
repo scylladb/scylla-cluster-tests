@@ -41,6 +41,17 @@ LOGGER = logging.getLogger(__name__)
 HealthEventsGenerator = Generator[ClusterHealthValidatorEvent, None, None]
 
 
+def _about(event: ClusterHealthValidatorEvent, node, current_node) -> ClusterHealthValidatorEvent:
+    """Mark an event as a disagreement about another node's state.
+
+    `BaseNode.check_node_health` retries such a node once per health gate, not once per reporting node.
+    The attribute starts with "_", so it is not serialized with the event.
+    """
+    if node is not current_node:
+        event._subject = node
+    return event
+
+
 def check_nodes_status(nodes_status: dict, current_node, removed_nodes_list=()) -> HealthEventsGenerator:
     node_type = "target" if current_node.running_nemesis else "regular"
     if not nodes_status:
@@ -51,10 +62,14 @@ def check_nodes_status(nodes_status: dict, current_node, removed_nodes_list=()) 
         if node_properties["status"] != "UN":
             LOGGER.debug("All nodes that have been removed up until this point: %s", str(removed_nodes_list))
             is_target = current_node.print_node_running_nemesis(node.ip_address)
-            yield ClusterHealthValidatorEvent.NodeStatus(
-                severity=Severity.CRITICAL,
-                node=current_node.name,
-                error=f"Current node {current_node}. Node {node}{is_target} status is {node_properties['status']}",
+            yield _about(
+                ClusterHealthValidatorEvent.NodeStatus(
+                    severity=Severity.CRITICAL,
+                    node=current_node.name,
+                    error=f"Current node {current_node}. Node {node}{is_target} status is {node_properties['status']}",
+                ),
+                node,
+                current_node,
             )
 
 
@@ -107,11 +122,15 @@ def check_node_status_in_gossip_and_nodetool_status(gossip_info, nodes_status, c
         if node not in nodes_status:
             if node_info["status"] not in current_node.GOSSIP_STATUSES_FILTER_OUT:
                 LOGGER.debug("Gossip info: %s\nnodetool.status info: %s", gossip_info, nodes_status)
-                yield ClusterHealthValidatorEvent.NodeStatus(
-                    severity=Severity.ERROR,
-                    node=current_node.name,
-                    error=f"Current node {current_node}. The node {node}{is_target} "
-                    f"exists in the gossip but doesn't exist in the nodetool.status",
+                yield _about(
+                    ClusterHealthValidatorEvent.NodeStatus(
+                        severity=Severity.ERROR,
+                        node=current_node.name,
+                        error=f"Current node {current_node}. The node {node}{is_target} "
+                        f"exists in the gossip but doesn't exist in the nodetool.status",
+                    ),
+                    node,
+                    current_node,
                 )
             continue
 
@@ -119,12 +138,16 @@ def check_node_status_in_gossip_and_nodetool_status(gossip_info, nodes_status, c
             node_info["status"] != "NORMAL" and nodes_status[node]["status"] == "UN"
         ):
             LOGGER.debug("Gossip info: %s\nnodetool.status info: %s", gossip_info, nodes_status)
-            yield ClusterHealthValidatorEvent.NodeStatus(
-                severity=Severity.ERROR,
-                node=current_node.name,
-                error=f"Current node {current_node}. Wrong node status. "
-                f"Node {node}{is_target} status in nodetool.status is "
-                f"{nodes_status[node]['status']}, but status in gossip {node_info['status']}",
+            yield _about(
+                ClusterHealthValidatorEvent.NodeStatus(
+                    severity=Severity.ERROR,
+                    node=current_node.name,
+                    error=f"Current node {current_node}. Wrong node status. "
+                    f"Node {node}{is_target} status in nodetool.status is "
+                    f"{nodes_status[node]['status']}, but status in gossip {node_info['status']}",
+                ),
+                node,
+                current_node,
             )
 
     # Validate that all nodes in nodetool.status exist in gossip
@@ -133,11 +156,15 @@ def check_node_status_in_gossip_and_nodetool_status(gossip_info, nodes_status, c
         if nodes_status[node]["status"] == "UN":
             is_target = current_node.print_node_running_nemesis(node.ip_address)
             LOGGER.debug("Gossip info: %s\nnodetool.status info: %s", gossip_info, nodes_status)
-            yield ClusterHealthValidatorEvent.NodeSchemaVersion(
-                severity=Severity.ERROR,
-                node=current_node.name,
-                error=f"Current node {current_node}. "
-                f"Node {node}{is_target} exists in the nodetool.status but missed in gossip.",
+            yield _about(
+                ClusterHealthValidatorEvent.NodeSchemaVersion(
+                    severity=Severity.ERROR,
+                    node=current_node.name,
+                    error=f"Current node {current_node}. "
+                    f"Node {node}{is_target} exists in the nodetool.status but missed in gossip.",
+                ),
+                node,
+                current_node,
             )
 
 

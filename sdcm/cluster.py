@@ -4164,27 +4164,42 @@ class BaseNode(AutoSshContainerMixin):
             ),
         )
 
-    def check_node_health(self, retries: int = CHECK_NODE_HEALTH_RETRIES) -> None:
+    def check_node_health(
+        self, retries: int = CHECK_NODE_HEALTH_RETRIES, confirmed_down: set[BaseNode] | None = None
+    ) -> None:
+        """Retry the health validation of this node, publish its events on the last attempt.
+
+        `confirmed_down` is shared by all nodes of one health gate. A node that publishes on its last
+        attempt adds the other nodes its events are about (`_subject`, e.g. a node that is not UN).
+        A node whose events are all about such nodes publishes them at once instead of retrying,
+        so one down node costs the gate one retry budget, not one per node. Events about the
+        reporting node itself have no subject and keep the full retry.
+        """
         # Task 1443: ClusterHealthCheck is bottle neck in scale test and create a lot of noise in 5000 tables test.
         # Disable it
         if not self.parent_cluster.params.get("cluster_health_check"):
             return
 
+        confirmed_down = set() if confirmed_down is None else confirmed_down
         for retry_n in range(1, retries + 1):
             LOGGER.debug("Check the health of the node `%s' [attempt #%d]", self.name, retry_n)
-            events = self.node_health_events()
-            event = next(events, None)
-            if event is None:
+            # every event is needed to tell "only nodes already confirmed down" from "retry"
+            events = list(self.node_health_events())
+            if not events:
                 LOGGER.debug("Node `%s' is healthy", self.name)
                 break
-            if retry_n == retries:  # publish health validation events on the last retry.
+            subjects = {getattr(event, "_subject", None) for event in events}
+            if settled := subjects <= confirmed_down:
+                LOGGER.debug("Node `%s' reports only nodes already confirmed down in this gate", self.name)
+            if settled or retry_n == retries:  # publish health validation events on the last retry.
                 LOGGER.debug("One or more node `%s' health validation has failed", self.name)
-                event.publish()
+                confirmed_down.update(subjects - {None})
                 for event in events:
                     event.publish()
                 break
 
-            event.dont_publish()
+            for event in events:
+                event.dont_publish()
 
             delay = exponential_backoff_delay(retry_n, CHECK_NODE_HEALTH_MAX_RETRY_DELAY)
             LOGGER.debug(
@@ -6761,11 +6776,13 @@ class BaseScyllaCluster:
                     # higher parallelism risks API rate limiting and connection exhaustion,
                     # and testing shows diminishing returns beyond 10 workers.
                     parallel_workers = max(1, parallel_workers)
+                    # nodes another node already retried on, shared so each is retried once per gate
+                    confirmed_down = set()
 
                     if parallel_workers == 1 or len(self.nodes) == 1:
                         # Sequential execution for single worker or single node
                         for node in self.nodes:
-                            node.check_node_health()
+                            node.check_node_health(confirmed_down=confirmed_down)
                     else:
                         # Parallel execution
                         self.log.debug(
@@ -6775,7 +6792,10 @@ class BaseScyllaCluster:
                         )
                         failed_nodes = []
                         with ThreadPoolExecutor(max_workers=parallel_workers) as executor:
-                            futures = {executor.submit(node.check_node_health): node for node in self.nodes}
+                            futures = {
+                                executor.submit(node.check_node_health, confirmed_down=confirmed_down): node
+                                for node in self.nodes
+                            }
                             for future in as_completed(futures):
                                 node = futures[future]
                                 try:

@@ -12,6 +12,7 @@
 # Copyright (c) 2020 ScyllaDB
 
 
+import json
 import unittest.mock
 from unittest.mock import MagicMock, patch
 from uuid import UUID
@@ -27,7 +28,7 @@ from sdcm.utils.health_checker import (
     check_schema_agreement_in_gossip_and_peers,
     check_schema_version,
 )
-from sdcm.utils.raft import Group0Member, RaftFeature
+from sdcm.utils.raft import Group0Member, NoRaft, RaftFeature
 
 
 @pytest.fixture
@@ -490,6 +491,11 @@ def test_check_group0_tokenring_consistency_empty_group0_and_token_ring_no_event
     search.assert_not_called()
 
 
+def test_check_group0_tokenring_consistency_without_raft_yields_no_events(raft_node):
+    """A node without raft yields nothing, so check_node_health sees it as healthy rather than a None event."""
+    assert list(NoRaft(raft_node).check_group0_tokenring_consistency([], [])) == []
+
+
 def test_check_group0_tokenring_consistency_limited_voters_flag_read_once_per_cluster(
     raft_node, non_voter_group0, non_voter_token_ring
 ):
@@ -531,3 +537,30 @@ def test_check_group0_tokenring_consistency_no_limited_voters_non_voter_reports_
     assert len(events) == 1
     assert events[0].severity == Severity.ERROR
     assert "host_id host-2 with can_vote False" in events[0].error
+
+
+def test_status_events_about_other_nodes_carry_their_subject():
+    """Not-UN and missing-node events name the node they are about, so the gate retries them once."""
+    gossip_info = {
+        node1: {"schema": AGREED_SCHEMA_VERSION, "status": "NORMAL", "dc": "datacenter1"},
+        node3: {"schema": AGREED_SCHEMA_VERSION, "status": "NORMAL", "dc": "datacenter1"},
+        node4: {"schema": AGREED_SCHEMA_VERSION, "status": "NORMAL", "dc": "datacenter1"},
+    }
+    events = [
+        *check_nodes_status(NODES_STATUS, node1),
+        *check_node_status_in_gossip_and_nodetool_status(gossip_info, NODES_STATUS, node1),
+    ]
+
+    # node2 is DN (and missing from gossip while not UN: no event), node4 is in gossip but not in nodetool status
+    assert [event._subject for event in events] == [node2, node4]
+    for event in events:
+        assert "_subject" not in json.loads(event.to_json())
+        event.dont_publish()
+
+
+def test_status_events_about_the_reporting_node_have_no_subject():
+    """A reporting node that disagrees about itself keeps the full per-node retry."""
+    event = next(check_nodes_status({node1: {"status": "DN", "dc": "datacenter1"}}, node1))
+    event.dont_publish()
+
+    assert not hasattr(event, "_subject")
