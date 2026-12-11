@@ -30,6 +30,209 @@ from sdcm.sct_events.group_common_events import (
     ignore_take_snapshot_failing,
     oversized_allocation_filter,
 )
+<<<<<<< HEAD:unit_tests/unit/test_sct_events_filters.py
+||||||| parent of bf79557c0 (fix(sct-events): downgrade commitlog list_descriptors OVERSIZED_ALLOCATION to WARNING):unit_tests/unit/events/test_filters.py
+from sdcm.tester import ClusterTester
+
+WAIT_FOR_REPLY_SYMBOL = "seastar::rpc::client::wait_for_reply"
+# Decoded backtrace of a real SCYLLADB-3114 event (rolling-upgrade-oci-image-test #5), trimmed: the symbol the
+# filters look for sits many lines below the first line of the event.
+ACK2_OVERSIZED_ALLOCATION_BACKTRACE = """\
+[Backtrace #0]
+void seastar::backtrace<seastar::current_backtrace_tasklocal()::$_0>(seastar::current_backtrace_tasklocal()::$_0&&, bool) at ./build/release/seastar/./seastar/include/seastar/util/backtrace.hh:85
+seastar::memory::cpu_pages::warn_large_allocation(unsigned long) at ./build/release/seastar/./seastar/src/core/memory.cc:865
+(inlined by) __libc_malloc at ./build/release/seastar/./seastar/src/core/memory.cc:2282
+?? at ??:0
+fmt::v11::detail::vformat_to(fmt::v11::detail::buffer<char>&, fmt::v11::basic_string_view<char>, fmt::v11::basic_format_args<fmt::v11::context>, fmt::v11::detail::locale_ref) at ??:0
+(inlined by) fmt::v11::formatter<gms::endpoint_state, char, void>::format(gms::endpoint_state const&, fmt::v11::context&) const at ./gms/endpoint_state.cc:110
+(inlined by) fmt::v11::formatter<gms::gossip_digest_ack2, char, void>::format(gms::gossip_digest_ack2 const&, fmt::v11::context&) const at ./gms/gossip_digest_ack2.cc:18
+std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char>> fmt::v11::format<gms::gossip_digest_ack2&>(fmt::v11::fstring<gms::gossip_digest_ack2&>::t, gms::gossip_digest_ack2&) at /usr/include/fmt/format.h:4200
+(inlined by) gms::gossiper::do_send_ack2_msg(utils::tagged_uuid<locator::host_id_tag>, utils::chunked_vector<gms::gossip_digest, 131072ul>) at ./gms/gossiper.cc:389
+gms::gossiper::handle_ack_msg(utils::tagged_uuid<locator::host_id_tag>, gms::gossip_digest_ack) at ./gms/gossiper.cc:334
+"""
+GCE_PROMETHEUS_BIND_LINE = (
+    "2026-06-27T03:17:49.539Z rolling-upgrade-ubuntu-db-node-b3848dee-0-5 !ERR | scylla[1669] "
+    "[shard 0:strm] init - Could not start Prometheus API server on 10.128.0.47:9180: "
+    "std::system_error (error system:99, posix_listen failed for address 10.128.0.47:9180: "
+    "Cannot assign requested address)"
+)
+GCE_STARTUP_BIND_LINE = (
+    "2026-06-27T03:17:49.546Z rolling-upgrade-ubuntu-db-node-b3848dee-0-5 !ERR | scylla[1669] "
+    "[shard 0:main] init - Startup failed: std::system_error (error system:99, posix_listen "
+    "failed for address 10.128.0.47:9180: Cannot assign requested address)"
+)
+UNRELATED_STARTUP_FAILED_LINE = (
+    "!ERR | scylla[1] [shard 0:main] init - Startup failed: std::runtime_error (config file not found)"
+)
+
+
+def make_oversized_allocation_event(node: str, backtrace: str) -> DatabaseLogEvent:
+    """Build an event like the real one: the raw log line has only addresses, the decoder fills `backtrace`."""
+    event = DatabaseLogEvent.OVERSIZED_ALLOCATION().add_info(
+        node=node,
+        line_number=1,
+        line=f"2026-06-27T03:17:49.539Z {node} !WARNING | scylla[1669] [shard 0:strm] seastar_memory - "
+        "oversized allocation: 1048576 bytes. This is non-fatal, but could lead to latency and/or fragmentation "
+        "issues. Please report: at 0x5f1a2b3 0x5f1a7c4 0x5f1ad05 0x5f1b296",
+    )
+    event.backtrace = backtrace
+    return event
+
+
+def make_rpc_oversized_allocation_event(node: str, symbol: str = WAIT_FOR_REPLY_SYMBOL) -> DatabaseLogEvent:
+    """Build an oversized allocation event whose decoded backtrace has `symbol` as the RPC call site."""
+    return make_oversized_allocation_event(
+        node,
+        "void seastar::backtrace<seastar::current_backtrace_tasklocal()::$_0>(...)\n"
+        f"{symbol}(seastar::rpc::wait_type, std::chrono::time_point<seastar::lowres_clock>)",
+    )
+
+
+def is_downgraded(events_filter: EventsSeverityChangerFilter, event: DatabaseLogEvent) -> bool:
+    """A severity changer never drops the event, it only lowers its severity when it matches."""
+    assert event.severity == Severity.ERROR
+    assert not events_filter.eval_filter(event)
+    return event.severity == Severity.WARNING
+
+
+def published_filters(publishing_call) -> list:
+    """Run `publishing_call` with publishing mocked out and return the filters it published."""
+    published = []
+    with unittest.mock.patch.object(BaseFilter, "publish", autospec=True, side_effect=published.append):
+        publishing_call()
+    # `publish` is mocked, so the filters are still flagged ready-to-publish: without this their
+    # `__del__` logs "[SCT internal warning] ... has not been published" into whichever test
+    # happens to garbage-collect them on the same worker
+    for events_filter in published:
+        events_filter.dont_publish()
+    return published
+
+
+def make_other_type_event() -> DatabaseLogEvent:
+    """Build a BAD_ALLOC event quoting OVERSIZED_ALLOCATION with the ACK2 backtrace.
+
+    `event_class` matches every `DatabaseLogEvent` subtype: only the regex tells the types apart,
+    even when another event quotes the type name in its own text.
+    """
+    event = DatabaseLogEvent.BAD_ALLOC().add_info(
+        node="node-2", line_number=1, line="bad_alloc, see type=OVERSIZED_ALLOCATION"
+    )
+    event.backtrace = ACK2_OVERSIZED_ALLOCATION_BACKTRACE
+    return event
+
+
+def default_filters_for_backend(cluster_backend: str) -> list:
+    """Return the filters `enable_default_filters()` publishes for `cluster_backend`."""
+    with unittest.mock.patch.object(events_setup, "SkipPerIssues", return_value=False):
+        return published_filters(lambda: events_setup.enable_default_filters({"cluster_backend": cluster_backend}))
+=======
+from sdcm.tester import ClusterTester
+
+WAIT_FOR_REPLY_SYMBOL = "seastar::rpc::client::wait_for_reply"
+# Decoded backtrace of a real SCYLLADB-3114 event (rolling-upgrade-oci-image-test #5), trimmed: the symbol the
+# filters look for sits many lines below the first line of the event.
+ACK2_OVERSIZED_ALLOCATION_BACKTRACE = """\
+[Backtrace #0]
+void seastar::backtrace<seastar::current_backtrace_tasklocal()::$_0>(seastar::current_backtrace_tasklocal()::$_0&&, bool) at ./build/release/seastar/./seastar/include/seastar/util/backtrace.hh:85
+seastar::memory::cpu_pages::warn_large_allocation(unsigned long) at ./build/release/seastar/./seastar/src/core/memory.cc:865
+(inlined by) __libc_malloc at ./build/release/seastar/./seastar/src/core/memory.cc:2282
+?? at ??:0
+fmt::v11::detail::vformat_to(fmt::v11::detail::buffer<char>&, fmt::v11::basic_string_view<char>, fmt::v11::basic_format_args<fmt::v11::context>, fmt::v11::detail::locale_ref) at ??:0
+(inlined by) fmt::v11::formatter<gms::endpoint_state, char, void>::format(gms::endpoint_state const&, fmt::v11::context&) const at ./gms/endpoint_state.cc:110
+(inlined by) fmt::v11::formatter<gms::gossip_digest_ack2, char, void>::format(gms::gossip_digest_ack2 const&, fmt::v11::context&) const at ./gms/gossip_digest_ack2.cc:18
+std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char>> fmt::v11::format<gms::gossip_digest_ack2&>(fmt::v11::fstring<gms::gossip_digest_ack2&>::t, gms::gossip_digest_ack2&) at /usr/include/fmt/format.h:4200
+(inlined by) gms::gossiper::do_send_ack2_msg(utils::tagged_uuid<locator::host_id_tag>, utils::chunked_vector<gms::gossip_digest, 131072ul>) at ./gms/gossiper.cc:389
+gms::gossiper::handle_ack_msg(utils::tagged_uuid<locator::host_id_tag>, gms::gossip_digest_ack) at ./gms/gossiper.cc:334
+"""
+# Decoded backtrace of the real event of Argus run ba3f9284-3735-4b02-9f95-a9a46591d390 (SCYLLADB-2713), trimmed.
+LIST_DESCRIPTORS_OVERSIZED_ALLOCATION_BACKTRACE = """\
+[Backtrace #0]
+seastar::current_tasktrace() at ././seastar/src/util/backtrace.cc:127
+seastar::memory::cpu_pages::warn_large_allocation(unsigned long) at ././seastar/src/core/memory.cc:932
+ (inlined by) operator new(unsigned long) at ././seastar/src/core/memory.cc:2549
+std::__new_allocator<db::commitlog::descriptor>::allocate(unsigned long, void const*) at /usr/lib/gcc/aarch64-redhat-linux/16/../../../../include/c++/16/bits/new_allocator.h:162
+ (inlined by) db::commitlog::segment_manager::list_descriptors(seastar::basic_sstring<char, unsigned int, 15u, true>) const::$_0::operator()(seastar::directory_entry) const (.llvm.15996759095962662755) at ./db/commitlog/commitlog.cc:2063
+std::function<seastar::future<void> (seastar::directory_entry)>::operator()(seastar::directory_entry) const at /usr/lib/gcc/aarch64-redhat-linux/16/../../../../include/c++/16/bits/std_function.h:581
+"""
+GCE_PROMETHEUS_BIND_LINE = (
+    "2026-06-27T03:17:49.539Z rolling-upgrade-ubuntu-db-node-b3848dee-0-5 !ERR | scylla[1669] "
+    "[shard 0:strm] init - Could not start Prometheus API server on 10.128.0.47:9180: "
+    "std::system_error (error system:99, posix_listen failed for address 10.128.0.47:9180: "
+    "Cannot assign requested address)"
+)
+GCE_STARTUP_BIND_LINE = (
+    "2026-06-27T03:17:49.546Z rolling-upgrade-ubuntu-db-node-b3848dee-0-5 !ERR | scylla[1669] "
+    "[shard 0:main] init - Startup failed: std::system_error (error system:99, posix_listen "
+    "failed for address 10.128.0.47:9180: Cannot assign requested address)"
+)
+UNRELATED_STARTUP_FAILED_LINE = (
+    "!ERR | scylla[1] [shard 0:main] init - Startup failed: std::runtime_error (config file not found)"
+)
+
+
+def make_oversized_allocation_event(node: str, backtrace: str) -> DatabaseLogEvent:
+    """Build an event like the real one: the raw log line has only addresses, the decoder fills `backtrace`."""
+    event = DatabaseLogEvent.OVERSIZED_ALLOCATION().add_info(
+        node=node,
+        line_number=1,
+        line=f"2026-06-27T03:17:49.539Z {node} !WARNING | scylla[1669] [shard 0:strm] seastar_memory - "
+        "oversized allocation: 1048576 bytes. This is non-fatal, but could lead to latency and/or fragmentation "
+        "issues. Please report: at 0x5f1a2b3 0x5f1a7c4 0x5f1ad05 0x5f1b296",
+    )
+    event.backtrace = backtrace
+    return event
+
+
+def make_rpc_oversized_allocation_event(node: str, symbol: str = WAIT_FOR_REPLY_SYMBOL) -> DatabaseLogEvent:
+    """Build an oversized allocation event whose decoded backtrace has `symbol` as the RPC call site."""
+    return make_oversized_allocation_event(
+        node,
+        "void seastar::backtrace<seastar::current_backtrace_tasklocal()::$_0>(...)\n"
+        f"{symbol}(seastar::rpc::wait_type, std::chrono::time_point<seastar::lowres_clock>)",
+    )
+
+
+def is_downgraded(events_filter: EventsSeverityChangerFilter, event: DatabaseLogEvent) -> bool:
+    """A severity changer never drops the event, it only lowers its severity when it matches."""
+    assert event.severity == Severity.ERROR
+    assert not events_filter.eval_filter(event)
+    return event.severity == Severity.WARNING
+
+
+def published_filters(publishing_call) -> list:
+    """Run `publishing_call` with publishing mocked out and return the filters it published."""
+    published = []
+    with unittest.mock.patch.object(BaseFilter, "publish", autospec=True, side_effect=published.append):
+        publishing_call()
+    # `publish` is mocked, so the filters are still flagged ready-to-publish: without this their
+    # `__del__` logs "[SCT internal warning] ... has not been published" into whichever test
+    # happens to garbage-collect them on the same worker
+    for events_filter in published:
+        events_filter.dont_publish()
+    return published
+
+
+def make_other_type_event() -> DatabaseLogEvent:
+    """Build a BAD_ALLOC event quoting OVERSIZED_ALLOCATION with the ACK2 backtrace.
+
+    `event_class` matches every `DatabaseLogEvent` subtype: only the regex tells the types apart,
+    even when another event quotes the type name in its own text.
+    """
+    event = DatabaseLogEvent.BAD_ALLOC().add_info(
+        node="node-2", line_number=1, line="bad_alloc, see type=OVERSIZED_ALLOCATION"
+    )
+    event.backtrace = ACK2_OVERSIZED_ALLOCATION_BACKTRACE
+    return event
+
+
+def default_filters_for_backend(cluster_backend: str, issues_open: bool = False) -> list:
+    """Return the filters `enable_default_filters()` publishes for `cluster_backend`.
+
+    `issues_open` is the answer of every `SkipPerIssues` check.
+    """
+    with unittest.mock.patch.object(events_setup, "SkipPerIssues", return_value=issues_open):
+        return published_filters(lambda: events_setup.enable_default_filters({"cluster_backend": cluster_backend}))
+>>>>>>> bf79557c0 (fix(sct-events): downgrade commitlog list_descriptors OVERSIZED_ALLOCATION to WARNING):unit_tests/unit/events/test_filters.py
 
 
 def test_db_events_filter_just_type():
@@ -536,6 +739,7 @@ def test_events_severity_changer_filter_gce_first_boot_bind_race():
     prometheus_bind_filter.eval_filter(prometheus_bind_event)
     assert prometheus_bind_event.severity == Severity.WARNING
 
+<<<<<<< HEAD:unit_tests/unit/test_sct_events_filters.py
     startup_failed_event = DatabaseLogEvent.DATABASE_ERROR().add_info(
         node="rolling-upgrade-ubuntu-db-node-b3848dee-0-5",
         line_number=2,
@@ -556,3 +760,26 @@ def test_events_severity_changer_filter_gce_first_boot_bind_race():
     startup_failed_filter.eval_filter(unrelated_event)
     prometheus_bind_filter.eval_filter(unrelated_event)
     assert unrelated_event.severity == Severity.ERROR
+||||||| parent of bf79557c0 (fix(sct-events): downgrade commitlog list_descriptors OVERSIZED_ALLOCATION to WARNING):unit_tests/unit/events/test_filters.py
+    assert event.severity == expected_severity
+=======
+    assert event.severity == expected_severity
+
+
+@pytest.mark.parametrize(
+    "backtrace,expected_severity",
+    [
+        pytest.param(LIST_DESCRIPTORS_OVERSIZED_ALLOCATION_BACKTRACE, Severity.WARNING, id="list-descriptors"),
+        pytest.param(ACK2_OVERSIZED_ALLOCATION_BACKTRACE, Severity.ERROR, id="other-allocation-site"),
+    ],
+)
+@pytest.mark.usefixtures("events_function_scope")
+def test_default_filters_downgrade_commitlog_list_descriptors_oversized_allocation(backtrace, expected_severity):
+    """The default filters downgrade only the commitlog list_descriptors oversized allocation (SCT-1008)."""
+    event = make_oversized_allocation_event("node-1", backtrace)
+
+    for events_filter in default_filters_for_backend("aws", issues_open=True):
+        events_filter.eval_filter(event)
+
+    assert event.severity == expected_severity
+>>>>>>> bf79557c0 (fix(sct-events): downgrade commitlog list_descriptors OVERSIZED_ALLOCATION to WARNING):unit_tests/unit/events/test_filters.py
