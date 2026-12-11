@@ -38,3 +38,14 @@ Main options:
 - --hdr-folder: Path to local folder with HDR files (optional).
 
 This utility is useful for performance engineers and developers investigating latency issues in distributed database clusters.
+
+## Internode compression in performance jobs
+
+SCT enables advanced RPC compression by default (`internode_compression: 'rack'` plus
+`internode_compression_enable_advanced` / `rpc_dict_training_when` in `append_scylla_yaml`), matching ScyllaDB Cloud.
+Performance jobs add `configurations/performance/disable_advanced_rpc_compression.yaml` right after the test case,
+which restores Scylla's own defaults so results stay comparable with existing baselines. New performance jobs
+should include it too, unless they measure internode compression on purpose, run a single node, or run on
+`xcloud`, where SCT does not manage `scylla.yaml` and the cluster keeps the Cloud defaults.
+Test cases that set `internode_compression` themselves (e.g. the rolling-upgrade latency-regression
+customer cases) list the overlay *before* the test case, so only the advanced compression keys get reverted.
