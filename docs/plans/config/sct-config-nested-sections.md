@@ -409,7 +409,7 @@ The PR may be split into commits for review, but it lands as one change:
   - The config builds its runner models from the runner classes in `sdcm.nemesis`; the import cycle that blocked this is broken in Phase 1.
 - **Validators.** Changed as listed under the redesign's Validators.
 - **Runners and consumers.**
-  - `NemesisRunner`, `CategoricalMonkey` and `FixedOrderMonkey` take their resolved config as a required constructor argument and read every option from it. The selector/seed/dist kwargs and the flat-option fallbacks are removed. `FixedOrderMonkey` reads `order` instead of splitting the selector. No test case in the repo uses it yet, so only its unit tests and `docs/nemesis.md` change.
+  - `NemesisRunner`, `CategoricalMonkey` and `FixedOrderMonkey` take their resolved config as a required constructor argument and read every option from it. The selector/seed/dist kwargs and the flat-option fallbacks are removed. `FixedOrderMonkey` reads `order` instead of splitting the selector. Only `longevity-aws-custom-s1-workload1.yaml` uses it; its comma-separated selector becomes an `order` list, and the unit tests and `docs/nemesis.md` change with it.
   - `get_nemesis_class` and both `add_nemesis` implementations follow the redesign's Run step.
   - Readers outside a runner switch to section attributes: the longevity tests and `sdcm/utils/loader_utils.py` (`during_prepare`), `sdcm/utils/operations_thread.py` (`seed`, taken from the first runner's resolved seed, as it takes the first entry of `nemesis_seed` today), `grow_cluster_test.py` (runner classes), `longevity_balancer_test.py` and the grow/shrink code (`grow_shrink.*`).
   - Performance tests read `interval` and no longer pass it to `start_nemesis`, so each runner keeps its own.
@@ -440,7 +440,7 @@ The PR may be split into commits for review, but it lands as one change:
 - [ ] `scylla-pkg` and `qa-internal` have no reference to an old nemesis `SCT_*` name or YAML key, or a companion PR migrating them is ready to merge with this one. The search result is recorded in the PR description.
 - [ ] A parallel-runner nemesis test case, downscaled with the `downscaling-for-minicloud` skill, runs on minicloud from config load through teardown, log collection and resource cleanup.
 
-**Status:** in progress, [PR #16733](https://github.com/scylladb/scylla-cluster-tests/pull/16733) (branch `nemesis_config`). It carries its own copies of Phase 1's first commits and must be rebased onto Phase 1. Beyond the scope above, it also:
+**Status:** in progress, [PR #16733](https://github.com/scylladb/scylla-cluster-tests/pull/16733) (branch `nemesis_config`). Rebased onto Phase 1 (`nested_config_prereq`). Beyond the scope above, it also:
 - adds the migration script (`chore(utils)`);
 - lets `__` env vars nest to any depth (`SCT_NEMESIS__GROW_SHRINK__INSTANCE_TYPE`), which the docs then list per field;
 - dumps runner entries with only the options they set.
