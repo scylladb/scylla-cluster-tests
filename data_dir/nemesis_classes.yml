@@ -89,7 +89,6 @@
 - SoftRebootNodeMonkey
 - SplitMergeTabletsWithAlter
 - SslHotReloadingNemesis
-- StartStopCleanupCompaction
 - StartStopMajorCompaction
 - StartStopScrubCompaction
 - StartStopValidationCompaction

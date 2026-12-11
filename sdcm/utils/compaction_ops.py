@@ -29,7 +29,6 @@ class NodetoolCommands(NamedTuple):
     flush: str = "flush"
     stop_major_compaction: str = "stop COMPACTION"
     stop_scrub_compaction: str = "stop SCRUB"
-    stop_cleanup_compaction: str = "stop CLEANUP"
     stop_upgrade_compaction: str = "stop UPGRADE"
     stop_reshape_compaction: str = "stop RESHAPE"
 
@@ -53,11 +52,6 @@ class CompactionOps:
 
         return self.storage_service_client.scrub_ks_cf(**params)
 
-    def trigger_cleanup_compaction(
-        self, keyspace: str = "keyspace1", cf: str = "standard1", timeout: int = 600
-    ) -> Result:
-        return self.storage_service_client.cleanup_ks_cf(keyspace=keyspace, cf=cf, timeout=timeout)
-
     def trigger_validation_compaction(self, keyspace: str = "keyspace1", cf: str = "standard1") -> Result:
         return self.storage_service_client.scrub_ks_cf(keyspace=keyspace, cf=cf, scrub_mode=self.SCRUB_MODES.VALIDATE)
 
@@ -73,9 +67,6 @@ class CompactionOps:
 
     def stop_scrub_compaction(self) -> Result:
         return self._stop_compaction(self.NODETOOL_CMD.stop_scrub_compaction)
-
-    def stop_cleanup_compaction(self) -> Result:
-        return self._stop_compaction(self.NODETOOL_CMD.stop_cleanup_compaction)
 
     def stop_upgrade_compaction(self) -> Result:
         return self._stop_compaction(self.NODETOOL_CMD.stop_upgrade_compaction)

@@ -9,7 +9,6 @@ from sdcm.exceptions import UnsupportedNemesis, WatcherCallableException
 from sdcm.nemesis.monkey.compaction import (
     CorruptThenScrubMonkey,
     MajorCompactionMonkey,
-    StartStopCleanupCompaction,
     StartStopMajorCompaction,
     StartStopScrubCompaction,
     StartStopValidationCompaction,
@@ -75,15 +74,6 @@ def mock_clear():
             "stop_scrub_compaction",
             [("ks1", "tbl1")],
             id="scrub",
-        ),
-        pytest.param(
-            StartStopCleanupCompaction,
-            "trigger_cleanup_compaction",
-            {"timeout": 600},
-            "Cleaning",
-            "stop_cleanup_compaction",
-            [],
-            id="cleanup",
         ),
         pytest.param(
             StartStopValidationCompaction,

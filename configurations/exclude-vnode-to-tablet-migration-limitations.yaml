@@ -47,7 +47,6 @@ nemesis_selector: |-
   # Compaction and cleanup
   or MajorCompactionMonkey
   or NodeToolCleanupMonkey
-  or StartStopCleanupCompaction
   or StartStopMajorCompaction
   or StartStopValidationCompaction
   # Other nemeses that keep every node up

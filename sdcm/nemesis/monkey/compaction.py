@@ -2,7 +2,7 @@
 Module containing all compaction nemesis classes.
 
 Includes a plain major compaction, the start/stop disruptions that interrupt a
-running major, scrub, cleanup or validation compaction, and the scrub of all test
+running major, scrub or validation compaction, and the scrub of all test
 keyspaces that skips corrupted partitions.
 
 Module-level helper functions are shared across the start/stop monkey classes
@@ -234,59 +234,6 @@ class StartStopScrubCompaction(NemesisBaseClass):
             clear_snapshots(
                 [self.runner.target_node], "pre-scrub-", compaction_args.keyspace, compaction_args.columnfamily
             )
-
-
-class StartStopCleanupCompaction(NemesisBaseClass):
-    """Start a cleanup compaction on a non-system table and stop it with nodetool stop CLEANUP once it is logged."""
-
-    disruptive = False
-
-    def disrupt(self):
-        """
-        Start and stop a cleanup compaction on a non-system columnfamily.
-
-        1. Query the target node for a non-system cf. If no cf is found,
-        skip the nemesis.
-
-        In parallel:
-        2.1 Start a cleanup compaction using a REST API call (via a Remoter
-        curl call on the target node).
-        2.2. Watch for the cleanup compaction to show up in logs.
-        3. Stop the running cleanup compaction by issuing a <nodetool stop
-        CLEANUP> command after the watcher picks up the compaction started.
-
-        The REST API call starting the compaction may not return, since it
-        returns on  completing the compaction task (which we attempt to
-        interrupt). We ignore such timeouts and validate only the success
-        of the command in (4).
-        """
-        compaction_args = prepare_start_stop_compaction(self.runner)
-        trigger_func = partial(compaction_args.compaction_ops.trigger_cleanup_compaction, timeout=600)
-        watch_func = partial(
-            compaction_args.compaction_ops.stop_on_user_compaction_logged,
-            node=compaction_args.target_node,
-            mark=compaction_args.target_node.mark_log(),
-            timeout=compaction_args.timeout,
-            watch_for="Cleaning",
-            stop_func=compaction_args.compaction_ops.stop_cleanup_compaction,
-        )
-
-        ks_cf = f"{compaction_args.keyspace}.{compaction_args.columnfamily}"
-        with (
-            DbNodeLogger(
-                self.runner.cluster.nodes, "start and stop cleanup compaction", target_node=self.runner.target_node
-            ),
-            self.runner.action_log_scope(
-                f"start and stop cleanup compaction on {ks_cf} table on {self.runner.target_node.name} node"
-            ),
-        ):
-            results = ParallelObject.run_named_tasks_in_parallel(
-                tasks={"trigger": trigger_func, "watcher": watch_func},
-                timeout=compaction_args.timeout + 5,
-                ignore_exceptions=True,
-            )
-
-        handle_start_stop_compaction_results(trigger_and_watcher_futures=results, allow_trigger_exceptions=True)
 
 
 class StartStopValidationCompaction(NemesisBaseClass):
