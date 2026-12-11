@@ -16,9 +16,7 @@ from cassandra import OperationTimedOut, ReadTimeout
 
 import sdcm.scan_operation_thread
 from sdcm.scan_operation_thread import PrometheusDBStats, ScanOperationThread, ThreadParams
-from sdcm.test_config import TestConfig
 from sdcm.utils.decorators import Retry, retrying
-from sdcm.utils.issues import SkipPerIssues
 
 # from sdcm.utils.operations_thread import ThreadParams
 from unit_tests.lib.fake_cluster import DummyDbCluster, DummyNode
@@ -142,26 +140,33 @@ def test_scan_positive(mode, events, cluster):
                 assert "MockCqlConnectionPatient" in all_events[1]
 
 
-def test_negative_prometheus_validation_error(events, cluster):
-    """An aggregate scan whose mapreduce dispatch metric stays flat ends with an ERROR event naming the metric.
+@pytest.mark.parametrize(
+    "issue_open, severity",
+    [
+        pytest.param(True, "Severity.WARNING", id="issue-open-gives-warning"),
+        pytest.param(False, "Severity.ERROR", id="issue-closed-gives-error"),
+    ],
+)
+def test_negative_prometheus_validation_error(events, cluster, issue_open, severity):
+    """An aggregate scan whose mapreduce dispatch metric stays flat ends with an event naming the metric.
 
-    The event is a WARNING while scylladb#21578 is open.
+    The event is a WARNING while scylladb#21578 is open, and an ERROR once it is closed.
     """
     default_params = ThreadParams(db_cluster=cluster, ks_cf="a.b", mode="aggregate", **DEFAULT_PARAMS)
-    with patch.object(PrometheusDBStats, "__init__", return_value=None):
-        with patch.object(PrometheusDBStats, "query", return_value=[{"values": [[0, "1"], [1, "1"]]}]):
-            ScanOperationThread(default_params)._run_next_operation()
-            all_events = get_event_log_file(events)
-            assert "Severity.NORMAL" in all_events[0] and "period_type=begin" in all_events[0]
-            severity = "Severity.ERROR"
-            if SkipPerIssues("https://github.com/scylladb/scylladb/issues/21578", TestConfig().tester_obj().params):
-                severity = "Severity.WARNING"
-            assert (
-                severity in all_events[1]
-                and "period_type=end" in all_events[1]
-                and "Fullscan failed - 'mapreduce_service_requests_dispatched_to_other_nodes' was not triggered"
-                in all_events[1]
-            )
+    with (
+        patch.object(PrometheusDBStats, "__init__", return_value=None),
+        patch.object(PrometheusDBStats, "query", return_value=[{"values": [[0, "1"], [1, "1"]]}]),
+        patch("sdcm.scan_operation_thread.SkipPerIssues", return_value=issue_open),
+    ):
+        ScanOperationThread(default_params)._run_next_operation()
+    all_events = get_event_log_file(events)
+    assert "Severity.NORMAL" in all_events[0] and "period_type=begin" in all_events[0]
+    assert (
+        severity in all_events[1]
+        and "period_type=end" in all_events[1]
+        and "Fullscan failed - 'mapreduce_service_requests_dispatched_to_other_nodes' was not triggered"
+        in all_events[1]
+    )
 
 
 @pytest.mark.parametrize(
