@@ -17,7 +17,6 @@ import re
 import shlex
 import time
 from contextlib import contextmanager
-from functools import cached_property
 from pathlib import Path
 from re import findall
 from statistics import mean
@@ -777,12 +776,13 @@ class ManagerCluster(ScyllaManagerBase):
     # (https://scylladb.atlassian.net/browse/CLOUD-1519).
     CDC_LEGACY_TABLE_EXCLUSION = ["*", "!system_distributed_everywhere.cdc_generation_descriptions_v2"]
 
-    @cached_property
+    @property
     def scylla_version(self) -> str | None:
         """Get the Scylla version from 'sctool status' output.
 
-        Parses the 'Scylla' column from the status table. Returns the version
-        of the first node found, or None if the column is not present (older SM versions).
+        Parses the 'Scylla' column from the status table. Returns the first version
+        that a node shows, or None if the column is not present (older SM versions)
+        or no node shows a version.
 
         Example 'sctool status' output:
         # ╭────┬──────────┬──────────┬──────────────┬─────────┬──────┬───────────┬───────────┬───────┬─────────────────────╮
@@ -801,10 +801,14 @@ class ManagerCluster(ScyllaManagerBase):
                     continue
                 if "Scylla" not in hosts_table[0]:
                     return None
-                versions = self.sctool.get_all_column_values_from_table(hosts_table, "Scylla")
-                return versions[0].strip() if versions else None
+                for host_version in self.sctool.get_all_column_values_from_table(hosts_table, "Scylla"):
+                    # sctool shows "-" for a host with no known version, as during a restart
+                    if (version := host_version.strip()) != "-":
+                        return version
         except Exception as exc:  # noqa: BLE001
             LOGGER.warning("Failed to get Scylla version from sctool status: %s", exc)
+            return None
+        LOGGER.warning("No host in sctool status of cluster %s shows its Scylla version", self.id)
         return None
 
     def create_restore_task(
@@ -824,8 +828,8 @@ class ManagerCluster(ScyllaManagerBase):
         if restore_data:
             cmd += " --restore-tables"
             # Apply version-aware CDC table exclusion if no explicit keyspace filter provided
-            if keyspace_list is None and self.scylla_version:
-                if ComparableScyllaVersion(self.scylla_version) >= "2026.2.0~dev":
+            if keyspace_list is None and (scylla_version := self.scylla_version):
+                if ComparableScyllaVersion(scylla_version) >= "2026.2.0~dev":
                     keyspace_list = self.CDC_LEGACY_TABLE_EXCLUSION
             # --keyspace flag is only applicable for --restore-tables mode
             if keyspace_list:
