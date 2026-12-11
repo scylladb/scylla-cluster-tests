@@ -2422,7 +2422,7 @@ class SCTConfiguration(dict):
             name="internode_compression",
             env="SCT_INTERNODE_COMPRESSION",
             type=str,
-            help="scylla option: internode_compression",
+            help="Scylla `internode_compression` in scylla.yaml: which inter-node traffic to compress -- 'all', 'dc' (between datacenters only), 'rack' (between racks only) or 'none'.",
         ),
         dict(
             name="internode_encryption",
