@@ -18,9 +18,10 @@ from unittest.mock import MagicMock, call
 import pytest
 import yaml
 
-from argus.client.generic_result import Cell, Status
+from argus.client.generic_result import Cell, ResultType, Status
 from sdcm.argus_results import (
     LatencyCalculatorMixedResult,
+    LatencyCalculatorReadResult,
     ReactorStallStatsResult,
     send_iotune_results_to_argus,
     send_microbenchmark_result_to_argus,
@@ -107,6 +108,75 @@ def test_send_result_to_argus_per_hdr_tag_rows_keep_cycle_prefix():
         c.args[0] for c in argus_mock.submit_results.call_args_list if c.args[0].name == "mixed - test - latencies"
     )
     assert {cell.row for cell in latency_table.results} == {f"Cycle #3 (HDR tag: {tag})" for tag in tags}
+
+
+NOISE_COLUMNS = {
+    "noise": ("", "transient"),
+    "slowest node gap": ("% below fastest node", 6.2),
+}
+
+
+def _submitted(argus_mock, name):
+    return next(c.args[0] for c in argus_mock.submit_results.call_args_list if c.args[0].name == name)
+
+
+def test_send_result_to_argus_adds_the_extra_columns_to_the_step_row():
+    """The per-node noise of a gradual step lands in the step's own latency row, with its units."""
+    argus_mock = MagicMock()
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 1800,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {"READ--READ-rt": {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}},
+        "argus_columns": NOISE_COLUMNS,
+    }
+    send_result_to_argus(
+        argus_client=argus_mock, workload="read", name="500000", description="", cycle=1, result=result
+    )
+
+    table = _submitted(argus_mock, "read - 500000 - latencies")
+    assert {(c.column, c.value) for c in table.results if c.column in NOISE_COLUMNS} == {
+        ("noise", "transient"),
+        ("slowest node gap", 6.2),
+    }
+    assert {c.row for c in table.results} == {"Cycle #1"}
+    units = {column.name: (column.unit, column.type) for column in table.columns}
+    assert units["noise"] == ("", ResultType.TEXT)
+    assert units["slowest node gap"] == ("% below fastest node", ResultType.FLOAT)
+
+
+def test_send_result_to_argus_adds_the_extra_columns_to_the_summary_of_many_tags():
+    """With several HDR tags, the extra columns go into the summary row."""
+    argus_mock = MagicMock()
+    hdr_data = {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {f"READ--fn--read_{i}": dict(hdr_data) for i in range(3)},
+        "argus_columns": NOISE_COLUMNS,
+    }
+    send_result_to_argus(argus_client=argus_mock, workload="read", name="test", description="", cycle=1, result=result)
+
+    summary = _submitted(argus_mock, "read - test - Summary latencies")
+    assert {(c.column, c.row) for c in summary.results if c.column in NOISE_COLUMNS} == {
+        ("noise", "Cycle #1 (Summary of all HDR tags)"),
+        ("slowest node gap", "Cycle #1 (Summary of all HDR tags)"),
+    }
+
+
+def test_send_result_to_argus_keeps_the_table_columns_without_extra_columns():
+    """Without extra columns, the row has only the table's own columns."""
+    argus_mock = MagicMock()
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {"READ--READ-rt": {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}},
+    }
+    send_result_to_argus(argus_client=argus_mock, workload="read", name="test", description="", cycle=1, result=result)
+
+    assert _submitted(argus_mock, "read - test - latencies").columns == LatencyCalculatorReadResult.Meta.Columns
 
 
 @pytest.mark.parametrize("run", [{}, {"test_id": None}], ids=["no-run-registered", "empty-test-id"])

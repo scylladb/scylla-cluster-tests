@@ -2160,6 +2160,13 @@ class SCTConfiguration(*CONFIG_GROUPS):
         if not (performance_throughput_params := self.get("perf_gradual_throttle_steps")):
             return
 
+        # A misspelled workload (e.g. 'reads') would silently leave the noise stop off.
+        if unknown := set(self.get("perf_noise_stop_after_step") or []) - set(performance_throughput_params):
+            raise ValueError(
+                f"perf_noise_stop_after_step: {sorted(unknown)} are not workloads of perf_gradual_throttle_steps "
+                f"({sorted(performance_throughput_params)})"
+            )
+
         for workload, params in performance_throughput_params.items():
             if not isinstance(params, list):
                 raise ValueError(f"perf_gradual_throttle_steps for {workload} should be a list")

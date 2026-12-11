@@ -139,6 +139,7 @@ WorkloadPrioritisationEvent.EmptyPrometheusData: ERROR
 ScyllaSysconfigSetupEvent: NORMAL
 TestStepEvent: ERROR
 CpuNotHighEnoughEvent: ERROR
+PerfStepNoiseEvent: ERROR
 HWPerforanceEvent: CRITICAL
 CommitLogCheckErrorEvent: ERROR
 ValidatorEvent: ERROR

@@ -399,6 +399,9 @@ adaptive_timeout_multipliers: {}
 
 perf_gradual_write_preload_data: false
 perf_gradual_perf_stat: false
+perf_noise_slow_threshold: 0.10
+perf_noise_wobble_threshold: 0.03
+perf_noise_stop_after_step: []
 
 # XCloud-specific defaults
 xcloud_scaling_config: null

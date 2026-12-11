@@ -179,3 +179,55 @@ def test_rate_unthrottled_string():
         }
     )
     config.verify_configuration()
+
+
+def test_noise_defaults_report_everywhere_and_stop_nowhere():
+    """By default the thresholds are set and no workload stops."""
+    config = SCTConfiguration()
+    assert config.get("perf_noise_slow_threshold") == 0.10
+    assert config.get("perf_noise_wobble_threshold") == 0.03
+    assert config.get("perf_noise_stop_after_step") == []
+
+
+def test_noise_stop_accepts_known_workloads():
+    """The stop list accepts keys of perf_gradual_throttle_steps."""
+    config = SCTConfiguration()
+    config.update(
+        {
+            "perf_gradual_throttle_steps": {"read": ["100000"], "read_disk_only": ["50000"], "write": ["50000"]},
+            "perf_gradual_threads": {"read": 100, "read_disk_only": 100, "write": 50},
+            "perf_noise_stop_after_step": ["read", "read_disk_only"],
+        }
+    )
+    config.verify_configuration()
+
+
+def test_noise_stop_rejects_a_misspelled_workload():
+    """A typo would otherwise leave the stop off without a word."""
+    config = SCTConfiguration()
+    config.update(
+        {
+            "perf_gradual_throttle_steps": {"read": ["100000"]},
+            "perf_gradual_threads": {"read": 100},
+            "perf_noise_stop_after_step": ["reads"],
+        }
+    )
+    with pytest.raises(ValueError, match=r"perf_noise_stop_after_step: \['reads'\]"):
+        config.verify_configuration()
+
+
+@pytest.mark.parametrize("option", ["SCT_PERF_NOISE_SLOW_THRESHOLD", "SCT_PERF_NOISE_WOBBLE_THRESHOLD"])
+@pytest.mark.parametrize("value", ["0", "1", "1.5"])
+def test_noise_thresholds_must_be_a_share(monkeypatch, option, value):
+    """A threshold outside (0, 1) fails the config check."""
+    monkeypatch.setenv(option, value)
+    with pytest.raises(ValueError):
+        SCTConfiguration()
+
+
+def test_noise_thresholds_take_a_share_from_the_environment(monkeypatch):
+    """The thresholds can be set from SCT_* environment variables."""
+    monkeypatch.setenv("SCT_PERF_NOISE_SLOW_THRESHOLD", "0.2")
+    monkeypatch.setenv("SCT_PERF_NOISE_WOBBLE_THRESHOLD", "0.05")
+    config = SCTConfiguration()
+    assert (config.get("perf_noise_slow_threshold"), config.get("perf_noise_wobble_threshold")) == (0.2, 0.05)
