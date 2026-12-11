@@ -107,6 +107,13 @@ latency_decorator_error_thresholds:
         fixed_limit: 99999999
       P99 write:
         fixed_limit: 99999999
+    # The unthrottled CQL baseline steps use the step name `unthrottled-cql`. Without this entry, the `default` limits
+    # apply to them.
+    unthrottled-cql:
+      P90 write:
+        fixed_limit: 99999999
+      P99 write:
+        fixed_limit: 99999999
     default:
       P90 write:
         fixed_limit: 3
@@ -114,6 +121,13 @@ latency_decorator_error_thresholds:
         fixed_limit: 5
   read:
     unthrottled:
+      P90 read:
+        fixed_limit: 99999999
+      P99 read:
+        fixed_limit: 99999999
+    # The unthrottled CQL baseline steps use the step name `unthrottled-cql`. Without this entry, the `default` limits
+    # apply to them.
+    unthrottled-cql:
       P90 read:
         fixed_limit: 99999999
       P99 read:

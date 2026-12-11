@@ -218,6 +218,8 @@ class PerformanceRegressionAlternatorTest(PerformanceRegressionTest):
         Tests 2-9 are run with fixed duration and fixed op rate, P90 and P99 are measured and returned to Argus.
         Tests 10-13 are run with fixed duration, without throughput throttling. P90 and P99 are ignored (they will be off the chart),
         throughput is measured and returned to Argus.
+        Tests 10 and 12 use the step name "unthrottled-cql", so a throughput threshold of the "unthrottled" step
+        does not apply to the CQL baseline.
         """
         node = self.db_cluster.nodes[0]
 
@@ -331,7 +333,7 @@ class PerformanceRegressionAlternatorTest(PerformanceRegressionTest):
 
         def run_read_throughput_cql():
             self._prepare_and_execute_workload_with_latency_calculator_decorator(
-                target_ops_text="unthrottled",
+                target_ops_text="unthrottled-cql",
                 test_name=self.id() + "_throughput_read",
                 sub_type="cql",
                 stress_cmd=[cmd + cmd_add_throughput_params for cmd in base_cmd_r],
@@ -355,7 +357,7 @@ class PerformanceRegressionAlternatorTest(PerformanceRegressionTest):
 
         def run_write_throughput_cql():
             self._prepare_and_execute_workload_with_latency_calculator_decorator(
-                target_ops_text="unthrottled",
+                target_ops_text="unthrottled-cql",
                 test_name=self.id() + "_throughput_write",
                 sub_type="cql",
                 stress_cmd=[cmd + cmd_add_throughput_params for cmd in base_cmd_w],
