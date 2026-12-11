@@ -1,0 +1,164 @@
+# Mixed 50% write / 50% read, served mostly from disk, with writes and reads in two service
+# levels of 300 and 700 shares. It reproduces the load where io_properties that overstate the
+# disks hurt the most (SMI-324): with the I/O budget N times too high, the I/O scheduler never
+# saturates, so it never throttles and never enforces priorities; the device queue is the only
+# limiter, and commitlog and memtable-flush writes wait behind compaction and reads.
+#
+# The workload is scylla-qa-internal/custom_s1/workload1 (see its README): custom_s1's
+# production schema, 5 tables with ~55 KB rows of compressible blobs, LZ4 as in production.
+# Disk-bound by size: 120M rows x ~29 KB on disk (~55 KB raw, LZ4 saves ~48%), RF=3 on 3 nodes,
+# is ~3.4 TB per node, ~13x the RAM of an i8g.8xlarge (256 GiB, 2 x 3.75 TB NVMe). Each step
+# command works on its own 30M-row quarter of the preloaded rows: writers on the first two,
+# readers on the last two. Rows sit on disk by key hash, so even an ordered pass over a quarter
+# reads in random disk order, and few reads hit the cache.
+#
+# 'service_levels' makes the rune's schema function create the 's1w1_writer' role on a
+# 300-share service level and the 's1w1_reader' role on a 700-share one; each command picks its
+# role with --user/--password. The preload runs as the superuser.
+#
+# The test runs one stress command per loader and splits each step's rate evenly between them:
+# 2 'insert' commands as 's1w1_writer' and 2 'get' commands as 's1w1_reader' on 4 loaders give a
+# 50/50 mix. Run with configurations/auth_cassandra.yaml.
+
+test_metadata:
+  description: >-
+    Disk-bound mixed predefined-throughput-steps test driven by latte on custom_s1's
+    workload1 production schema: preloads 120M rows (~3.4 TB per node) into a
+    3-node i8g.8xlarge cluster, then runs 50% full-row writes and 50% full-row reads
+    on separate slices of the data at fixed throughput steps, with writes in a 300-share
+    service level and reads in a 700-share one. Shows the effect of io_properties
+    that overstate multi-disk instances.
+  test_type: performance
+  tier: ondemand
+  duration_class: medium
+  supported_backends:
+    - aws
+  stress_tools:
+    - latte
+  features:
+    - sla
+    - authorization
+    - tablets
+  team_ownership: scylladb/testing-infrastructure
+
+test_duration: 600
+
+prepare_write_cmd:
+  - >-
+    latte run --function insert --consistency ALL --duration 30000000
+    --threads 60 --concurrency 15 --rate 7500
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 0 --end-cycle 30000000
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+  - >-
+    latte run --function insert --consistency ALL --duration 30000000
+    --threads 60 --concurrency 15 --rate 7500
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 30000000 --end-cycle 60000000
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+  - >-
+    latte run --function insert --consistency ALL --duration 30000000
+    --threads 60 --concurrency 15 --rate 7500
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 60000000 --end-cycle 90000000
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+  - >-
+    latte run --function insert --consistency ALL --duration 30000000
+    --threads 60 --concurrency 15 --rate 7500
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 90000000 --end-cycle 120000000
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+
+stress_cmd_m:
+  - >-
+    latte run --function insert --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 0 --end-cycle 30000000
+    --user s1w1_writer --password s1w1_writer
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+  - >-
+    latte run --function insert --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 30000000 --end-cycle 60000000
+    --user s1w1_writer --password s1w1_writer
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+  - >-
+    latte run --function get --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 60000000 --end-cycle 90000000
+    --user s1w1_reader --password s1w1_reader
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+  - >-
+    latte run --function get --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --request-timeout 30 --retry-number=10 --retry-interval '1s,5s'
+    --start-cycle 90000000 --end-cycle 120000000
+    --user s1w1_reader --password s1w1_reader
+    scylla-qa-internal/custom_s1/workload1/latte/custom_s1_workload1.rn
+
+# SCT passes these as -P to 'latte schema' and to every 'latte run'. The rune's 'table' param is
+# left unset, so every command spreads over the 5 tables by their production data shares.
+# 'service_levels' is a string: SCT would turn a YAML boolean into 1. The keyspace is the rune's
+# default, 'custom_s1_w1'.
+latte_schema_parameters:
+  replication_factor: 3
+  compression: 'lz4'
+  service_levels: 'true'
+# The gradual test needs a keyspace and table name for 'post_prepare_cql_cmds' and keyspace drops;
+# these don't reach the rune, so the weighted 5-table mix stays.
+perf_stress_keyspace: 'custom_s1_w1'
+perf_stress_table: 't_large'
+
+# Steps calibrated on 2026.3.7 with the fixed io_properties (SCT-1383, sweep round 1). The disks
+# run at their io_properties limit in every step, with the reactor at 64-72% and loaders under 30%.
+# Compaction takes whatever disk the user load leaves, falls behind at higher rates and catches
+# up while the test waits between steps:
+# - 40k is about what the disks sustain with compaction keeping up;
+# - 70k holds for 15 min (P99 6.7 ms read / 3.8 ms write) only because compaction falls behind,
+#   and needs ~11 min to catch up after;
+# - unthrottled starts at ~110k and drops to ~60k within 10 min as compaction gets its share.
+# Throttled steps: 256 in flight per loader, ~3x the top step's 17.5k/s per loader x ~5 ms.
+# Unthrottled step: 128 in flight per loader, ~69k ops/s with write P99 110 ms (211 ms at 256).
+perf_gradual_throttle_steps:
+  mixed:
+    - {threads: 32, concurrency: 8, rate: '40000'}
+    - {threads: 32, concurrency: 8, rate: '55000'}
+    - {threads: 32, concurrency: 8, rate: '70000'}
+    - {threads: 32, concurrency: 4, rate: 'unthrottled', duration: '10m'}
+perf_gradual_step_duration:
+  mixed: '15m'
+
+round_robin: true
+
+n_db_nodes: 3
+n_loaders: 4
+
+instance_type_db: 'i8g.8xlarge'
+instance_type_loader: 'c7i.8xlarge'
+instance_type_monitor: 't3.small'
+use_capacity_reservation: true
+nemesis_add_node_cnt: 0
+
+use_preinstalled_scylla: true
+
+user_prefix: 'latte-perf-mixed-disk-custom-s1-w1'
+
+backtrace_decoding: true
+backtrace_stall_decoding: false
+
+use_mgmt: false
+email_recipients: ['']
+
+use_hdrhistogram: true
+
+append_scylla_args: '--blocked-reactor-notify-ms 5 --abort-on-lsa-bad-alloc 1 --abort-on-seastar-bad-alloc --abort-on-internal-error 1 --abort-on-ebadf 1'
+append_scylla_yaml:
+  auto_snapshot: false
+
+use_placement_group: true
+use_prepared_loaders: false
+
+adaptive_timeout_store_metrics: false
