@@ -1,3 +1,4 @@
+import pytest
 import yaml
 
 from sdcm.utils.lint.docs_linter import LintResult, cross_reference_config, lint_test_metadata
@@ -208,6 +209,33 @@ def test_cross_reference_td006_stress_tool_missing(tmp_path):
     )
     result = cross_reference_config(p)
     assert any("TD-006" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize(
+    "stress_cmd, stress_tools, warned",
+    [
+        pytest.param(
+            "spresso run -f write data_dir/latte/latte_cs_alike.rn", ["spresso"], [], id="spresso-on-a-latte-rune"
+        ),
+        pytest.param("spresso run -f write data_dir/latte/latte_cs_alike.rn", [], ["spresso"], id="spresso-missing"),
+        pytest.param("latte run -f write data_dir/latte/latte_cs_alike.rn", [], ["latte"], id="latte-missing"),
+    ],
+)
+def test_cross_reference_td006_finds_latte_and_spresso_by_their_command(tmp_path, stress_cmd, stress_tools, warned):
+    """Warns TD-006 for the tool that runs the command, and not for the 'latte' directory of its rune script."""
+    p = write_yaml(
+        tmp_path,
+        "test.yaml",
+        {
+            "stress_cmd": stress_cmd,
+            "test_metadata": {
+                "description": "A valid description that is long enough to pass.",
+                "stress_tools": stress_tools,
+            },
+        },
+    )
+    result = cross_reference_config(p)
+    assert [w.split("'")[1] for w in result.warnings if "TD-006" in w] == warned
 
 
 def test_cross_reference_td009_multidc_missing_feature(tmp_path):

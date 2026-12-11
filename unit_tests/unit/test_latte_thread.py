@@ -11,18 +11,21 @@
 #
 # Copyright (c) 2021 ScyllaDB
 
+import contextlib
 import os
 import re
 import types
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 import yaml
 
 from sdcm import sct_abs_path
 from sdcm.sct_events import Severity
+from sdcm.sct_events.loaders import LatteStressEvent
 from sdcm.stress import latte_thread
 from sdcm.stress.latte_thread import (
+    HdrFile,
     LatteStressThread,
     find_latte_fn_names,
     find_latte_tags,
@@ -636,3 +639,56 @@ def test_without_a_pinned_loader_round_robin_picks_it():
     thread = _pinnable_thread()
     thread.configure_executer()
     assert thread.loaders == ["next-round-robin-loader"]
+
+
+# The container run: the steps of _run_container, with the container and the loader faked.
+
+
+def _container_run(thread, tmp_path, build_stress_cmd):
+    """Run _run_container of *thread* on a fake container, with *build_stress_cmd* in place of the real one.
+
+    Gives the result, the event and the fake container.
+    """
+    loader = types.SimpleNamespace(name="loader-1", ip_address="10.0.0.1", remoter=_FakeRemoter())
+    thread.node_list = [types.SimpleNamespace(cql_address="10.0.0.9")]
+    container = MagicMock()
+    container.run.return_value = types.SimpleNamespace(stdout="")
+    with (
+        patch.object(thread, "local_log_file", return_value=str(tmp_path / "latte.log")),
+        patch.object(thread, "hdr_file", return_value=HdrFile("x.hdr", "/home/loader/x.hdr", str(tmp_path / "x.hdr"))),
+        patch.object(thread, "start_container", return_value=container),
+        patch.object(thread, "report_version"),
+        patch.object(thread, "exporters", return_value=contextlib.ExitStack()),
+        patch.object(thread, "hdr_logger", return_value=contextlib.nullcontext()),
+        patch.object(thread, "build_stress_cmd", side_effect=build_stress_cmd),
+    ):
+        _, result, event = thread._run_container(loader, 0, 0, mounts="")
+    return result, event, container
+
+
+def test_a_failed_schema_reaches_the_event_and_removes_the_container(tmp_path):
+    """Reports a failed 'latte schema' on the stress event, skips the run and removes the container."""
+    thread = _thread()
+    thread.stop_test_on_failure = True
+
+    result, event, container = _container_run(thread, tmp_path, RuntimeError("latte schema failed"))
+
+    assert result == {}
+    assert isinstance(event, LatteStressEvent)
+    assert event.severity == Severity.CRITICAL
+    assert "latte schema failed" in event.errors[0]
+    container.run.assert_not_called()
+    container.__exit__.assert_called_once()
+
+
+def test_the_event_carries_the_built_command(tmp_path):
+    """Shows the command that the container ran, with the options that SCT added, on the stress event."""
+    thread = _thread()
+
+    _, event, container = _container_run(thread, tmp_path, lambda *_: f"{thread.stress_cmd} -q")
+
+    built_cmd = container.run.call_args.kwargs["cmd"]
+    assert built_cmd == f"{thread.stress_cmd} -q -- 10.0.0.9 "
+    assert event.stress_cmd == built_cmd
+    assert not event.errors
+    container.__exit__.assert_called_once()

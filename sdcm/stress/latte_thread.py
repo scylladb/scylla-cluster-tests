@@ -20,7 +20,9 @@ import re
 import shlex
 import threading
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from sdcm.loader import (
     LatteExporter,
@@ -176,8 +178,25 @@ def staged_file_path(loader, container_path: str) -> str:
     return loader_path(loader, f"files{container_path}")
 
 
+class HdrFile(NamedTuple):
+    """The HDR file of one command: its name in the container, and its paths on the loader and the runner."""
+
+    name: str
+    remote_path: str
+    local_path: str
+
+
 class LatteStressThread(DockerBasedStressThread):
+    """Runs a 'latte' command in a container of its own on a loader.
+
+    A subclass that runs the same command line in another image overrides the hooks: STRESS_EVENT,
+    TOOL_NAME, event_cmd(), log_name_prefix(), docker_opts(), extra_run_args(), check_loader() and
+    report_version().
+    """
+
     DOCKER_IMAGE_PARAM_NAME = "stress_image.latte"
+    STRESS_EVENT = LatteStressEvent
+    TOOL_NAME = "latte"
     SCHEMA_CMD_CALL_COUNTER = {}
 
     def __init__(self, *args, extra_files_to_stage=None, record_hdr=True, loader=None, **kwargs):
@@ -408,69 +427,30 @@ class LatteStressThread(DockerBasedStressThread):
             return self._run_container(loader, loader_idx, cpu_idx, mounts)
 
     def _report_staging_failure(self, loader, exc: Exception) -> LatteStressEvent:
-        with LatteStressEvent(node=loader, stress_cmd=self.stress_cmd) as stress_event:
+        with self.STRESS_EVENT(node=loader, stress_cmd=self.event_cmd(self.stress_cmd)) as stress_event:
             self.configure_event_on_failure(stress_event=stress_event, exc=exc)
         return stress_event
 
-    def _run_container(self, loader, loader_idx, cpu_idx, mounts):
-        cpu_options = ""
-        if self.stress_num > 1:
-            cpu_options = f'--cpuset-cpus="{cpu_idx}"'
+    def event_cmd(self, stress_cmd: str) -> str:
+        """Give the command that the events and the logs show for *stress_cmd*."""
+        return stress_cmd
 
-        if not os.path.exists(loader.logdir):
-            os.makedirs(loader.logdir, exist_ok=True)
+    def log_name_prefix(self) -> str:
+        return self.TOOL_NAME
 
-        first_tag_or_op = "-" + (find_latte_tags(self.stress_cmd) or [self.stress_operation])[0]
-        log_file_name = os.path.join(
-            loader.logdir, "latte%s-l%s-c%s-%s.log" % (first_tag_or_op, loader_idx, cpu_idx, uuid.uuid4())
-        )
-        LOGGER.debug("latte benchmarking tool local log: %s", log_file_name)
+    def docker_opts(self) -> str:
+        """Give the docker options that the tool needs on top of the common ones."""
+        return ""
 
-        # TODO: fix usage of the "$HOME". Code works when home is "/". It will fail for non-root.
-        log_id = self._build_log_file_id(loader_idx, cpu_idx, "")
-        remote_hdr_file_name = f"hdrh-latte-{self.stress_operation}-{log_id}.hdr"
-        LOGGER.debug("latte remote HDR histogram log file: %s", remote_hdr_file_name)
-        local_hdr_file_name = os.path.join(loader.logdir, remote_hdr_file_name)
-        LOGGER.debug("latte HDR local file %s", local_hdr_file_name)
+    @contextlib.contextmanager
+    def extra_run_args(self, loader) -> Iterator[str]:
+        """Yield the options that the tool adds to the command on *loader*, and hold what they need while it runs."""
+        yield ""
 
-        loader.remoter.run(f"touch $HOME/{remote_hdr_file_name}", ignore_status=False, verbose=False)
-        remote_hdr_file_name_full_path = loader.remoter.run(
-            f"realpath $HOME/{remote_hdr_file_name}",
-            ignore_status=False,
-            verbose=False,
-        ).stdout.strip()
-        cmd_runner = cleanup_context = RemoteDocker(
-            loader,
-            self.docker_image_name,
-            command_line="-c 'tail -f /dev/null'",
-            extra_docker_opts=(
-                "--network=host "
-                "--security-opt seccomp=unconfined "
-                f"--entrypoint /bin/bash {cpu_options} --label shell_marker={self.shell_marker}"
-                f" -v {remote_hdr_file_name_full_path}:/{remote_hdr_file_name}:z"
-                # The script path in the command is relative, so it resolves against the workdir.
-                f" --workdir / {mounts}"
-            ),
-        )
-        hosts = " ".join([i.cql_address for i in self.node_list])
-        stress_cmd = self.build_stress_cmd(cmd_runner, loader, hosts)
-        if self.records_hdr():
-            stress_cmd += f" --hdrfile={remote_hdr_file_name}"
-            hdrh_logger_context = HDRHistogramFileLogger(
-                node=loader,
-                remote_log_file=remote_hdr_file_name_full_path,
-                target_log_file=os.path.join(loader.logdir, remote_hdr_file_name),
-            )
-            # NOTE: running dozens of commands in parallel on a single SCT runner
-            #       it is easy to get stress command to run earlier than the HDRH file
-            #       starts being read.
-            #       So, to avoid data loss by time mismatch we start reading earlier
-            #       to make sure we do not race with stress threads start time.
-            hdrh_logger_context.start()
-        else:
-            hdrh_logger_context = contextlib.nullcontext()
-        stress_cmd += f" -- {hosts} "
+    def check_loader(self, loader) -> None:
+        """Raise when *loader* cannot run the tool. Runs inside the stress event."""
 
+    def report_version(self, cmd_runner, loader, stress_cmd: str) -> None:
         try:
             LatteVersionReporter(
                 runner=cmd_runner,
@@ -478,13 +458,64 @@ class LatteStressThread(DockerBasedStressThread):
                 argus_client=loader.parent_cluster.test_config.argus_client(),
             ).report()
         except Exception:  # noqa: BLE001
-            LOGGER.info("Failed to collect latte version information", exc_info=True)
+            LOGGER.info("Failed to collect %s version information", self.TOOL_NAME, exc_info=True)
 
-        LOGGER.debug("running: %s", stress_cmd)
-        result, keyspace_holder = {}, LatteKeyspaceHolder()
-        with (
-            cleanup_context,
-            hdrh_logger_context,
+    def local_log_file(self, loader, loader_idx, cpu_idx) -> str:
+        """Give the path of the local log of the command, named after the first tag or operation."""
+        os.makedirs(loader.logdir, exist_ok=True)
+        first_tag_or_op = "-" + (find_latte_tags(self.stress_cmd) or [self.stress_operation])[0]
+        log_file_name = os.path.join(
+            loader.logdir, f"{self.log_name_prefix()}{first_tag_or_op}-l{loader_idx}-c{cpu_idx}-{uuid.uuid4()}.log"
+        )
+        LOGGER.debug("%s local log: %s", self.TOOL_NAME, log_file_name)
+        return log_file_name
+
+    def hdr_file(self, loader, loader_idx, cpu_idx) -> HdrFile:
+        """Create the HDR file on the loader, so docker mounts a file and not a new directory."""
+        # TODO: fix usage of the "$HOME". Code works when home is "/". It will fail for non-root.
+        log_id = self._build_log_file_id(loader_idx, cpu_idx, "")
+        name = f"hdrh-{self.TOOL_NAME}-{self.stress_operation}-{log_id}.hdr"
+        loader.remoter.run(f"touch $HOME/{name}", ignore_status=False, verbose=False)
+        remote_path = loader.remoter.run(f"realpath $HOME/{name}", ignore_status=False, verbose=False).stdout.strip()
+        return HdrFile(name=name, remote_path=remote_path, local_path=os.path.join(loader.logdir, name))
+
+    def start_container(self, loader, cpu_idx, mounts: str, hdr_file: HdrFile) -> RemoteDocker:
+        """Start the container that the commands run in. Leaving the returned context removes it."""
+        cpu_options = f'--cpuset-cpus="{cpu_idx}"' if self.stress_num > 1 else ""
+        tool_opts = f"{opts} " if (opts := self.docker_opts()) else ""
+        return RemoteDocker(
+            loader,
+            self.docker_image_name,
+            command_line="-c 'tail -f /dev/null'",
+            extra_docker_opts=(
+                "--network=host "
+                "--security-opt seccomp=unconfined "
+                f"{tool_opts}"
+                f"--entrypoint /bin/bash {cpu_options} --label shell_marker={self.shell_marker}"
+                f" -v {hdr_file.remote_path}:/{hdr_file.name}:z"
+                # The script path in the command is relative, so it resolves against the workdir.
+                f" --workdir / {mounts}"
+            ),
+        )
+
+    def hdr_logger(self, loader, hdr_file: HdrFile):
+        """Start to copy the HDR file to the runner before the command starts, so no early record is lost.
+
+        With dozens of commands on one runner, a command can start before its HDR file is read.
+        """
+        if not self.records_hdr():
+            return contextlib.nullcontext()
+        logger = HDRHistogramFileLogger(
+            node=loader, remote_log_file=hdr_file.remote_path, target_log_file=hdr_file.local_path
+        )
+        logger.start()
+        return logger
+
+    def exporters(self, loader, loader_idx, cpu_idx, log_file_name: str, hdr_file: HdrFile) -> contextlib.ExitStack:
+        """Export the metrics of the log and of the HDR file to the Prometheus of the runner while the command runs."""
+        keyspace_holder = LatteKeyspaceHolder()
+        stack = contextlib.ExitStack()
+        stack.enter_context(
             LatteExporter(
                 keyspace=keyspace_holder,
                 instance_name=loader.ip_address,
@@ -493,32 +524,66 @@ class LatteStressThread(DockerBasedStressThread):
                 stress_log_filename=log_file_name,
                 loader_idx=loader_idx,
                 cpu_idx=cpu_idx,
-            ),
+            )
+        )
+        stack.enter_context(
             LatteHDRExporter(
                 keyspace=keyspace_holder,
                 instance_name=loader.ip_address,
                 hdr_tags=self.hdr_tags,
                 metrics=nemesis_metrics_obj(),
                 stress_operation=self.stress_operation,
-                stress_log_filename=local_hdr_file_name,
+                stress_log_filename=hdr_file.local_path,
                 loader_idx=loader_idx,
                 cpu_idx=cpu_idx,
-            ),
-            LatteStressEvent(node=loader, stress_cmd=stress_cmd, log_file_name=log_file_name) as latte_stress_event,
-        ):
-            try:
-                result = cmd_runner.run(
-                    cmd=stress_cmd,
-                    timeout=self.timeout + self.shutdown_timeout,
-                    log_file=log_file_name,
-                    retry=0,
-                    timestamp_logs=True,
-                )
-                result = self.parse_final_output(result)
-            except Exception as exc:  # noqa: BLE001
-                self.configure_event_on_failure(stress_event=latte_stress_event, exc=exc)
+            )
+        )
+        return stack
 
-        return loader, result, latte_stress_event
+    def full_stress_cmd(self, cmd_runner, loader, hosts: str, extra_args: str, hdr_file: HdrFile) -> str:
+        """Build the command line that the container runs. 'latte schema' runs here, on the first call per script."""
+        stress_cmd = self.build_stress_cmd(cmd_runner, loader, hosts) + extra_args
+        if self.records_hdr():
+            stress_cmd += f" --hdrfile={hdr_file.name}"
+        return stress_cmd + f" -- {hosts} "
+
+    def _run_container(self, loader, loader_idx, cpu_idx, mounts):
+        log_file_name = self.local_log_file(loader, loader_idx, cpu_idx)
+        hdr_file = self.hdr_file(loader, loader_idx, cpu_idx)
+        cmd_runner = self.start_container(loader, cpu_idx, mounts, hdr_file)
+        hosts = " ".join([i.cql_address for i in self.node_list])
+        result = {}
+        with (
+            cmd_runner,
+            self.extra_run_args(loader) as extra_args,
+            self.STRESS_EVENT(
+                node=loader, stress_cmd=self.event_cmd(self.stress_cmd), log_file_name=log_file_name
+            ) as stress_event,
+        ):
+            # Everything that can fail runs inside the event, so a failure reaches the event and
+            # the 'with' above removes the container.
+            try:
+                self.check_loader(loader)
+                stress_cmd = self.full_stress_cmd(cmd_runner, loader, hosts, extra_args, hdr_file)
+                stress_event.stress_cmd = self.event_cmd(stress_cmd)
+                self.report_version(cmd_runner, loader, stress_cmd)
+                LOGGER.debug("running: %s", stress_cmd)
+                with (
+                    self.hdr_logger(loader, hdr_file),
+                    self.exporters(loader, loader_idx, cpu_idx, log_file_name, hdr_file),
+                ):
+                    result = cmd_runner.run(
+                        cmd=stress_cmd,
+                        timeout=self.timeout + self.shutdown_timeout,
+                        log_file=log_file_name,
+                        retry=0,
+                        timestamp_logs=True,
+                    )
+                    result = self.parse_final_output(result)
+            except Exception as exc:  # noqa: BLE001
+                self.configure_event_on_failure(stress_event=stress_event, exc=exc)
+
+        return loader, result, stress_event
 
     def configure_event_on_failure(self, stress_event: LatteStressEvent, exc: Exception | Failure):
         error_msg = format_stress_cmd_error(exc)

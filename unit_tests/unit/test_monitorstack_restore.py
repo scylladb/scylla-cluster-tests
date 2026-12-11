@@ -20,6 +20,7 @@ import pytest
 from sdcm.monitorstack import restore
 from sdcm.monitorstack.restore import (
     pick_monitoring_stack_ports,
+    restore_addon_dashboards,
     restore_annotations_data,
     restore_grafana_dashboards_and_annotations,
     restore_monitoring_stack,
@@ -80,13 +81,57 @@ def test_restore_annotations_data_uploads_valid_annotations(tmp_path):
 
 def test_restore_grafana_dashboards_and_annotations_succeeds_when_annotations_skipped():
     """restore_grafana_dashboards_and_annotations must not fail overall when annotations are skipped."""
-    with patch("sdcm.monitorstack.restore.restore_sct_dashboards", return_value=True):
+    with (
+        patch("sdcm.monitorstack.restore.restore_sct_dashboards", return_value=True),
+        patch("sdcm.monitorstack.restore.restore_addon_dashboards", return_value=[]),
+    ):
         with patch("sdcm.monitorstack.restore.restore_annotations_data", return_value=False):
             result = restore_grafana_dashboards_and_annotations(
                 monitoring_dockers_dir="/some/dir", grafana_docker_port=1234, sct_dashboard_file="dashboard.json"
             )
 
     assert result is True
+
+
+def test_restore_uploads_the_stress_tool_dashboards_of_the_test(tmp_path):
+    """The spresso and gemini dashboards saved by the test are restored, the nemesis one and annotations are not."""
+    addons_dir = _annotations_dir(tmp_path)
+    for name in (
+        "annotations.json",
+        "sct-monitor--scylla-dash-per-server-nemesis..json",
+        "gemini-grafana-dashboard.json",
+        "spresso-grafana-dashboard.json",
+    ):
+        (addons_dir / name).write_text("{}")
+
+    with patch("sdcm.monitorstack.restore.restore_sct_dashboards", return_value=True) as upload:
+        uploaded = restore_addon_dashboards(str(tmp_path), grafana_docker_port=1234)
+
+    expected = [addons_dir / "gemini-grafana-dashboard.json", addons_dir / "spresso-grafana-dashboard.json"]
+    assert uploaded == expected
+    assert [call.kwargs["sct_dashboard_file"] for call in upload.call_args_list] == expected
+
+
+def test_a_failed_stress_tool_dashboard_does_not_stop_the_restore(tmp_path):
+    """Uploads the other addon dashboards when Grafana rejects one."""
+    addons_dir = _annotations_dir(tmp_path)
+    (addons_dir / "gemini-grafana-dashboard.json").write_text("{}")
+    (addons_dir / "spresso-grafana-dashboard.json").write_text("{}")
+
+    def upload(grafana_docker_port, sct_dashboard_file):
+        if sct_dashboard_file.name.startswith("gemini"):
+            raise restore.ErrorUploadSCTDashboard("rejected")
+        return True
+
+    with patch("sdcm.monitorstack.restore.restore_sct_dashboards", side_effect=upload):
+        uploaded = restore_addon_dashboards(str(tmp_path), grafana_docker_port=1234)
+
+    assert uploaded == [addons_dir / "spresso-grafana-dashboard.json"]
+
+
+def test_a_stack_without_addons_restores_no_stress_tool_dashboard(tmp_path):
+    """Uploads no dashboard from a stack archive without sct_monitoring_addons."""
+    assert restore_addon_dashboards(str(tmp_path), grafana_docker_port=1234) == []
 
 
 @pytest.fixture

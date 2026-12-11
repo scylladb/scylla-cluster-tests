@@ -119,6 +119,7 @@ ScyllaBenchEvent: CRITICAL
 CassandraStressEvent: CRITICAL
 CqlStressCassandraStressEvent: CRITICAL
 LatteStressEvent: CRITICAL
+SpressoStressEvent: CRITICAL
 GeminiStressEvent: CRITICAL
 YcsbStressEvent: CRITICAL
 CassandraHarryEvent: CRITICAL

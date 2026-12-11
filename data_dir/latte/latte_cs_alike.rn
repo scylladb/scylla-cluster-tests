@@ -5,6 +5,7 @@
 //     -P replication_factor=3 \
 //     -P compression=\"LZ4Compressor\" \
 //     -P compaction_strategy=\"TimeWindowCompactionStrategy\" \
+//     -P sstable_size_in_mb=100 \
 //     -P keyspace=\"keyspace1\" \
 //     -P table=\"standard1\"
 //
@@ -34,6 +35,8 @@ use latte::*;
 const REPLICATION_FACTOR = latte::param!("replication_factor", 3);
 const COMPRESSION = latte::param!("compression", "");
 const COMPACTION_STRATEGY = latte::param!("compaction_strategy", "");
+// Used only with 'compaction_strategy', and only by the strategies that take it, such as ICS
+const SSTABLE_SIZE_IN_MB = latte::param!("sstable_size_in_mb", 0);
 const SPECULATIVE_RETRY = latte::param!("speculative_retry", "");
 const STORAGE_ENGINE = latte::param!("storage_engine", "");
 const MIN_PER_SHARD_TABLET_COUNT = latte::param!("min_per_shard_tablet_count", 0);
@@ -93,7 +96,13 @@ pub async fn schema(db) {
     let compaction = "";
     if !COMPACTION_STRATEGY.is_empty() {
         // Result: WITH COMPACTION = { 'class': 'IncrementalCompactionStrategy' }
-        compaction += " AND COMPACTION = { 'class' : '" + COMPACTION_STRATEGY + "' }"
+        // Or, with 'sstable_size_in_mb':
+        // Result: WITH COMPACTION = { 'class': 'IncrementalCompactionStrategy', 'sstable_size_in_mb': '100' }
+        let sstable_size = "";
+        if SSTABLE_SIZE_IN_MB > 0 {
+            sstable_size = `, 'sstable_size_in_mb' : '${SSTABLE_SIZE_IN_MB}'`;
+        }
+        compaction += " AND COMPACTION = { 'class' : '" + COMPACTION_STRATEGY + "'" + sstable_size + " }"
     }
     let speculative_retry = "";
     if !SPECULATIVE_RETRY.is_empty() {

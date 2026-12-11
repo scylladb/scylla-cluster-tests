@@ -86,6 +86,19 @@
       ],
       "depNameTemplate": "uv",
       "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the spresso release in the image template scylladb/spresso:{driver}-driver-<version> of the spresso defaults. All driver tags share one release, so the rust-driver tags give the versions",
+      "managerFilePatterns": [
+        "/^defaults/docker_images/spresso/values_spresso\\.yaml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>scylladb/spresso):\\{driver\\}-driver-(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^rust-driver-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
     }
   ],
   "packageRules": [
@@ -195,6 +208,16 @@
         "at any time"
       ],
       "enabled": true
+    },
+    {
+      "description": "The spresso image tag is a template that helm-values cannot read. The custom.regex manager tracks it",
+      "matchManagers": [
+        "helm-values"
+      ],
+      "matchPackageNames": [
+        "scylladb/spresso"
+      ],
+      "enabled": false
     },
     {
       "description": "uv bumps change the hydra image, and the image build re-locks uv.lock with the new uv",

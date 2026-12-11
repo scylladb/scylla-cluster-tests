@@ -10,6 +10,7 @@
 # See LICENSE for more details.
 #
 # Copyright (c) 2020 ScyllaDB
+import functools
 import json
 import logging
 import threading
@@ -27,6 +28,7 @@ from sdcm.sct_events.base import SctEvent
 from sdcm.sct_events.health import ClusterHealthValidatorEvent
 from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.stress.latte_thread import LatteStressThread
+from sdcm.stress.spresso_thread import SpressoStressThread
 from sdcm.test_config import TestConfig
 from sdcm.tester import ClusterTester, silence
 from sdcm.utils.common import get_post_behavior_actions
@@ -1313,6 +1315,42 @@ def test_run_latte_thread_forwards_the_loader():
         )
 
     assert mock_init.call_args.kwargs["loader"] == "loader-2"
+
+
+def test_run_latte_thread_forwards_the_per_invocation_options_to_the_spresso_thread():
+    """Builds the thread of *thread_class* with the options that LatteStressThread takes."""
+    files = [("/local/documents_000.tsv", "/tmp/fts/ds/documents_000.tsv")]
+    with (
+        patch.object(SpressoStressThread, "__init__", return_value=None) as mock_init,
+        patch.object(SpressoStressThread, "run", return_value="thread-pool"),
+    ):
+        result = ClusterTester.run_latte_thread(
+            _fake_latte_tester(),
+            thread_class=SpressoStressThread,
+            stress_cmd="spresso run -f load data_dir/latte/x.rn",
+            duration=10,
+            extra_files_to_stage=files,
+            record_hdr=False,
+            loader="loader-2",
+        )
+
+    assert result == "thread-pool"
+    assert mock_init.call_args.kwargs["extra_files_to_stage"] == files
+    assert mock_init.call_args.kwargs["record_hdr"] is False
+    assert mock_init.call_args.kwargs["loader"] == "loader-2"
+    assert mock_init.call_args.kwargs["timeout"] == 600
+
+
+def test_run_stress_thread_routes_a_spresso_command_to_the_spresso_thread():
+    """Runs a 'spresso' command through run_latte_thread with SpressoStressThread."""
+    tester = _fake_latte_tester()
+    with patch.object(ClusterTester, "run_latte_thread", autospec=True, return_value="thread-pool") as mock_run:
+        tester.run_latte_thread = functools.partial(mock_run, tester)
+        result = ClusterTester.run_stress_thread(tester, stress_cmd="spresso run -f load data_dir/latte/x.rn")
+
+    assert result == "thread-pool"
+    assert mock_run.call_args.kwargs["stress_cmd"] == "spresso run -f load data_dir/latte/x.rn"
+    assert mock_run.call_args.kwargs["thread_class"] is SpressoStressThread
 
 
 # hints_sending_in_progress: the rate of sent hints in the last minute only
