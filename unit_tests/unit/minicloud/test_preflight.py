@@ -16,6 +16,7 @@ from sdcm.utils.minicloud.preflight import (
     scylla_reserve_memory,
 )
 from unit_tests.unit.minicloud.conftest import _meminfo_path_patch
+from unit_tests.unit.nemesis import nemesis_config, params_with_nemesis
 
 
 def _kvm_path_patch(kvm_exists):
@@ -269,13 +270,12 @@ def test_check_host_memory_ignores_a_target_below_the_initial_size(tmp_path):
 
 def test_nemesis_growth_skips_a_selection_without_disruptive_nemeses():
     """Nemesis growth is zero for non-disruptive selections and for NoOpMonkey."""
-    params = {
-        "nemesis_class_name": ["SisyphusMonkey"],
-        "nemesis_selector": ["not disruptive"],
-        "nemesis_add_node_cnt": 3,
-    }
+    params = params_with_nemesis(
+        nemesis_config(runners=[{"SisyphusMonkey": {"selector": "not disruptive"}}], grow_shrink={"add_node_cnt": 3})
+    )
     assert nemesis_growth_guests(params) == 0
-    assert nemesis_growth_guests({"nemesis_class_name": ["NoOpMonkey"], "nemesis_add_node_cnt": 3}) == 0
+    params = params_with_nemesis(nemesis_config(runners=[{"NoOpMonkey": {}}], grow_shrink={"add_node_cnt": 3}))
+    assert nemesis_growth_guests(params) == 0
 
 
 def test_check_host_memory_counts_nemesis_growth(tmp_path):
@@ -284,14 +284,12 @@ def test_check_host_memory_counts_nemesis_growth(tmp_path):
     config = MinicloudConfig(
         state_dir=str(tmp_path), lightweight=True, lightweight_memory_loader="2GiB", lightweight_memory_monitor="2GiB"
     )
-    params = {
-        "n_db_nodes": 3,
-        "n_loaders": 1,
-        "n_monitor_nodes": 1,
-        "nemesis_class_name": ["SisyphusMonkey"],
-        "nemesis_selector": ["disruptive"],
-        "nemesis_add_node_cnt": 3,
-    }
+    params = params_with_nemesis(
+        nemesis_config(runners=[{"SisyphusMonkey": {"selector": "disruptive"}}], grow_shrink={"add_node_cnt": 3}),
+        n_db_nodes=3,
+        n_loaders=1,
+        n_monitor_nodes=1,
+    )
     with _meminfo_path_patch(30 * 1024 * 1024):
         with pytest.raises(MinicloudError, match=r"8 guest.*38\.0GiB needed"):
             MinicloudManager(config=config)._check_host_memory(params)

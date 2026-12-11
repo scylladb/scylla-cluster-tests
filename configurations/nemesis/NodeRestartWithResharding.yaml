@@ -1,3 +1,5 @@
-nemesis_class_name: "SisyphusMonkey"
-nemesis_selector: 'NodeRestartWithResharding'
+nemesis:
+  selector: 'NodeRestartWithResharding'
+  runners:
+    - SisyphusMonkey: {}
 user_prefix: 'longevity-5gb-1h-NodeRestartWithResharding'

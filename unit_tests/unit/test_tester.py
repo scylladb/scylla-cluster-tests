@@ -980,39 +980,32 @@ def test_init_argus_run_config_excludes_internal_fields(tester_with_argus):
     assert "target_db_image_ids" not in parsed
 
 
-@pytest.mark.parametrize(
-    "class_names",
-    [
-        pytest.param([], id="no-nemesis-thread"),
-        pytest.param(["SisyphusMonkey"], id="one-thread"),
-        pytest.param(["SisyphusMonkey"] * 3, id="three-threads"),
-    ],
-)
-def test_resolve_nemesis_seeds_puts_one_seed_per_thread_in_the_argus_config(tester_with_argus, class_names):
-    """An unset nemesis_seed becomes one seed per nemesis_class_name entry, at least one, before the
-    configuration is submitted, so the "SCT Configuration" in Argus shows the seeds the run uses.
+def test_resolve_nemesis_seeds_puts_a_seed_per_unseeded_runner_in_the_argus_config(tester_with_argus, monkeypatch):
+    """Each runner without a seed draws its own before the configuration is submitted, so parallel
+    runners shuffle different disruption lists and the "SCT Configuration" in Argus shows every seed.
     """
     tester, mock_argus_client = tester_with_argus
-    tester.params["nemesis_class_name"] = class_names
+    tester.params["nemesis"] = {
+        "runners": [{"SisyphusMonkey": {}}, {"SisyphusMonkey": {"seed": 4}}, {"SisyphusMonkey": {}}]
+    }
+    draws = iter([7, 8])
+    monkeypatch.setattr("sdcm.tester.random.randint", lambda *_: next(draws))
 
     tester.resolve_nemesis_seeds()
     tester.init_argus_run()
 
-    seeds = tester.params.get("nemesis_seed")
-    assert len(seeds) == max(1, len(class_names))
-    content = mock_argus_client.sct_submit_config.call_args.kwargs["content"]
-    assert json.loads(content)["nemesis_seed"] == seeds
+    runners = json.loads(mock_argus_client.sct_submit_config.call_args.kwargs["content"])["nemesis"]["runners"]
+    assert [entry["SisyphusMonkey"]["seed"] for entry in runners] == [7, 4, 8]
 
 
-def test_resolve_nemesis_seeds_keeps_a_configured_seed(tester_with_argus):
-    """A job that pins nemesis_seed keeps its value, so a replay runs with the seed it asked for."""
+def test_resolve_nemesis_seeds_keeps_the_configured_section_seed(tester_with_argus):
+    """A job that sets ``nemesis.seed`` replays with it in every runner without its own seed."""
     tester, _ = tester_with_argus
-    tester.params["nemesis_class_name"] = ["SisyphusMonkey", "SisyphusMonkey"]
-    tester.params["nemesis_seed"] = [5]
+    tester.params["nemesis"] = {"seed": 5, "runners": [{"SisyphusMonkey": {}}, {"SisyphusMonkey": {}}]}
 
     tester.resolve_nemesis_seeds()
 
-    assert tester.params.get("nemesis_seed") == [5]
+    assert [thread.config.seed for thread in tester.params.nemesis.resolve_runners()] == [5, 5]
 
 
 # get_cluster_docker: the monitoring set follows 'n_monitor_nodes', as on every other backend

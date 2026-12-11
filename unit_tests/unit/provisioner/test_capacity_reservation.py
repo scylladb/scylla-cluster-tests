@@ -18,6 +18,7 @@ import pytest
 from sdcm.exceptions import CapacityReservationError
 from sdcm.provision.aws.capacity_reservation import SCTCapacityReservation
 from unit_tests.lib.dot_dict import DotDict
+from unit_tests.unit.nemesis import nemesis_config
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +33,7 @@ def params_fixture():
     return DotDict(
         {
             "test_id": "example-test-id",
+            "nemesis": nemesis_config(grow_shrink={"add_node_cnt": 0}),
             "region_name": ["us-east-1"],
             "use_capacity_reservation": True,
             "instance_provision": "on_demand",
@@ -156,6 +158,22 @@ def test_reserves_capacity_only_for_on_demand_loaders(params, instance_provision
 
     assert request.get("t3.small", 0) == reserved_loaders
     assert request["i4i.large"] == 1
+
+
+@pytest.mark.parametrize(
+    "grow_shrink_instance_type, expected_request",
+    [
+        pytest.param("i4i.xlarge", {"i4i.large": 1, "i4i.xlarge": 3}, id="own_instance_type"),
+        pytest.param(None, {"i4i.large": 4}, id="db_instance_type"),
+    ],
+)
+def test_request_includes_grow_shrink_nodes(params, grow_shrink_instance_type, expected_request):
+    """Nodes a grow/shrink nemesis adds are reserved as its instance type, or as DB nodes when it has none."""
+    params.nemesis = nemesis_config(grow_shrink={"add_node_cnt": 3, "instance_type": grow_shrink_instance_type})
+
+    request, _ = SCTCapacityReservation._get_cr_request_based_on_sct_config(params)
+
+    assert {instance_type: request[instance_type] for instance_type in expected_request} == expected_request
 
 
 @pytest.mark.parametrize(

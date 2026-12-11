@@ -7,9 +7,7 @@ from unittest.mock import MagicMock
 from sdcm.cluster import BaseScyllaCluster
 from sdcm.nemesis.utils.node_allocator import NemesisNodeAllocator
 from unit_tests.lib.dummy_remote import LocalLoaderSetDummy
-
-# nemesis_seed is resolved by ClusterTester.setUp before any runner exists; the fakes carry one.
-PARAMS = dict(nemesis_interval=1, nemesis_filter_seeds=False, nemesis_seed=[1])
+from unit_tests.unit.nemesis import params_with_nemesis
 
 
 @dataclass
@@ -38,7 +36,7 @@ class Cluster:
     """Minimal DB cluster stand-in whose data and zero-token nodes are all its nodes."""
 
     nodes: list
-    params: dict = field(default_factory=lambda: PARAMS)
+    params: dict = field(default_factory=params_with_nemesis)
 
     def check_cluster_health(self):
         """Stub: return immediately without raising, so the health check passes."""
@@ -61,7 +59,7 @@ class Cluster:
 class FakeTester:
     """Minimal tester stand-in with params, dummy loaders, a two-node cluster and a nemesis node allocator."""
 
-    params: dict = field(default_factory=lambda: PARAMS)
+    params: dict = field(default_factory=params_with_nemesis)
     loaders: LocalLoaderSetDummy = field(default_factory=LocalLoaderSetDummy)
     db_cluster: Cluster | BaseScyllaCluster = field(default_factory=lambda: Cluster(nodes=[Node(), Node()]))
     monitors: list = field(default_factory=list)

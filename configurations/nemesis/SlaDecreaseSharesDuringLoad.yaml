@@ -1,3 +1,5 @@
-nemesis_class_name: "SisyphusMonkey"
-nemesis_selector: 'SlaDecreaseSharesDuringLoad'
+nemesis:
+  selector: 'SlaDecreaseSharesDuringLoad'
+  runners:
+    - SisyphusMonkey: {}
 user_prefix: 'longevity-5gb-1h-SlaDecreaseSharesDuringLoad'

@@ -36,44 +36,38 @@ instance_type_loader: 'c6i.2xlarge'
 
 user_prefix: 'long-custom-s1-wrkld1'
 
-nemesis_class_name: 'FixedOrderMonkey'
-# NOTE: the nemeses cover the operations the customer had issues with, see SCT-1057.
-#       'FixedOrderMonkey' runs them in this order and repeats it. Grow-shrink goes first,
-#       because most of the customer's issues are about it.
-#       - 'GrowShrinkClusterNemesis': scale-out and scale-in, which got stuck or caused timeouts
-#         (CUSTOMER-435, CUSTOMER-630, CUSTOMER-644, CUSTOMER-648).
-#         It adds 'nemesis_add_node_cnt' (3) nodes in parallel, 1 per rack, as the customer's autoscale does.
-#       - 'ScyllaKillMonkey': a node crash with a restart, like the SIGSEGV of CUSTOMER-714.
-#         The restart reads the ~32 GB commitlog of the node in ~35 seconds,
-#         replaying only the mutations which were not flushed yet.
-#       - 'MgmtRepair': Scylla Manager repair, which is a tablet repair here, and which failed
-#         in a race with tablet split (CUSTOMER-441).
-#       - 'SnapshotOperations': snapshots, the first step of every backup, which the customer's cluster
-#         was clearing when it hit CUSTOMER-724.
-#       - 'BootstrapStreamingErrorNemesis': a node join which fails in the middle and gets retried,
-#         like the stuck joins of CUSTOMER-435 and CUSTOMER-630.
-#       - 'SerialRestartOfElectedTopologyCoordinatorNemesis': restarts of the topology coordinator.
-#         The stuck joins of CUSTOMER-435 and CUSTOMER-630 failed on raft operations.
-#       - 'MgmtBackup': Scylla Manager backup to S3, which crashed a node
-#         while compaction deleted SSTables (CUSTOMER-714), see 'mgmt_backup_keyspaces'.
-#         'ManagerNativeBackup' would force the native uploads, but it is a nemesis runner of its own,
-#         which can't be listed here. 'MgmtBackup' uses the default method of Scylla Manager.
-#       - 'AbortDecommissionMonkey': a decommission aborted in the middle,
-#         like the scale-in started during the stuck resize of CUSTOMER-648.
-#       - 'AbortRepairMonkey': a repair failed in the middle and run again,
-#         like the failing and retried tablet repairs of CUSTOMER-441.
-# NOTE: a YAML list would mean 1 selector per nemesis thread, so the order is a folded string,
-#       1 nemesis per line, each ending with a comma.
-nemesis_selector: >-
-  GrowShrinkClusterNemesis,
-  ScyllaKillMonkey,
-  MgmtRepair,
-  SnapshotOperations,
-  BootstrapStreamingErrorNemesis,
-  SerialRestartOfElectedTopologyCoordinatorNemesis,
-  MgmtBackup,
-  AbortDecommissionMonkey,
-  AbortRepairMonkey,
+nemesis:
+  runners:
+    - FixedOrderMonkey:
+        # NOTE: the nemeses cover the operations the customer had issues with, see SCT-1057.
+        #       'FixedOrderMonkey' runs them in this order and repeats it. Grow-shrink goes first,
+        #       because most of the customer's issues are about it.
+        #       - 'GrowShrinkClusterNemesis': scale-out and scale-in, which got stuck or caused timeouts
+        #         (CUSTOMER-435, CUSTOMER-630, CUSTOMER-644, CUSTOMER-648).
+        #         It adds 'nemesis.grow_shrink.add_node_cnt' (3) nodes in parallel, 1 per rack, as the customer's autoscale does.
+        #       - 'ScyllaKillMonkey': a node crash with a restart, like the SIGSEGV of CUSTOMER-714.
+        #         The restart reads the ~32 GB commitlog of the node in ~35 seconds,
+        #         replaying only the mutations which were not flushed yet.
+        #       - 'MgmtRepair': Scylla Manager repair, which is a tablet repair here, and which failed
+        #         in a race with tablet split (CUSTOMER-441).
+        #       - 'SnapshotOperations': snapshots, the first step of every backup, which the customer's cluster
+        #         was clearing when it hit CUSTOMER-724.
+        #       - 'BootstrapStreamingErrorNemesis': a node join which fails in the middle and gets retried,
+        #         like the stuck joins of CUSTOMER-435 and CUSTOMER-630.
+        #       - 'SerialRestartOfElectedTopologyCoordinatorNemesis': restarts of the topology coordinator.
+        #         The stuck joins of CUSTOMER-435 and CUSTOMER-630 failed on raft operations.
+        #       - 'MgmtBackup': Scylla Manager backup to S3, which crashed a node
+        #         while compaction deleted SSTables (CUSTOMER-714), see 'mgmt_backup_keyspaces'.
+        #         'ManagerNativeBackup' would force the native uploads, but it is a nemesis runner of its own,
+        #         which can't be listed here. 'MgmtBackup' uses the default method of Scylla Manager.
+        #       - 'AbortDecommissionMonkey': a decommission aborted in the middle,
+        #         like the scale-in started during the stuck resize of CUSTOMER-648.
+        #       - 'AbortRepairMonkey': a repair failed in the middle and run again,
+        #         like the failing and retried tablet repairs of CUSTOMER-441.
+        order: ["GrowShrinkClusterNemesis", "ScyllaKillMonkey", "MgmtRepair", "SnapshotOperations", "BootstrapStreamingErrorNemesis", "SerialRestartOfElectedTopologyCoordinatorNemesis", "MgmtBackup", "AbortDecommissionMonkey", "AbortRepairMonkey"]
+  # NOTE: the population is bound by the 1 GB/s disk write bandwidth of i8ge.2xlarge,
+  #       so nemeses start only after it, to not compete with it for the disks.
+  during_prepare: false
 # NOTE: a backup of all the tables would upload ~1.2-2.1 TB per node, ~3-5.5 hours at the 100 MiB/s
 #       default rate limit of Scylla Manager, while its snapshot keeps up to as much data on the disks.
 #       So it backs up the 3 smallest tables, ~12% of the data, ~140-250 GB per node, ~22-40 minutes,
@@ -83,9 +77,6 @@ mgmt_backup_keyspaces:
   - 'custom_s1_w1.t_small'
   - 'custom_s1_w1.t_tiny1'
   - 'custom_s1_w1.t_tiny2'
-# NOTE: the population is bound by the 1 GB/s disk write bandwidth of i8ge.2xlarge,
-#       so nemeses start only after it, to not compete with it for the disks.
-nemesis_during_prepare: false
 
 latte_schema_parameters:
   # NOTE: 'post_prepare_cql_cmds' and 'mgmt_backup_keyspaces' refer to the keyspace by this name,
