@@ -32,6 +32,14 @@ from typing import List, Optional, Callable, Union, Iterable, TYPE_CHECKING
 from functools import partial, cached_property
 from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
+<<<<<<< HEAD
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+from functools import cached_property, partial
+from typing import TYPE_CHECKING, Callable, Iterable, List, Optional, Union
+=======
+from functools import cached_property, partial
+from typing import TYPE_CHECKING, Callable, List, Optional, Union
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
 from uuid import uuid4
 
 from cassandra.query import SimpleStatement
@@ -46,20 +54,57 @@ from sdcm.cluster import (
     BaseCluster,
     BaseNode,
     BaseScyllaCluster,
+<<<<<<< HEAD
     DB_LOG_PATTERN_RESHARDING_START,
     DB_LOG_PATTERN_RESHARDING_FINISH,
     MAX_TIME_WAIT_FOR_NEW_NODE_UP,
     MAX_TIME_WAIT_FOR_DECOMMISSION,
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+    NodeCleanedAfterDecommissionAborted,
+=======
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
     NodeSetupFailed,
     NodeSetupTimeout,
+<<<<<<< HEAD
     HOUR_IN_SEC,
     NodeCleanedAfterDecommissionAborted,
     NodeStayInClusterAfterDecommission,
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+    NodeStayInClusterAfterDecommission,
+=======
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
 )
 from sdcm.cluster_k8s import (
     KubernetesOps,
     PodCluster,
 )
+<<<<<<< HEAD
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+from sdcm.exceptions import (
+    AuditLogTestFailure,
+    BootstrapStreamErrorFailure,
+    CdcStreamsWasNotUpdated,
+    KillNemesis,
+    LogContentNotFound,
+    NoFilesFoundToDestroy,
+    NoKeyspaceFound,
+    QuotaConfigurationFailure,
+    UnsupportedNemesis,
+    WaitForTimeoutError,
+)
+=======
+from sdcm.exceptions import (
+    AuditLogTestFailure,
+    CdcStreamsWasNotUpdated,
+    KillNemesis,
+    LogContentNotFound,
+    NoFilesFoundToDestroy,
+    NoKeyspaceFound,
+    QuotaConfigurationFailure,
+    UnsupportedNemesis,
+    WaitForTimeoutError,
+)
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
 from sdcm.log import SDCMAdapter
 from sdcm.logcollector import save_kallsyms_map
 from sdcm.mgmt.common import RepairIncrementalMode, TaskStatus, ScyllaManagerError
@@ -72,8 +117,15 @@ from sdcm.sct_events.decorators import raise_event_on_failure
 from sdcm.sct_events.filters import DbEventsFilter, EventsSeverityChangerFilter
 from sdcm.sct_events.group_common_events import (
     ignore_no_space_errors,
+<<<<<<< HEAD
     ignore_scrub_invalid_errors,
     decorate_with_context,
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+    ignore_raft_applier_gate_closed_errors,
+    ignore_raft_topology_cmd_failing,
+=======
+    ignore_raft_topology_cmd_failing,
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
     ignore_reactor_stall_errors,
     ignore_disk_quota_exceeded_errors,
     decorate_with_context_if_issues_open,
@@ -137,9 +189,37 @@ from sdcm.nemesis.utils.indexes import (
 from sdcm.nemesis.utils.node_allocator import NemesisNodeAllocator
 from sdcm.nemesis.utils.topology_ops import grow_cluster, shrink_cluster
 from sdcm.utils.node import build_node_api_command
+<<<<<<< HEAD
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+from sdcm.utils.parallel_object import ParallelObject
+from sdcm.utils.quota import (
+    configure_quota_on_node_for_scylla_user_context,
+    enable_quota_on_node,
+    is_quota_enabled_on_node,
+    write_data_to_reach_end_of_quota,
+)
+from sdcm.utils.raft import Group0MembersNotConsistentWithTokenRingMembersException, TopologyOperations
+from sdcm.utils.raft.common import NodeBootstrapAbortManager, get_topology_coordinator_node
+=======
+from sdcm.utils.parallel_object import ParallelObject
+from sdcm.utils.quota import (
+    configure_quota_on_node_for_scylla_user_context,
+    enable_quota_on_node,
+    is_quota_enabled_on_node,
+    write_data_to_reach_end_of_quota,
+)
+from sdcm.utils.raft.common import get_topology_coordinator_node
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
 from sdcm.utils.sstable.load_utils import SstableLoadUtils
 from sdcm.utils.sstable.sstable_utils import SstableUtils
+<<<<<<< HEAD
 from sdcm.utils.tablets.common import wait_tablets_balanced
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+from sdcm.utils.tablets.common import temporarily_disable_auto_repair, wait_tablets_balanced
+from sdcm.utils.topology_ops import FailedDecommissionOperationMonitoring
+=======
+from sdcm.utils.tablets.common import temporarily_disable_auto_repair, wait_tablets_balanced
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
 from sdcm.utils.toppartition_util import NewApiTopPartitionCmd, OldApiTopPartitionCmd
 from sdcm.utils.version_utils import MethodVersionNotFound, scylla_versions, ComparableScyllaVersion
 from sdcm.utils.raft import Group0MembersNotConsistentWithTokenRingMembersException, TopologyOperations
@@ -2181,9 +2261,11 @@ class NemesisRunner:
                 ignore_down_hosts=ignore_down_hosts, timeout=timeout, incremental_mode=incremental_mode
             )
 
-    def repair_nodetool_rebuild(self):
-        with adaptive_timeout(Operations.REBUILD, self.target_node, timeout=HOUR_IN_SEC):
-            self.target_node.run_nodetool("rebuild", long_running=True, retry=0)
+    def repair_nodetool_rebuild(self, node: BaseNode | None = None):
+        """Run nodetool rebuild on `node`, or on the target node when no node is given."""
+        node = node or self.target_node
+        with adaptive_timeout(Operations.REBUILD, node, timeout=HOUR_IN_SEC):
+            node.run_nodetool("rebuild", long_running=True, retry=0)
 
     def rebuild_or_repair(self, target_node, reason="", incremental_mode: RepairIncrementalMode | None = None):
         """
@@ -2191,11 +2273,11 @@ class NemesisRunner:
         https://github.com/scylladb/scylladb/issues/17575
         """
         if is_tablets_feature_enabled(target_node):
-            with self.action_log_scope(f"Run repair (instead of rebuild) on {self.target_node.name}, reason: {reason}"):
+            with self.action_log_scope(f"Run repair (instead of rebuild) on {target_node.name}, reason: {reason}"):
                 self.run_repair(incremental_mode=incremental_mode)
         else:
-            with self.action_log_scope(f"Run rebuild on {self.target_node.name}, reason: {reason}"):
-                self.repair_nodetool_rebuild()
+            with self.action_log_scope(f"Run rebuild on {target_node.name}, reason: {reason}"):
+                self.repair_nodetool_rebuild(target_node)
 
     def nodetool_cleanup_on_all_nodes_parallel(self):
         # Inner disrupt function for ParallelObject
@@ -2807,6 +2889,7 @@ class NemesisRunner:
         if self.tester.params.get("print_kernel_callstack"):
             save_kallsyms_map(node=target_node)
 
+<<<<<<< HEAD
     def _call_disrupt_func_after_expression_logged(
         self,
         log_follower: Iterable[str],
@@ -3033,6 +3116,240 @@ class NemesisRunner:
         with suppress_expected_unavailability_errors():
             self.start_and_interrupt_repair_streaming()
 
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+    def _call_disrupt_func_after_expression_logged(
+        self,
+        log_follower: Iterable[str],
+        disrupt_func: Callable,
+        disrupt_func_kwargs: dict = None,
+        sleep: int = 1,
+        delay: int = 10,
+        timeout: int = 600,
+    ):
+        """
+        This method watches the target node logs for an expression
+        with a <sleep> time step. Once the expression is found it
+        will call the callable <disrupt_func> with <disrupt_func_kwargs> keyword
+        arguments after a <delay>.
+        """
+        start_time = time.time()
+
+        with (
+            DbEventsFilter(
+                db_event=DatabaseLogEvent.RUNTIME_ERROR,
+                line="This node was decommissioned and will not rejoin",
+                node=self.target_node,
+            ),
+            DbEventsFilter(
+                db_event=DatabaseLogEvent.RUNTIME_ERROR, line="Fail to send STREAM_MUTATION_DONE", node=self.target_node
+            ),
+            DbEventsFilter(
+                db_event=DatabaseLogEvent.DATABASE_ERROR, line="streaming::stream_exception", node=self.target_node
+            ),
+            DbEventsFilter(
+                db_event=DatabaseLogEvent.RUNTIME_ERROR, line="got error in row level repair", node=self.target_node
+            ),
+        ):
+            while time.time() - start_time < timeout:
+                if list(log_follower):
+                    time.sleep(delay)
+                    disrupt_func(**disrupt_func_kwargs)
+                    break
+                time.sleep(sleep)
+
+    def start_and_interrupt_decommission_streaming(self):
+        """
+        1. Start to decommission the target node using <nodetool decommission>.
+        2. Stop the decommission with a hard reboot once unbootstrapping starts.
+        3. Verify that the node was not decommissioned completely or add
+        a new node in its place in case it was.
+        4. Trigger a rebuild on the decommissioned node.
+        """
+
+        def decommission_post_action():
+            """
+            Verify that the decommission ocurred, was interrupted and
+            is still in the cluster ip list. If that is not the case,
+            add a new node to the cluster (to keep the desired number
+            of nodes) and raise a DecommissionNotStopped exception.
+            """
+            target_is_seed = self.target_node.is_seed
+            try:
+                self.cluster.verify_decommission(self.target_node)
+            except NodeStayInClusterAfterDecommission:
+                self.log.debug("The decommission of target node is successfully interrupted")
+                return None
+            except NodeCleanedAfterDecommissionAborted:
+                self.log.debug("Decommission aborted, Group0 was cleaned successfully. New node will be added")
+            except Group0MembersNotConsistentWithTokenRingMembersException as exc:
+                self.log.error("Cluster state could be not predictable due to ghost members in raft group0: %s", exc)
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self.log.error("Unexpected exception raised in checking decommission status: %s", exc)
+
+            self.log.info("Decommission might complete before stopping it. Re-add a new node")
+            self.actions_log.info("Add new node start")
+            new_node = self._add_and_init_new_cluster_nodes(count=1, rack=self.target_node.rack)[0]
+            self.actions_log.info(f"Add new node finished: {new_node.name}")
+            if new_node.is_seed != target_is_seed:
+                new_node.set_seed_flag(target_is_seed)
+                self.cluster.update_seed_provider()
+            return new_node
+
+        terminate_pattern = self.target_node.raft.get_random_log_message(
+            operation=TopologyOperations.DECOMMISSION, random_generator=self.random
+        )
+        self.log.debug("Reboot node after log message: '%s'", terminate_pattern.log_message)
+
+        nodetool_decommission_timeout = terminate_pattern.timeout + 600
+
+        log_follower = self.target_node.follow_system_log(patterns=[terminate_pattern.log_message])
+
+        trigger = partial(
+            self.target_node.run_nodetool,
+            sub_cmd="decommission",
+            timeout=nodetool_decommission_timeout,
+            warning_event_on_exception=(Exception,),
+            long_running=True,
+            retry=0,
+        )
+
+        watcher = partial(
+            self._call_disrupt_func_after_expression_logged,
+            log_follower=log_follower,
+            disrupt_func=self.reboot_node,
+            disrupt_func_kwargs={"target_node": self.target_node, "hard": True, "verify_ssh": True},
+            delay=0,
+        )
+        full_operations_timeout = nodetool_decommission_timeout + 3600
+        with contextlib.ExitStack() as stack:
+            for expected_start_failed_context in self.target_node.raft.get_severity_change_filters_scylla_start_failed(
+                terminate_pattern.timeout
+            ):
+                stack.enter_context(expected_start_failed_context)
+            with (
+                suppress_expected_unavailability_errors(),
+                self.node_allocator.run_nemesis(nemesis_label="DecommissionStreamingErr") as verification_node,
+                FailedDecommissionOperationMonitoring(
+                    target_node=self.target_node, verification_node=verification_node, timeout=full_operations_timeout
+                ),
+                self.action_log_scope(f"Reboot {self.target_node.name} node during decommission streaming"),
+            ):
+                ParallelObject(objects=[trigger, watcher], timeout=full_operations_timeout).call_objects()
+            target_node = decommission_post_action() or self.target_node
+            target_node.wait_node_fully_start()
+            self.rebuild_or_repair(target_node, "After decomission streaming")
+
+    def start_and_interrupt_repair_streaming(self):
+        """
+        1. Destroy some data on the target node and restart it.
+        2. Start a repair on the target node using <nodetool repair>.
+        3. Stop it with a hard reboot once the repair starts.
+        4. Trigger a rebuild on the target node after the reboot.
+        """
+        # Skip sstables with tombstones: deleting them could resurrect shadowed data, and the
+        # following repair would then propagate the resurrected data to the other replicas.
+        destroy_data_and_restart_scylla(self, skip_sstables_with_tombstones=True)
+        # Auto-repair session log lines would match the "Repair 1 out of" watcher below and
+        # reboot the node before the nemesis repair even starts (SCT-905)
+        with temporarily_disable_auto_repair(self.target_node):
+            trigger = partial(
+                self.target_node.run_nodetool,
+                sub_cmd="repair",
+                warning_event_on_exception=(Exception,),
+                long_running=True,
+                retry=0,
+                timeout=600,
+            )
+            log_follower = self.target_node.follow_system_log(patterns=["Repair 1 out of"])
+            timeout = 1200
+            if self.cluster.params.get("cluster_backend") == "azure":
+                timeout += 1200  # Azure reboot can take up to 20min to initiate
+            watcher = partial(
+                self._call_disrupt_func_after_expression_logged,
+                log_follower=log_follower,
+                disrupt_func=self.reboot_node,
+                disrupt_func_kwargs={"target_node": self.target_node, "hard": True, "verify_ssh": True},
+                delay=1,
+            )
+            with self.action_log_scope(f"Repair data after destroy on {self.target_node.name} node"):
+                ParallelObject(objects=[trigger, watcher], timeout=timeout).call_objects()
+
+            self.target_node.wait_node_fully_start()
+
+            self.rebuild_or_repair(
+                self.target_node, reason="After destroy", incremental_mode=RepairIncrementalMode.FULL
+            )
+
+    def start_and_interrupt_rebuild_streaming(self):
+        """
+        1. Destroy some data on the target node and restart it.
+        2. Start a rebuild on the target node using <nodetool rebuild>.
+        3. Stop it with a hard reboot once the rebuild starts.
+        4. Trigger another rebuild after the hard reboot on the target node.
+        """
+        destroy_data_and_restart_scylla(self)
+
+        timeout = 1800
+        if self.cluster.params.get("cluster_backend") == "azure":
+            timeout += 1200  # Azure reboot can take up to 20min to initiate
+
+        trigger = partial(
+            self.target_node.run_nodetool,
+            sub_cmd="rebuild",
+            warning_event_on_exception=(Exception,),
+            long_running=True,
+            retry=0,
+            timeout=timeout // 2,
+        )
+        log_follower = self.target_node.follow_system_log(patterns=["rebuild from dc:"])
+
+        watcher = partial(
+            self._call_disrupt_func_after_expression_logged,
+            log_follower=log_follower,
+            disrupt_func=self.reboot_node,
+            disrupt_func_kwargs={"target_node": self.target_node, "hard": True, "verify_ssh": True},
+            timeout=timeout,
+            delay=1,
+        )
+        with self.action_log_scope(f"Rebuild data after destroy on {self.target_node.name} node"):
+            ParallelObject(objects=[trigger, watcher], timeout=timeout + 60).call_objects()
+        self.target_node.wait_node_fully_start(timeout=300)
+        with adaptive_timeout(Operations.REBUILD, self.target_node, timeout=HOUR_IN_SEC * 48):
+            with self.action_log_scope(f"Rebuild data after destroy on {self.target_node.name} node"):
+                self.target_node.run_nodetool("rebuild", long_running=True, retry=0)
+
+    def disrupt_decommission_streaming_err(self):
+        """
+        Stop decommission in middle to trigger some streaming fails, then rebuild the data on the node.
+        If the node is decommissioned unexpectedly, need to re-add a new node to cluster.
+        """
+        with suppress_expected_unavailability_errors():
+            self.start_and_interrupt_decommission_streaming()
+
+    def disrupt_rebuild_streaming_err(self):
+        """Stop rebuild in middle to trigger some streaming fails, then rebuild the data on the node."""
+        if is_tablets_feature_enabled(self.target_node):
+            raise UnsupportedNemesis(
+                "Rebuild is not supported with tablets. Skipping nemesis (scylladb/scylladb#17575)"
+            )
+
+        with suppress_expected_unavailability_errors():
+            self.start_and_interrupt_rebuild_streaming()
+
+    def disrupt_repair_streaming_err(self):
+        """
+        Stop repair in middle to trigger some streaming fails, then rebuild the data on the node.
+        Repair call before streaming is needed to avoid c-s data validation error.
+        Ref: https://github.com/scylladb/scylladb/issues/21428
+        """
+        self.log.debug("Cluster repair starts")
+        self.run_repair()
+        with suppress_expected_unavailability_errors():
+            self.start_and_interrupt_repair_streaming()
+
+=======
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
     def _corrupt_data_file(self):
         """Randomly corrupt data file by dd"""
         ks_cfs = self.cluster.get_non_system_ks_cf_list(db_node=self.target_node)
@@ -3507,6 +3824,7 @@ class NemesisRunner:
         if errors:
             raise AuditLogTestFailure("\n".join(errors))
 
+<<<<<<< HEAD
     def disrupt_bootstrap_streaming_error(self):
         """Abort bootstrap process at different point
 
@@ -3569,6 +3887,71 @@ class NemesisRunner:
                 with self.action_log_scope(f"Decommission {new_node.name} node"):
                     self.cluster.decommission(new_node, timeout=decommission_timeout)
 
+||||||| parent of 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
+    def disrupt_bootstrap_streaming_error(self):
+        """Abort bootstrap process at different point
+
+        During bootstrap new node stream data from token ring
+        If bootstrap is aborted, according to Failed topology
+        changes manual, the process could be restarted and node
+        should be added to cluster successfully. Nemesis terminate
+        the bootstrap streaming base on found log messages and then
+        remove ghost group0 members and restart bootstrap.
+
+        If node was not added anyway, clean it from cluster
+        and return the cluster to initial state(by num of nodes)
+        """
+        self.cluster.wait_all_nodes_un()
+
+        new_node: BaseNode = skip_on_capacity_issues(db_cluster=self.tester.db_cluster)(self.cluster.add_nodes)(
+            count=1,
+            dc_idx=self.target_node.dc_idx,
+            enable_auto_bootstrap=True,
+            rack=self.target_node.rack,
+            disruption_name=self.current_disruption,
+        )[0]
+        self.monitoring_set.reconfigure_scylla_monitoring()
+        self.actions_log.info(f"Added new node : {new_node.name}")
+        terminate_pattern = self.target_node.raft.get_random_log_message(
+            operation=TopologyOperations.BOOTSTRAP, random_generator=self.random
+        )
+        bootstrapabortmanager = NodeBootstrapAbortManager(
+            bootstrap_node=new_node, verification_node=self.target_node, actions_log=self.actions_log
+        )
+
+        with suppress_expected_unavailability_errors(), ignore_raft_applier_gate_closed_errors():
+            bootstrapabortmanager.run_bootstrap_and_abort_with_action(
+                terminate_pattern, abort_action=new_node.stop_scylla
+            )
+            bootstrapabortmanager.clean_and_restart_bootstrap_after_abort()
+
+            if not new_node.db_up() or (
+                new_node.db_up() and not self.target_node.raft.is_cluster_topology_consistent()
+            ):
+                with self.action_log_scope(f"Clean unbootrapped {new_node.name} node"):
+                    bootstrapabortmanager.clean_unbootstrapped_node()
+                raise BootstrapStreamErrorFailure(f"Node {new_node.name} failed to bootstrap. See log for more details")
+
+        if new_node.db_up() and self.target_node.raft.is_cluster_topology_consistent():
+            self.log.info("Wait 5 minutes with new topology")
+            time.sleep(300)
+            self.log.info("Decommission added node")
+            decommission_timeout = 7200
+            monitoring_decommission_timeout = decommission_timeout + 100
+            un_nodes = self.cluster.get_nodes_up_and_normal()
+            with (
+                self.node_allocator.run_nemesis(
+                    nemesis_label="BootstrapStreaminError", node_list=un_nodes
+                ) as verification_node,
+                FailedDecommissionOperationMonitoring(
+                    target_node=new_node, verification_node=verification_node, timeout=monitoring_decommission_timeout
+                ),
+            ):
+                with self.action_log_scope(f"Decommission {new_node.name} node"):
+                    self.cluster.decommission(new_node, timeout=decommission_timeout)
+
+=======
+>>>>>>> 932207ee3 (refactor(nemesis): extract streaming error nemesis into monkey/streaming.py)
     def disrupt_disable_binary_gossip_execute_major_compaction(self):
         with (
             suppress_expected_unavailability_errors(),
