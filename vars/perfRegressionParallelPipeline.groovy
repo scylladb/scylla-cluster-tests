@@ -404,6 +404,7 @@ def call(Map pipelineParams) {
                                                         }
                                                     }
                                                 }
+<<<<<<< HEAD
                                             }
                                         }
                                         stage("Send email for ${sub_test}") {
@@ -412,9 +413,29 @@ def call(Map pipelineParams) {
                                                     dir('scylla-cluster-tests') {
                                                         timeout(time: 10, unit: 'MINUTES') {
                                                             runSendEmail(params_mapping[sub_test], currentBuild)
+||||||| parent of dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
+                                                stage("Send email for ${sub_test}") {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                timeout(time: 10, unit: 'MINUTES') {
+                                                                    runSendEmail(params_mapping[sub_test], currentBuild)
+                                                                    completed_stages[sub_test]['send_email'] = true
+                                                                }
+                                                            }
+=======
+                                                stage("Send email for ${sub_test}") {
+                                                    nonFatalStep('SUCCESS', 10) {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                runSendEmail(params_mapping[sub_test], currentBuild)
+                                                                completed_stages[sub_test]['send_email'] = true
+                                                            }
+>>>>>>> dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
                                                         }
                                                     }
                                                 }
+<<<<<<< HEAD
                                             }
                                         }
                                         stage('Clean SCT Runners') {
@@ -422,6 +443,175 @@ def call(Map pipelineParams) {
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
                                                         cleanSctRunners(params_mapping[sub_test], currentBuild)
+||||||| parent of dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
+                                                stage('Clean SCT Runners') {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                cleanSctRunners(params_mapping[sub_test], currentBuild)
+                                                                completed_stages[sub_test]['clean_sct_runner'] = true
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } finally {
+                                                def provision_resources = completed_stages[sub_test]['provision_resources']
+                                                def run_tests = completed_stages[sub_test]['run_tests']
+                                                def collect_logs = completed_stages[sub_test]['collect_logs']
+                                                def clean_resources = completed_stages[sub_test]['clean_resources']
+                                                def send_email = completed_stages[sub_test]['send_email']
+                                                def clean_sct_runner = completed_stages[sub_test]['clean_sct_runner']
+                                                echo "'provision_resources' stage is completed: $provision_resources"
+                                                echo "'run_tests' stage is completed: $run_tests"
+                                                echo "'collect_logs' stage is completed: $collect_logs"
+                                                echo "'clean_resources' stage is completed: $clean_resources"
+                                                echo "'send_email' stage is completed: $send_email"
+                                                echo "'clean_sct_runner' stage is completed: $clean_sct_runner"
+                                                if (!completed_stages[sub_test]['collect_logs']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: collectLogsTimeout, unit: 'MINUTES') {
+                                                                        runCollectLogs(params_mapping[sub_test], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['clean_resources']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: resourceCleanupTimeout, unit: 'MINUTES') {
+                                                                        runCleanupResource(params_mapping[sub_test], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['report_to_argus']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 5, unit: 'MINUTES') {
+                                                                        finishArgusTestRun(params_mapping[sub_test], currentBuild)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['send_email']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 10, unit: 'MINUTES') {
+                                                                        runSendEmail(params_mapping[sub_test], currentBuild)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['clean_sct_runner']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    cleanSctRunners(params_mapping[sub_test], currentBuild)
+                                                                }
+                                                            }
+                                                        }
+=======
+                                                stage('Clean SCT Runners') {
+                                                    catchError(stageResult: 'FAILURE') {
+                                                        wrap([$class: 'BuildUser']) {
+                                                            dir('scylla-cluster-tests') {
+                                                                cleanSctRunners(params_mapping[sub_test], currentBuild)
+                                                                completed_stages[sub_test]['clean_sct_runner'] = true
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } finally {
+                                                def provision_resources = completed_stages[sub_test]['provision_resources']
+                                                def run_tests = completed_stages[sub_test]['run_tests']
+                                                def collect_logs = completed_stages[sub_test]['collect_logs']
+                                                def clean_resources = completed_stages[sub_test]['clean_resources']
+                                                def send_email = completed_stages[sub_test]['send_email']
+                                                def clean_sct_runner = completed_stages[sub_test]['clean_sct_runner']
+                                                echo "'provision_resources' stage is completed: $provision_resources"
+                                                echo "'run_tests' stage is completed: $run_tests"
+                                                echo "'collect_logs' stage is completed: $collect_logs"
+                                                echo "'clean_resources' stage is completed: $clean_resources"
+                                                echo "'send_email' stage is completed: $send_email"
+                                                echo "'clean_sct_runner' stage is completed: $clean_sct_runner"
+                                                if (!completed_stages[sub_test]['collect_logs']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: collectLogsTimeout, unit: 'MINUTES') {
+                                                                        runCollectLogs(params_mapping[sub_test], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['clean_resources']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: resourceCleanupTimeout, unit: 'MINUTES') {
+                                                                        runCleanupResource(params_mapping[sub_test], builder.region)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['report_to_argus']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    timeout(time: 5, unit: 'MINUTES') {
+                                                                        finishArgusTestRun(params_mapping[sub_test], currentBuild)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['send_email']) {
+                                                    nonFatalStep('SUCCESS', 10) {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    runSendEmail(params_mapping[sub_test], currentBuild)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!completed_stages[sub_test]['clean_sct_runner']) {
+                                                    catchError {
+                                                        script {
+                                                            wrap([$class: 'BuildUser']) {
+                                                                dir('scylla-cluster-tests') {
+                                                                    cleanSctRunners(params_mapping[sub_test], currentBuild)
+                                                                }
+                                                            }
+                                                        }
+>>>>>>> dd883e344 (fix(jenkins): keep a failed or hung email report from failing any build)
                                                     }
                                                 }
                                             }
