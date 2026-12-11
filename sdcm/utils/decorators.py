@@ -269,6 +269,8 @@ def latency_calculator_decorator(  # noqa: PLR0915
                     workload = workload_type
                 elif "read_disk_only" in test_name:
                     workload = "read_disk_only"
+                elif "read_partial_cache" in test_name:
+                    workload = "read_partial_cache"
                 elif "read" in test_name:
                     workload = "read"
                 elif "write" in test_name:

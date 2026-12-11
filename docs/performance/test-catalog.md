@@ -15,7 +15,7 @@ still run". Everything scheduled there falls into one of four families:
 
 | Family | Question it answers | Test class / methods |
 |---|---|---|
-| **Throughput staircase** | Can the cluster hold rate X with P99 under Y, sustained? | `PerformanceRegressionPredefinedStepsTest.test_{read,write,mixed,read_disk_only}_gradual_increase_load` |
+| **Throughput staircase** | Can the cluster hold rate X with P99 under Y, sustained? | `PerformanceRegressionPredefinedStepsTest.test_{read,write,mixed,read_disk_only,read_partial_cache}_gradual_increase_load` |
 | **Performance under operations** | How much does a nemesis or a rolling upgrade hurt, and for how long? | `PerformanceRegressionTest.test_latency_{read,write,mixed}_with_nemesis`, `PerformanceRegressionUpgradeTest.test_latency_*_with_upgrade` |
 | **Customer steady state** | What is latency for a specific customer workload, run on latte? | `PerformanceRegressionTest.test_latency_steady_state` |
 | **Microbenchmarks** | Per-operation CPU cost, no cluster involved | `PerfSimpleQueryTest`, `PerfCqlRawTest`, `PerfAlternatorTest` |
@@ -70,8 +70,10 @@ in `@latency_calculator_decorator(legend="Upgrade Node")`, so each node's upgrad
 
 Each step runs at a fixed throttle from `perf_gradual_throttle_steps`; the last step is
 unthrottled. Per-step latency is read from the stress HDR file and reported to Argus.
-Test methods: `test_{mixed,write,read,read_disk_only}_gradual_increase_load`, one per workload
-key (`read_disk_only` is sized so nothing is served from cache).
+Test methods: `test_{mixed,write,read,read_disk_only,read_partial_cache}_gradual_increase_load`,
+one per workload key (`read_disk_only` is sized so nothing is served from cache;
+`read_partial_cache` is sized so the hot keys do not fit in the cache, and part of the reads is
+served from cache and the rest from disk or object storage).
 
 Supporting types in the same module: `CSPopulateDistribution` (gauss/uniform) and the
 `Workload` dataclass (`cmd` template, warm-up cmd, `num_threads`, `throttle_steps`,
