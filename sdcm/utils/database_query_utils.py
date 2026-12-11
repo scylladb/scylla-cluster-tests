@@ -92,17 +92,13 @@ class PartitionsValidationAttributes:
     def db_cluster(self):
         return self.tester.db_cluster
 
-    def get_count_pk_rows_query(self, key: str, ignore_limit_rows_number: bool = False) -> str:
-        limit_query = (
-            f" LIMIT {self.limit_rows_number}" if not ignore_limit_rows_number and self.limit_rows_number else ""
-        )
-        count_pk_rows_cmd = (
-            f"select count(*) from {self.table_name} where "
-            f"{self.primary_key_column} = {key}"
-            f"{limit_query}"
-            " using timeout 5m"
-        )
-        return count_pk_rows_cmd
+    def get_count_pk_rows_query(self, key: str, limit_rows_number: int = 0) -> str:
+        where_clause = f"from {self.table_name} where {self.primary_key_column} = {key}"
+        if limit_rows_number:
+            # LIMIT of an aggregate limits the result rows, so count(*) reads the whole partition.
+            # Read at most limit_rows_number rows and count them on the client.
+            return f"select {self.primary_key_column} {where_clause} LIMIT {limit_rows_number} using timeout 5m"
+        return f"select count(*) {where_clause} using timeout 5m"
 
     def collect_partitions_info(self, ignore_limit_rows_number: bool = False) -> dict[int, int] | None:
         # Get and save how many rows in each partition.
@@ -136,12 +132,11 @@ class PartitionsValidationAttributes:
             self.PARTITIONS_ROWS_BEFORE if not self.partitions_rows_collected else self.PARTITIONS_ROWS_AFTER
         )
         partitions_stats_file = os.path.join(self.tester.logdir, save_into_file_name)
+        limit_rows_number = 0 if ignore_limit_rows_number else self.limit_rows_number
         LOGGER.debug("%s partition-keys to query are in range: %s - %s", len(pk_list), pk_list[0], pk_list[-1])
         with open(partitions_stats_file, "a", encoding="utf-8") as stats_file:
             for i in pk_list:
-                count_pk_rows_cmd = self.get_count_pk_rows_query(
-                    key=i, ignore_limit_rows_number=ignore_limit_rows_number
-                )
+                count_pk_rows_cmd = self.get_count_pk_rows_query(key=i, limit_rows_number=limit_rows_number)
                 try:
                     with self.db_cluster.cql_connection_patient(
                         node=self.db_cluster.nodes[0], connect_timeout=600
@@ -155,7 +150,9 @@ class PartitionsValidationAttributes:
                             raise_on_exceeded=True,
                             verbose=False,
                         )
-                        pk_rows_num_result = pk_rows_num_query_result[0].count
+                        pk_rows_num_result = (
+                            len(pk_rows_num_query_result) if limit_rows_number else pk_rows_num_query_result[0].count
+                        )
                 except Exception as exc:  # noqa: BLE001
                     TestFrameworkEvent(
                         source=self.__class__.__name__, message=error_message.format(exc), severity=Severity.ERROR
