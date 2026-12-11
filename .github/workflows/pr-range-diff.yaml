@@ -1,6 +1,8 @@
 # Post the git range-diff of each force-push to a pull request as a comment,
 # so a reviewer sees what changed since the previous push.
 # Port of .github/workflows/pr-range-diff.yaml in scylladb/scylladb (b97a8e03965e).
+# The formatter keeps the logic of the scylla formatter, in
+# .github/scripts/pr_range_diff_comment.py.
 # Design: docs/plans/ai-tooling/push-to-push-diffs/spec.md
 #
 # pr-range-diff-record.yaml is on master and on each live release branch. It
@@ -100,6 +102,17 @@ jobs:
           fi
           git range-diff --no-color --creation-factor="$factor" "$old_base..$OLD_HEAD" "$new_base..$NEW_HEAD" | tee ../range-diff.txt
 
+      # The formatter is a script on master. The job runs no file of the PR.
+      - name: Check out the formatter
+        if: steps.push.outputs.old_head != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit of master that this workflow file comes from.
+          ref: ${{ github.sha }}
+          path: sct
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - name: Format comment
         if: steps.push.outputs.old_head != ''
         env:
@@ -107,111 +120,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OLD_HEAD: ${{ steps.push.outputs.old_head }}
           NEW_HEAD: ${{ github.event.workflow_run.head_sha }}
-        shell: python
-        run: |
-          import html, os, re, subprocess
-
-          # Commit pair lines look like "1:  abc1234 ! 1:  def5678 title", with
-          # the numbers padded to a common width; everything else is the diff of
-          # the pair above, indented by four spaces, so a line quoted in it (say,
-          # from a commit message) can't pass for a pair line.
-          pair = re.compile(r"^ {0,3}(-|\d+):\s+(-+|[0-9a-f]+) ([<>=!])\s+(-|\d+):\s+(-+|[0-9a-f]+) (.*)$")
-          commits = []
-          for line in open("range-diff.txt").read().splitlines():
-              m = pair.match(line)
-              if m:
-                  dropped = m[3] == "<"
-                  sha, title = (m[2] if dropped else m[5]), m[6]
-                  # The title on a pair line is the title of the old commit. A
-                  # modified commit shows the title of its new version.
-                  if m[3] == "!":
-                      title = subprocess.run(["git", "-C", "repo", "log", "-1", "--format=%s", sha],
-                                             capture_output=True, text=True, check=True).stdout.strip()
-                  commits.append({"pos": m[1] if dropped else m[4], "sha": sha,
-                                  "status": m[3], "title": title, "diff": []})
-              elif commits:
-                  # Dropping the indent puts the outer +/- in the first column,
-                  # where GitHub's diff highlighting looks for it.
-                  commits[-1]["diff"].append(line[4:])
-
-          # Commit titles come from the PR author: escape Markdown so they can't
-          # inject links or images, and break @ so they can't mention anyone.
-          def md(s):
-              return re.sub(r"([\\`*_\[\]()<>#!|~])", r"\\\1", s).replace("@", "@\u200b")
-
-          # A fence longer than any backtick run in the diff can't be closed by it.
-          def fence(lines):
-              return "`" * max([3] + [len(r) + 1 for l in lines for r in re.findall(r"`+", l)])
-
-          label = {"!": "**modified**", ">": "**new**", "<": "**dropped**"}
-          total = sum(c["status"] != "<" for c in commits)
-          repo, old, new = os.environ["REPO_URL"], os.environ["OLD_HEAD"], os.environ["NEW_HEAD"]
-          out = [f"### Changes since previous version ([`{old[:10]}`]({repo}/commit/{old}) → [`{new[:10]}`]({repo}/commit/{new}))", ""]
-          # Each block is (head, body, tail); only a section has a body, which
-          # is what gets cut if the comment runs out of room.
-          blocks = []
-          # Only the commits that changed are listed; their positions still
-          # tell where they are in the series.
-          for c in commits:
-              if c["status"] == "=":
-                  continue
-              pos = f"{c['pos']}/{total}" if c["status"] != "<" else "–"
-              blocks.append(([f"- `{pos}` {label[c['status']]}: [{md(c['title'])}]({repo}/commit/{c['sha']})"], [], []))
-          if not blocks:
-              blocks.append((["Rebased only; no commit changed."], [], []))
-          blocks.append(([""], [], []))
-
-          for c in commits:
-              if c["status"] != "!":
-                  continue
-              # Code lines of the patch added or removed between the two versions,
-              # not counting the context lines that come and go with a hunk.
-              changed = sum(l[:2] in ("++", "+-", "-+", "--") for l in c["diff"])
-              title = html.escape(c["title"]).replace("@", "@\u200b").replace("#", "#\u200b")
-              f = fence(c["diff"])
-              # Collapsed, so the comment stays short however much changed;
-              # the heading says how much is inside.
-              blocks.append(([f"<details><summary><b>{c['pos']}/{total} {title}</b> ({changed} lines changed)</summary>", "", f + "diff"],
-                             c["diff"], [f, "</details>", ""]))
-
-          def size(lines):
-              return sum(len(l.encode()) + 1 for l in lines)
-
-          # Render up to limit bytes, keeping room for the notice. The block that
-          # doesn't fit is cut: a section keeps as much of its diff as fits and
-          # still closes its fence and <details>, a list entry is dropped.
-          def render(limit, notice):
-              lines, room = list(out), limit - size(out) - size([notice])
-              for head, body, tail in blocks:
-                  if size(head + body + tail) <= room:
-                      lines += head + body + tail
-                      room -= size(head + body + tail)
-                      continue
-                  room -= size(head + tail)
-                  if body and room > 0:
-                      kept = []
-                      for l in body:
-                          room -= len(l.encode()) + 1
-                          if room < 0:
-                              break
-                          kept.append(l)
-                      lines += head + kept + tail
-                  lines.append(notice)
-                  break
-              return "\n".join(lines) + "\n"
-
-          # A comment is capped at 65536 characters. If the range-diff doesn't fit
-          # in one, the comment is cut and links to the job summary, which is
-          # capped at 1 MiB and gets all of it; the workflow log has it anyway.
-          full = render(1000000, "_Truncated; the full range-diff is in the workflow log._")
-          if len(full.encode()) <= 60000:
-              comment = full
-          else:
-              run = os.environ["RUN_URL"]
-              comment = render(60000, f"_Truncated; the full range-diff is in the [job summary]({run})._")
-              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  summary.write(full)
-          open("comment.md", "w").write(comment)
+        run: python3 sct/.github/scripts/pr_range_diff_comment.py
 
       - name: Post comment
         if: steps.push.outputs.old_head != ''
