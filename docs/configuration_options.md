@@ -38,7 +38,7 @@ concerns first, then one page per backend, then one per test type.
 
 ## Groups
 
-558 options across 29 groups.
+557 options across 29 groups.
 
 | Group | Options | What it covers |
 |---|---:|---|
@@ -46,7 +46,7 @@ concerns first, then one page per backend, then one per test type.
 | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) | 45 | Which Scylla to install and how it is configured: repos, versions, distro, `scylla.yaml`/command-line options, experimental... |
 | [Nemesis (chaos testing)](configuration_options/nemesis-chaos-testing.md) | 12 | Which disruptions run, how often, and how targets are selected. |
 | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) | 75 | The load applied to the cluster: stress tool command lines, loader-side settings and stress duration. **Which option belongs... |
-| [Monitoring, events and reporting](configuration_options/monitoring-events-and-reporting.md) | 17 | The monitoring stack, event severities, Argus reporting and email reports. |
+| [Monitoring, events and reporting](configuration_options/monitoring-events-and-reporting.md) | 16 | The monitoring stack, event severities, Argus reporting and email reports. |
 | [Logs, diagnostics and teardown](configuration_options/logs-diagnostics-and-teardown.md) | 13 | How logs and diagnostics are collected, and what happens to the resources when the test ends. |
 | [Scylla Doctor](configuration_options/scylla-doctor.md) | 6 | The scylla-doctor diagnostic tool. It is both a subject under test (the artifact tests run it and assert on its findings) and... |
 | [Scylla Manager](configuration_options/scylla-manager.md) | 26 | Scylla Manager server and agent: versions, repos and backup/restore settings. |
@@ -481,7 +481,6 @@ concerns first, then one page per backend, then one per test type.
 | [`run_tombstone_gc_verification`](configuration_options/longevity-tests.md#run_tombstone_gc_verification) | `SCT_RUN_TOMBSTONE_GC_VERIFICATION` | [Longevity tests](configuration_options/longevity-tests.md) |
 | [`s3_baremetal_config`](configuration_options/baremetal-backend.md#s3_baremetal_config) | `SCT_S3_BAREMETAL_CONFIG` | [Baremetal backend](configuration_options/baremetal-backend.md) |
 | [`sct_aws_account_id`](configuration_options/aws-backend.md#sct_aws_account_id) | `SCT_SCT_AWS_ACCOUNT_ID` | [AWS backend](configuration_options/aws-backend.md) |
-| [`sct_ngrok_name`](configuration_options/monitoring-events-and-reporting.md#sct_ngrok_name) | `SCT_SCT_NGROK_NAME` | [Monitoring, events and reporting](configuration_options/monitoring-events-and-reporting.md) |
 | [`sct_public_ip`](configuration_options/general-and-provisioning.md#sct_public_ip) | `SCT_SCT_PUBLIC_IP` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`scylla_apt_keys`](configuration_options/scylla-installation-and-configuration.md#scylla_apt_keys) | `SCT_SCYLLA_APT_KEYS` | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) |
 | [`scylla_d_overrides_files`](configuration_options/scylla-installation-and-configuration.md#scylla_d_overrides_files) | `SCT_SCYLLA_D_OVERRIDES_FILES` | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) |

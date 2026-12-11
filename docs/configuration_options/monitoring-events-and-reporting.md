@@ -4,7 +4,7 @@
 
 The monitoring stack, event severities, Argus reporting and email reports.
 
-**17 options.**
+**16 options.**
 
 
 <a id="argus_email_report_template"></a>
@@ -179,17 +179,6 @@ Scylla will print kernel callstack to logs if True, otherwise, it will try and m
 
 **backend overrides:**
 - `False`: docker
-
-
-<a id="sct_ngrok_name"></a>
-
-## **sct_ngrok_name** / SCT_SCT_NGROK_NAME
-
-DEPRECATED (see SCT-954, unused for years): expose the SCT runner under this ngrok hostname instead of its own address.
-
-**default:** N/A
-
-**type:** str (appendable)
 
 
 <a id="scylla_rsyslog_setup"></a>
