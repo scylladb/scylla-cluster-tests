@@ -58,6 +58,8 @@ round_robin: true
 sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
   vcpu: 8
   memory: '>=64'
+  # arch pinned: this config backs the AWS sanity trigger job, whose AMI is supplied by id (x86_64)
+  arch: x86_64
 
 nemesis_class_name: 'SisyphusMonkey'
 nemesis_interval: 15
