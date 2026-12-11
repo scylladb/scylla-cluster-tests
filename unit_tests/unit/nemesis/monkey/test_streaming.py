@@ -1,15 +1,18 @@
 """Tests for sdcm.nemesis.monkey.streaming module."""
 
+import contextlib
 import itertools
+import threading
 from unittest.mock import MagicMock, call, patch
 
 import pytest
 
 from sdcm.cluster import HOUR_IN_SEC, NodeCleanedAfterDecommissionAborted, NodeStayInClusterAfterDecommission
-from sdcm.exceptions import BootstrapStreamErrorFailure
+from sdcm.exceptions import BootstrapStreamErrorFailure, UnsupportedNemesis
 from sdcm.mgmt.common import RepairIncrementalMode
 from sdcm.nemesis import NemesisRunner
 from sdcm.nemesis.monkey.streaming import (
+    STOP_EVENT_LOG_GRACE,
     BootstrapStreamingErrorNemesis,
     DecommissionStreamingErrMonkey,
     RebuildStreamingErrMonkey,
@@ -55,6 +58,54 @@ def sleep():
     """Skip the real sleeps."""
     with patch(f"{MODULE}.time.sleep") as mock_sleep:
         yield mock_sleep
+
+
+@pytest.fixture(autouse=True)
+def vnodes():
+    """Run the nemesis on vnodes, unless a test turns tablets on."""
+    with patch(f"{MODULE}.is_tablets_feature_enabled", return_value=False) as mock_tablets:
+        yield mock_tablets
+
+
+class LaggingLogFollower:
+    """Log follower whose matching lines show up only on a later read, as with the lagging local log copy."""
+
+    def __init__(self, *reads):
+        self.reads = list(reads)
+
+    def __iter__(self):
+        return iter(self.reads.pop(0) if self.reads else [])
+
+
+@pytest.fixture()
+def tablets(runner, vnodes):
+    """Run the nemesis on a tablets cluster with tablet tables and file streaming on.
+
+    Records the flush, the balancing switch, the log follow and the decommission in ``calls``.
+    """
+    calls = []
+
+    @contextlib.contextmanager
+    def tablet_balancing_disabled(node):
+        calls.append(("balancing-off", node))
+        try:
+            yield
+        finally:
+            calls.append(("balancing-on", node))
+
+    def follow_system_log(patterns):
+        calls.append(("follow", patterns))
+        return iter(["matching log line"])
+
+    vnodes.return_value = True
+    runner.cluster.get_non_system_ks_cf_with_tablets_list.return_value = ["ks.cf"]
+    runner.target_node.follow_system_log.side_effect = follow_system_log
+    runner.target_node.run_nodetool.side_effect = lambda sub_cmd, **kwargs: calls.append(("nodetool", sub_cmd))
+    with (
+        patch(f"{MODULE}.is_file_stream_enabled", return_value=True) as file_stream_enabled,
+        patch(f"{MODULE}.tablet_balancing_disabled", side_effect=tablet_balancing_disabled),
+    ):
+        yield calls, file_stream_enabled
 
 
 @pytest.fixture()
@@ -144,11 +195,53 @@ def test_watcher_gives_up_when_expression_is_not_logged():
     clock = itertools.count(step=4)
 
     with patch(f"{MODULE}.time.time", side_effect=lambda: next(clock)):
-        call_disrupt_func_after_expression_logged(
+        disrupted = call_disrupt_func_after_expression_logged(
             target_node=make_mock_node(), log_follower=[], disrupt_func=disrupt_func, timeout=10
         )
 
+    assert disrupted is False
     disrupt_func.assert_not_called()
+
+
+def test_watcher_returns_true_after_disrupt():
+    """The watcher reports that it called the disrupt function."""
+    assert call_disrupt_func_after_expression_logged(
+        target_node=make_mock_node(), log_follower=iter(["matching log line"]), disrupt_func=MagicMock()
+    )
+
+
+def test_watcher_stop_event_line_arrives_late_still_disrupts(sleep):
+    """A line that reaches the local log copy only after the operation ended still triggers the disruption."""
+    disrupt_func = MagicMock()
+    stop_event = threading.Event()
+    stop_event.set()
+
+    disrupted = call_disrupt_func_after_expression_logged(
+        target_node=make_mock_node(),
+        log_follower=LaggingLogFollower([], ["raft_topology - Decommission succeeded"]),
+        disrupt_func=disrupt_func,
+        disrupt_func_kwargs={"hard": True},
+        stop_event=stop_event,
+    )
+
+    assert disrupted is True
+    disrupt_func.assert_called_once_with(hard=True)
+    sleep.assert_called_once_with(STOP_EVENT_LOG_GRACE)
+
+
+def test_watcher_stop_event_without_line_gives_up(sleep):
+    """The watcher stops after one more read when the operation ended and no line matched."""
+    disrupt_func = MagicMock()
+    stop_event = threading.Event()
+    stop_event.set()
+
+    disrupted = call_disrupt_func_after_expression_logged(
+        target_node=make_mock_node(), log_follower=[], disrupt_func=disrupt_func, timeout=600, stop_event=stop_event
+    )
+
+    assert disrupted is False
+    disrupt_func.assert_not_called()
+    sleep.assert_called_once_with(STOP_EVENT_LOG_GRACE)
 
 
 # -- DecommissionStreamingErrMonkey -------------------------------------------
@@ -185,6 +278,75 @@ def test_decommission_watcher_waits_for_the_pattern_timeout(runner, decommission
 
     assert watcher.call_args.kwargs["timeout"] == 100
     assert watcher.call_args.kwargs["delay"] == 0
+    assert watcher.call_args.kwargs["stop_event"].is_set()
+
+
+def test_decommission_pattern_not_logged_warns_node_not_rebooted(runner, decommission_monitoring):
+    """When the decommission ends with no match, a warning shows that the node was not rebooted."""
+    runner.target_node.follow_system_log.return_value = []
+    runner.cluster.verify_decommission.side_effect = NodeStayInClusterAfterDecommission("still in ring")
+
+    DecommissionStreamingErrMonkey(runner).disrupt()
+
+    runner.reboot_node.assert_not_called()
+    runner.log.warning.assert_called_once_with(
+        "Decommission of %s ended before '%s' was logged; node not rebooted", "node1", "abort here"
+    )
+
+
+def test_decommission_tablets_flushes_disables_balancing_then_follows_drain_pattern(
+    runner, decommission_monitoring, tablets
+):
+    """On tablets the flush runs first, then balancing goes off, then the drain line is followed.
+
+    After the flush the drain sends files, and with balancing off no balancing migration matches the line.
+    """
+    calls, _ = tablets
+    runner.cluster.verify_decommission.side_effect = NodeStayInClusterAfterDecommission("still in ring")
+
+    DecommissionStreamingErrMonkey(runner).disrupt()
+
+    verification_node = runner.node_allocator.run_nemesis.return_value.__enter__.return_value
+    runner.target_node.raft.get_random_log_message.assert_called_once_with(
+        operation=TopologyOperations.DECOMMISSION_TABLETS, random_generator=runner.random
+    )
+    assert calls == [
+        ("nodetool", "flush"),
+        ("balancing-off", verification_node),
+        ("follow", ["abort here"]),
+        ("nodetool", "decommission"),
+        ("balancing-on", verification_node),
+    ]
+    runner.reboot_node.assert_called_once_with(target_node=runner.target_node, **HARD_REBOOT)
+
+
+def test_decommission_tablets_without_file_stream_raises_unsupported(runner, tablets):
+    """Without file streaming, tablet migration never logs the stream_blob line, so the reboot never fires."""
+    calls, file_stream_enabled = tablets
+    file_stream_enabled.return_value = False
+
+    with pytest.raises(UnsupportedNemesis):
+        DecommissionStreamingErrMonkey(runner).disrupt()
+
+    assert calls == []
+
+
+def test_decommission_tablets_enabled_without_tablet_tables_uses_vnode_patterns(
+    runner, decommission_monitoring, vnodes
+):
+    """A tablets cluster with only vnode keyspaces keeps the vnode patterns, balancing and the memtables."""
+    vnodes.return_value = True
+    runner.cluster.get_non_system_ks_cf_with_tablets_list.return_value = []
+    runner.cluster.verify_decommission.side_effect = NodeStayInClusterAfterDecommission("still in ring")
+
+    with patch(f"{MODULE}.tablet_balancing_disabled") as balancing_disabled:
+        DecommissionStreamingErrMonkey(runner).disrupt()
+
+    runner.target_node.raft.get_random_log_message.assert_called_once_with(
+        operation=TopologyOperations.DECOMMISSION, random_generator=runner.random
+    )
+    balancing_disabled.assert_not_called()
+    assert call("flush") not in runner.target_node.run_nodetool.call_args_list
 
 
 def test_rebuild_or_repair_rebuilds_the_given_node():

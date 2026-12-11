@@ -59,6 +59,13 @@ def wait_tablets_balanced(node, timeout: int = 3600):
         ).publish()
 
 
+def is_file_stream_enabled(node) -> bool:
+    """Return the enable_file_stream value that the node runs with. Without it, tablet migration uses range streaming."""
+    with node.parent_cluster.cql_connection_patient_exclusive(node=node) as session:
+        row = session.execute("SELECT value FROM system.config WHERE name = 'enable_file_stream'").one()
+    return not row or row.value.strip().lower() != "false"
+
+
 @contextmanager
 def tablet_balancing_disabled(node, timeout: int = 3600):
     """Turn tablet balancing off, so no split or merge starts inside the block, and back on at exit.
