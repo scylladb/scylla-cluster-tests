@@ -68,7 +68,6 @@
 | SnapshotOperations | Pass |
 | SoftRebootNodeMonkey | Fail | [scylla-cluster-tests/issues/7330](https://github.com/scylladb/scylla-cluster-tests/issues/7330)
 | SslHotReloadingNemesis | Pass |
-| StartStopCleanupCompaction | Pass |
 | StartStopMajorCompaction | Pass |
 | StartStopScrubCompaction | Pass |
 | StartStopValidationCompaction | Pass |
