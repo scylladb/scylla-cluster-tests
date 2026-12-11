@@ -1,9 +1,6 @@
-import time
-
 import pytest
 
 from sdcm.sct_events.events_processes import EventsProcessesRegistry, get_events_process
-from sdcm.sct_events.setup import EVENTS_SUBSCRIBERS_START_DELAY
 from unit_tests.lib.events_utils import EventsUtilsMixin
 
 
@@ -44,8 +41,8 @@ def start_events_subscriber(main_events_context):
     """
 
     def start(start_function, process_id):
-        start_function(_registry=main_events_context.events_processes_registry)
-        time.sleep(EVENTS_SUBSCRIBERS_START_DELAY)
+        with main_events_context.wait_for_new_subscribers():
+            start_function(_registry=main_events_context.events_processes_registry)
         return get_events_process(process_id, _registry=main_events_context.events_processes_registry)
 
     return start
