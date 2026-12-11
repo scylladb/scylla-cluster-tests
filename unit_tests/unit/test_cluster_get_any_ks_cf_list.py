@@ -105,7 +105,7 @@ def test_parse_cfstats_partitions():
     }
 
 
-def _get_any_ks_cf_list(db_node, tables=CFSTATS_TABLES):
+def _get_any_ks_cf_list(db_node, tables=CFSTATS_TABLES, **kwargs):
     # system_schema.columns returns a row per column, MVs and index views included
     rows = [
         SimpleNamespace(keyspace_name=ks, table_name=table, type=col_type)
@@ -116,7 +116,7 @@ def _get_any_ks_cf_list(db_node, tables=CFSTATS_TABLES):
     db_cluster.cql_connection_patient = unittest.mock.MagicMock()
     with unittest.mock.patch("sdcm.cluster.PageFetcher") as page_fetcher:
         page_fetcher.return_value.request_all.return_value.all_data.return_value = rows
-        return sorted(db_cluster.get_any_ks_cf_list(db_node))
+        return sorted(db_cluster.get_any_ks_cf_list(db_node, **kwargs))
 
 
 def test_get_any_ks_cf_list_runs_cfstats_once():
@@ -163,3 +163,18 @@ def test_get_any_ks_cf_list_cfstats_timeout_scales_with_tables():
 
     _get_any_ks_cf_list(db_node, [(f"ks{i}", "t") for i in range(5000)])
     assert db_node.run_nodetool.call_args.kwargs["timeout"] == 500
+
+
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        pytest.param({}, ["ks1.t1"], id="default-filters-out"),
+        pytest.param({"filter_out_paxos_tables": False}, ['ks1."t1$paxos"', "ks1.t1"], id="opt-in-keeps"),
+    ],
+)
+def test_get_any_ks_cf_list_paxos_tables(kwargs, expected):
+    """The LWT "<table>$paxos" tables are left out unless the caller asks for them."""
+    db_node = unittest.mock.MagicMock()
+    tables = [("ks1", "t1"), ("ks1", "t1$paxos")]
+
+    assert _get_any_ks_cf_list(db_node, tables, filter_empty_tables=False, **kwargs) == expected
