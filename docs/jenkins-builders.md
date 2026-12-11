@@ -45,6 +45,29 @@ image, instance type, tags, use limits, labels, network setup and plugin setting
 configure on an existing version changes the builders of every branch at once, including release
 branches that never got the change.
 
+Only one builder bump can be open at a time. Two PRs that bump at once pick the same next
+versions, and the second configure run replaces the first one's builders with ones built without
+its change. Every PR that bumps a builder `VERSION` carries the `New Builders Version` label:
+
+- Before you pick versions, rebase on `upstream/master` and list the open PRs with the label. If
+  another one is open, wait for it to merge, rebase on it, and take the versions after its versions.
+- Open your PR as a draft with the label as soon as the bump is committed, not after testing. If
+  the PR is already open, add the label right after the bump commit:
+  `gh pr edit <N> --add-label "New Builders Version"`.
+- Right before configure, check both again:
+  - Every `VERSION` you bumped must be above the one on `upstream/master`. A bump that merged after
+    you picked does not show up as an open PR, and a rebase does not show the clash either: two
+    identical `VERSION = "v9"` edits merge cleanly. If master has your version, rebase and pick new
+    versions.
+  - If another open PR has the label, the one that already ran configure goes on, and the other
+    stops. If neither did, the higher PR number stops. A PR that stops rebases after the other
+    merges, and picks new versions.
+
+```shell
+gh pr list -R scylladb/scylla-cluster-tests --state open --label "New Builders Version"
+git fetch upstream && git diff upstream/master -- 'sdcm/utils/*_builder.py'
+```
+
 1. **Bump `VERSION`** of each builder class you change (`AwsBuilder`, `AwsFipsCiBuilder`,
    `GceBuilder`, `OciBuilder`, `AzureBuilder`). Names, launch templates, ASGs, instance templates and Jenkins
    clouds all include the version, so the new ones are created next to the old ones.
@@ -52,7 +75,8 @@ branches that never got the change.
    bump also moves the CI label, used by `Jenkinsfile`, `vars/triggerMatrixPipeline.groovy` and
    `jenkins-pipelines/qa/*`, and any `<assignedNode>` in a job XML:
    `git grep -n 'sct-builders-' -- Jenkinsfile jenkins-pipelines vars ':!vars/getJenkinsLabels.groovy'`.
-3. **Before merging, run configure from the PR branch** for each cloud you changed:
+3. **Before merging, run configure from the PR branch** for each cloud you changed. First run the
+   checks above again, as "right before configure" says.
    ```shell
    hydra configure-jenkins-builders -c aws   # also creates the CI and FIPS ASGs
    hydra configure-jenkins-builders -c gce
