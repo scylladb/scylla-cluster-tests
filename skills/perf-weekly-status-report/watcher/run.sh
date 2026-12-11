@@ -29,6 +29,34 @@ if tmux has-session -t perf-watcher 2>/dev/null; then
     exit 0
 fi
 
+# An expired Claude sign-in stops the session at "Please run /login" before it can send any alert,
+# so a whole run is lost silently. Check it here, where a failure can still notify.
+LOGIN_LEFT="$(timeout 60 claude auth status 2>&1 | python3 -c '
+import datetime, json, sys
+try:
+    d = json.load(sys.stdin)
+except ValueError:
+    sys.exit(print("unknown"))
+if not d.get("loggedIn"):
+    sys.exit(print("expired"))
+exp = d.get("loginExpiresAt")
+if not exp:
+    sys.exit(print("ok"))
+left = datetime.datetime.fromisoformat(exp.replace("Z", "+00:00")) - datetime.datetime.now(datetime.timezone.utc)
+print("expired" if left.total_seconds() <= 0 else f"{left.total_seconds() / 86400:.1f}")
+')"
+case "$LOGIN_LEFT" in
+    expired|unknown)
+        echo "$(date -Is) NOT starting $MODE: Claude sign-in $LOGIN_LEFT (run /login)" >>"$WATCHER_HOME/logs/cron.log"
+        WATCHER_HOME="$WATCHER_HOME" "$HERE/notify.sh" "Perf watcher did not start" "Claude sign-in $LOGIN_LEFT: run /login in Claude Code, then rerun $MODE." critical
+        exit 1 ;;
+    ok) ;;
+    *)
+        if python3 -c "import sys; sys.exit(0 if float('$LOGIN_LEFT') < 3 else 1)"; then
+            WATCHER_HOME="$WATCHER_HOME" "$HERE/notify.sh" "Perf watcher: Claude sign-in expires soon" "$LOGIN_LEFT days left; run /login in Claude Code." normal
+        fi ;;
+esac
+
 # tmux runs this string through a shell, so quote each part (paths may contain spaces).
 CMD="$(printf '%q %q %q' "$HERE/inner.sh" "$MODE" "$CONFIG")"
 if tmux new-session -d -s perf-watcher -x 220 -y 60 "$CMD" 2>>"$WATCHER_HOME/logs/cron.log"; then
