@@ -36,6 +36,7 @@ from sdcm.provision.provisioner import (
 from sdcm.provision.user_data import UserDataBuilder
 from sdcm.remote import RemoteCmdRunnerBase
 from sdcm.utils.gce_utils import gce_instance_zone, get_gce_compute_instances_client, random_zone
+lazy from sdcm.kernel_panic_checker import GCPKernelPanicChecker  # lazy: it imports boto3 and oci
 
 LOGGER = logging.getLogger(__name__)
 
@@ -389,6 +390,16 @@ class GceProvisioner(Provisioner):
         # Update cache
         if name in self._cache:
             self._cache[name].tags.update(tags)
+
+    def console_checker(self, name: str, logdir: str) -> GCPKernelPanicChecker:
+        name = self._cache_key(name)
+        return GCPKernelPanicChecker(
+            node_name=name,
+            instance_name=name,
+            project=self.project_id,
+            zone=self._instance_zones.get(name, self.availability_zone),
+            logdir=logdir,
+        )
 
     def run_command(self, name: str, command: str) -> Result:
         """

@@ -50,6 +50,7 @@ from sdcm.provision.security import ScyllaOpenPorts
 from sdcm.sct_events import Severity
 from sdcm.sct_events.system import InstanceProvisionStuckEvent
 from sdcm.utils.azure_utils import AzureService, max_network_interfaces
+lazy from sdcm.kernel_panic_checker import AzureKernelPanicChecker  # lazy: it imports boto3 and oci
 
 LOGGER = logging.getLogger(__name__)
 
@@ -60,9 +61,18 @@ DEFAULT_STUCK_VM_TOTAL_TIMEOUT = 4500
 # Azure itself caps a VM at 8 NICs, so anything above that cannot be provisioned in any case.
 AZURE_SUPPORTED_NETWORK_INTERFACES = 8
 
+# one out-of-band call takes 20-40 seconds; a VM without the agent would keep the call waiting
+OOB_RUN_COMMAND_TIMEOUT = 300
+
 
 class AzureProvisioner(Provisioner):
     """Provides api for VM provisioning in Azure cloud, tuned for Scylla QA."""
+
+    # Run Command returns the last 4096 bytes of stdout, and one call takes 20-40 seconds.
+    # A log's last 128 KB gzips to ~16K base64 characters: 6 slices, ~3 minutes per log.
+    oob_chunk_size = 3000
+    oob_max_chunks = 6
+    oob_max_log_bytes = 128 * 1024
 
     def __init__(
         self, test_id: str, region: str, availability_zone: str, azure_service: AzureService = AzureService(), **config
@@ -444,8 +454,8 @@ class AzureProvisioner(Provisioner):
         return v_m.provisioning_state == "Deleting"
 
     def run_command(self, name: str, command: str) -> Result:
-        """Runs command on instance."""
-        return self._vm_provider.run_command(name, command)
+        """Runs command on instance. A VM without the agent (Scylla images mask it) would never answer."""
+        return self._vm_provider.run_command(name, command, timeout=OOB_RUN_COMMAND_TIMEOUT)
 
     @property
     def _resource_group_name(self):
@@ -458,6 +468,11 @@ class AzureProvisioner(Provisioner):
     def resource_group_name(self):
         """Public property to access resource group name."""
         return self._resource_group_name
+
+    def console_checker(self, name: str, logdir: str) -> AzureKernelPanicChecker:
+        return AzureKernelPanicChecker(
+            node_name=name, vm_name=name, region=self._region, resource_group=self._resource_group_name, logdir=logdir
+        )
 
     def _vm_to_instance(self, v_m: VirtualMachine) -> VmInstance:
         pub_address = self._ip_provider.get(v_m.name).ip_address

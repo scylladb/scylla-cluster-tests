@@ -30,6 +30,7 @@ from sdcm.utils.oci_utils import (
     OciService,
     get_oci_compartment_id,
 )
+lazy from sdcm.kernel_panic_checker import OCIKernelPanicChecker  # lazy, it imports oci_utils on first use
 lazy from sdcm.utils.oci_region import OciRegion  # lazy, or it closes a cycle: oci_region -> sdcm.provision -> here
 
 LOGGER = logging.getLogger(__name__)
@@ -37,6 +38,10 @@ LOGGER = logging.getLogger(__name__)
 
 class OciProvisioner(Provisioner):
     """Provides API for VM provisioning in Oracle Cloud Infrastructure (OCI), tuned for Scylla QA."""
+
+    # Instance Agent Run Command returns up to 1 MB of text output per call
+    oob_chunk_size = 500_000
+    oob_max_chunks = 20
 
     def __init__(
         self,
@@ -213,4 +218,16 @@ class OciProvisioner(Provisioner):
         return self._vm_provider.get_vnic_ipv6_addresses(vnic_id)
 
     def run_command(self, name: str, command: str) -> Result:
-        raise NotImplementedError()
+        """Runs command on instance through the Instance Agent, without SSH."""
+        return self._vm_provider.run_command(name, command)
+
+    def console_checker(self, name: str, logdir: str) -> OCIKernelPanicChecker | None:
+        if not (instance := self._vm_provider._resolve_instance(name)):  # noqa: SLF001
+            return None
+        return OCIKernelPanicChecker(
+            node_name=name,
+            instance_id=instance.id,
+            compartment_id=self._compartment_id,
+            region=self._region,
+            logdir=logdir,
+        )

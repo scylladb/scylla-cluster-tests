@@ -23,6 +23,8 @@ from sct import provision_resources
 from sdcm.remote.base import RetryableNetworkException
 from sdcm.remote.libssh2_client.exceptions import ConnectTimeout, FailedToRunCommand
 from sdcm.sct_config.sections.agent import AgentConfig
+from sdcm.test_config import TestConfig
+from sdcm.utils.common import get_testrun_dir
 
 
 def _remoter_error(ssh_error: Exception) -> RetryableNetworkException:
@@ -91,6 +93,24 @@ def test_provision_resources_sends_error_event_to_argus():
 
         # Verify the run was finalized
         mock_argus_client.finalize_sct_run.assert_called_once()
+
+        # The test never runs: collect-logs finds this logdir, and the consoles saved in it, by its test_id file
+        test_config_instance.mark_logdir_with_test_id.assert_called_once()
+
+
+def test_a_logdir_marked_after_failed_provisioning_is_the_one_collect_logs_searches(tmp_path):
+    """Azure build #7: provisioning failed, no logdir had a test_id file, and the loader's saved console was lost."""
+    logdir = tmp_path / "20261210-124054-808274"
+    logdir.mkdir()
+    (tmp_path / "20261210-125645-400817-collect-logs").mkdir()
+
+    with (
+        patch.object(TestConfig, "logdir", return_value=str(logdir)),
+        patch.object(TestConfig, "_test_id", "07132433"),
+    ):
+        TestConfig.mark_logdir_with_test_id()
+
+    assert get_testrun_dir(str(tmp_path), "07132433") == str(logdir)
 
 
 @pytest.mark.parametrize(

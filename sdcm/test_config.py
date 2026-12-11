@@ -133,9 +133,13 @@ class TestConfig(metaclass=Singleton):
             test_id: The test ID to set
         """
         if cls.set_test_id_only(test_id):
-            test_id_file_path = os.path.join(cls.logdir(), "test_id")
-            with open(test_id_file_path, "w", encoding="utf-8") as test_id_file:
-                test_id_file.write(str(test_id))
+            cls.mark_logdir_with_test_id()
+
+    @classmethod
+    def mark_logdir_with_test_id(cls):
+        """Write the test_id file, by which log collection finds the run's logdir (`get_testrun_dir()`)."""
+        with open(os.path.join(cls.logdir(), "test_id"), "w", encoding="utf-8") as test_id_file:
+            test_id_file.write(str(cls._test_id))
 
     @classmethod
     def tester_obj(cls):
