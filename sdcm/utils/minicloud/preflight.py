@@ -53,19 +53,14 @@ def db_guest_count(params) -> int:
     return max(guests, 1)
 
 
-def _as_list(value) -> list:
-    """Return a StringOrList param value as a list."""
-    if not value:
-        return []
-    return [value] if isinstance(value, str) else list(value)
-
-
-def _nemesis_thread_can_grow(runner: str, selector: str) -> bool:
+def _nemesis_thread_can_grow(thread) -> bool:
     """Whether one nemesis thread may add nodes: every nemesis that adds nodes is disruptive."""
+    runner = thread.runner_class.__name__
     if runner == "NoOpMonkey":
         return False
     if runner != "SisyphusMonkey":
         return True
+    selector = thread.config.selector or ""
     from sdcm.nemesis import NemesisBaseClass, NemesisFlags  # noqa: PLC0415 - circular import avoidance
     from sdcm.nemesis.registry import NemesisRegistry  # noqa: PLC0415 - circular import avoidance
 
@@ -77,23 +72,16 @@ def _nemesis_thread_can_grow(runner: str, selector: str) -> bool:
 
 
 def nemesis_growth_guests(params) -> int:
-    """Return the most db guests the nemesis threads can add.
+    """Return the most db guests the nemesis runners can add.
 
-    Each nemesis thread that can run a disruptive nemesis adds `nemesis_add_node_cnt` guests.
-    Selectors are matched to threads the same way as in the tester.
+    Each runner that can run a disruptive nemesis adds `nemesis.grow_shrink.add_node_cnt` guests.
+    Params without a `nemesis` section add none.
     """
-    add_count = params.get("nemesis_add_node_cnt") or 0
-    if not add_count:
+    nemesis = params.get("nemesis")
+    if not nemesis or not nemesis.grow_shrink.add_node_cnt:
         return 0
-    selectors = _as_list(params.get("nemesis_selector"))
-    growing = 0
-    for index, runner in enumerate(_as_list(params.get("nemesis_class_name"))):
-        if len(selectors) == 1:
-            selector = selectors[0]
-        else:
-            selector = selectors[index] if index < len(selectors) else ""
-        growing += _nemesis_thread_can_grow(runner.strip(), selector)
-    return add_count * growing
+    growing = sum(_nemesis_thread_can_grow(thread) for thread in nemesis.resolve_runners())
+    return nemesis.grow_shrink.add_node_cnt * growing
 
 
 def counted_guests(params) -> tuple[int, list[str]]:
@@ -112,7 +100,7 @@ def counted_guests(params) -> tuple[int, list[str]]:
         guests += max(0, target_size - sum_node_counts(params.get("n_db_nodes")))
     if growth := nemesis_growth_guests(params):
         guests += growth
-        counted_params.append("nemesis_add_node_cnt")
+        counted_params.append("nemesis.grow_shrink.add_node_cnt")
 
     return guests, counted_params
 

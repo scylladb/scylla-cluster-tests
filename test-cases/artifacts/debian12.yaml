@@ -28,7 +28,9 @@ spot_termination_retry: ["spot", "on_demand"]
 n_db_nodes: 1
 n_loaders: 0
 n_monitor_nodes: 0
-nemesis_class_name: 'NoOpMonkey'
+nemesis:
+  runners:
+    - NoOpMonkey: {}
 scylla_linux_distro: 'debian-bookworm'
 test_duration: 60
 user_prefix: 'artifacts-debian12'

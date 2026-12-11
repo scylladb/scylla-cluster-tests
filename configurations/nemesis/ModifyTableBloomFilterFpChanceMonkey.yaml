@@ -1,3 +1,5 @@
-nemesis_class_name: "SisyphusMonkey"
-nemesis_selector: 'ModifyTableBloomFilterFpChanceMonkey'
+nemesis:
+  selector: 'ModifyTableBloomFilterFpChanceMonkey'
+  runners:
+    - SisyphusMonkey: {}
 user_prefix: 'longevity-5gb-1h-ModifyTableBloomFilterFpChanceMonkey'

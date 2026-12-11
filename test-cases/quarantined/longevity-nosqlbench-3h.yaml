@@ -36,9 +36,11 @@ sizing_loader:
   vcpu: 4
   memory: '>=16'
 
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_selector: "not disruptive"
-nemesis_interval: 10
+nemesis:
+  selector: "not disruptive"
+  interval: 10
+  runners:
+    - SisyphusMonkey: {}
 
 user_prefix: 'longevity-nosqlbench-3h'
 space_node_threshold: 64424

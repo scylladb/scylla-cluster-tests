@@ -31,7 +31,7 @@ from abc import ABC, abstractmethod
 from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, partial
-from typing import TYPE_CHECKING, Callable, List, Optional, Union
+from typing import TYPE_CHECKING, Callable, ClassVar, List, Optional, Union
 from uuid import uuid4
 
 from cassandra.query import SimpleStatement
@@ -87,6 +87,7 @@ from sdcm.prometheus import nemesis_metrics_obj
 from sdcm.provision.helpers.certificate import TLSAssets, update_certificate
 from sdcm.remote.libssh2_client.exceptions import CommandTimedOut
 from sdcm.remote.libssh2_client.exceptions import UnexpectedExit as Libssh2UnexpectedExit
+from sdcm.sct_config.sections.nemesis_runner import NemesisRunnerConfig, RunnerConfig
 from sdcm.sct_events import Severity
 from sdcm.sct_events.database import DatabaseLogEvent
 from sdcm.sct_events.decorators import raise_event_on_failure
@@ -256,11 +257,14 @@ class NemesisBaseClass(NemesisFlags, ABC):
 
 
 class NemesisRunner:
-    def __init__(
-        self, tester_obj, termination_event, *args, nemesis_selector: Optional[str] = None, nemesis_seed=None, **kwargs
-    ):
-        # *args -  compatible with CategoricalMonkey
+    #: Model validating this runner's entry in the nested `nemesis.runners` config.
+    config_model: ClassVar[type[RunnerConfig]] = NemesisRunnerConfig
+
+    def __init__(self, tester_obj, termination_event, config: RunnerConfig):
+        """``config`` is this runner's config with defaults applied (see ``NemesisConfig.resolve``)."""
         self.tester: "ClusterTester" = tester_obj
+        self.config = config
+        self.nemesis_config = tester_obj.params.nemesis
         self.nemesis_registry = NemesisRegistry(base_class=NemesisBaseClass, flag_class=NemesisFlags)
         self.cluster: Union[BaseCluster, BaseScyllaCluster] = tester_obj.db_cluster
         self.loaders = tester_obj.loaders
@@ -277,10 +281,9 @@ class NemesisRunner:
         self.consecutive_skips = {}
         self.duration_list = []
         self.error_list = []
-        self.interval = 60 * self.tester.params.get("nemesis_interval")  # convert from min to sec
+        self.interval = 60 * self.config.interval  # convert from min to sec
         self.start_time = time.time()
         self.stats = {}
-        self.nemesis_selector = nemesis_selector
         self.last_nemesis_event = None  # Track last nemesis event for this nemesis instance
         # NOTE: 'cluster_index' is set in K8S tenant case
         if hasattr(self.tester, "cluster_index"):
@@ -292,10 +295,8 @@ class NemesisRunner:
             logger = logging.getLogger(__name__)
         self.log = SDCMAdapter(logger, extra={"prefix": str(self)})
         self.task_used_streaming = None
-        self.filter_seed = self.cluster.params.get("nemesis_filter_seeds")
-        # Seeds are resolved once by ClusterTester.resolve_nemesis_seeds, so they are in params and
-        # in the Argus run configuration; a runner built outside add_nemesis takes the first one.
-        self.nemesis_seed = nemesis_seed if nemesis_seed is not None else self.cluster.params.get("nemesis_seed")[0]
+        self.filter_seed = self.config.filter_seeds
+        self.nemesis_seed = self.config.seed
         self._target_node_pool_type = NEMESIS_TARGET_POOLS.data_nodes
         self.hdr_tags = []
 
@@ -305,7 +306,7 @@ class NemesisRunner:
         # seeded generator, so disruptions never pass it themselves.
         self.node_allocator = RunnerNodeAllocator(self.tester.nemesis_allocator, self.random)
 
-        self.log.debug("Instantiated %s nemesis with %d seed", self.__class__.__name__, self.nemesis_seed)
+        self.log.debug("Instantiated %s nemesis with %s seed", self.__class__.__name__, self.nemesis_seed)
 
     @cached_property
     def random(self) -> random.Random:
@@ -392,13 +393,13 @@ class NemesisRunner:
         excluded = self.precheck_nemesis()
         if excluded and not self.disruptions_list:
             reason_list = "; ".join(f"{name}: {reason}" for name, reason in excluded)
-            selector_message = f" Selector: {self.nemesis_selector!r}." if self.nemesis_selector else ""
             TestFrameworkEvent(
                 source=self.__class__.__name__,
                 severity=Severity.CRITICAL,
                 message=(
                     f"No runnable nemesis remain after precheck. "
-                    f"All {len(excluded)} selected nemesis were excluded before execution.{selector_message} "
+                    f"All {len(excluded)} selected nemesis were excluded before execution. "
+                    f"Runner options: {self.config.model_dump()}. "
                     f"Exclusions: {reason_list}"
                 ),
             ).publish()
@@ -1570,7 +1571,7 @@ class NemesisRunner:
 
         nemesis_selector: Logical phrase selector to filter available disruption methods.
         To be able to be filtered, method needs to have corresponding class.
-        Usually retrieved from the test yaml by using the "nemesis_selector", more about nemesis_selector behaviour in sct_config.py
+        Usually the runner config `selector`, set in the `nemesis.runners` entry or the `nemesis` defaults.
         """
         if self._is_it_on_kubernetes():
             if nemesis_selector:
@@ -1597,7 +1598,7 @@ class NemesisRunner:
 
         Updates self.disruptions_list in place to keep only runnable nemesis and
         returns the list of (name, reason) exclusions. Each class is evaluated and
-        reported at most once — when nemesis_multiply_factor > 1 the disruptions_list
+        reported at most once — when `multiply_factor` > 1 the disruptions_list
         may contain multiple instances of the same class, but precheck() is invariant
         so only the first instance triggers the call and the report; subsequent copies
         reuse the cached result without a repeat precheck() call or duplicate Argus call.
@@ -1661,34 +1662,17 @@ class NemesisRunner:
             raise ValueError(f"Unknown nemesis class names in {disrupt_methods}: {sorted(unknown)}")
 
         method_selector = " or ".join(disrupt_methods)
-        selector = f"{self.nemesis_selector} and ({method_selector})" if self.nemesis_selector else method_selector
+        selector = f"{self.config.selector} and ({method_selector})" if self.config.selector else method_selector
         filtered = self.build_disruptions_by_selector(selector)
         by_name = {func.__class__.__name__: func for func in filtered}
 
         if excluded_by_selector := requested - by_name.keys():
             self.log.warning(
-                "Nemesis excluded by active selector %r: %s", self.nemesis_selector, sorted(excluded_by_selector)
+                "Nemesis excluded by active selector %r: %s", self.config.selector, sorted(excluded_by_selector)
             )
         if not by_name:
-            raise ValueError(f"No nemesis left from {disrupt_methods} under selector {self.nemesis_selector!r}")
+            raise ValueError(f"No nemesis left from {disrupt_methods} under selector {self.config.selector!r}")
         return list(by_name.values())
-
-    @property
-    def nemesis_selector(self) -> str:
-        # None means selector wasn't provided explicitly for this runner instance.
-        # In that case, fall back to config-level selector (if any) for direct instantiation paths
-        # such as `sct.py nemesis-list`. An explicit empty string means "run all nemeses".
-        if self._nemesis_selector is not None:
-            return self._nemesis_selector
-
-        params_selector = self.cluster.params.get("nemesis_selector")
-        if isinstance(params_selector, list):
-            return params_selector[0] if params_selector else ""
-        return params_selector or ""
-
-    @nemesis_selector.setter
-    def nemesis_selector(self, value: Optional[str]):
-        self._nemesis_selector = value
 
     @property
     def _disruption_list_names(self):
@@ -1701,11 +1685,11 @@ class NemesisRunner:
 
         nemesis_multiply_factor: How many times to multiply the original list before shuffle
         Useful for increasing probability of the same nemesis twice in a row
-        Usually retrieved from the test yaml by using the "nemesis_selector", more about nemesis_selector behaviour in sct_config.py
+        Defaults to the runner config `multiply_factor`.
         """
         self.log.debug(f"nemesis_seed to be used is {self.nemesis_seed}")
         self.log.debug(f"nemesis stack BEFORE SHUFFLE is {[nemesis.__class__.__name__ for nemesis in disruption_list]}")
-        nemesis_multiply_factor = nemesis_multiply_factor or self.cluster.params.get("nemesis_multiply_factor") or 1
+        nemesis_multiply_factor = nemesis_multiply_factor or self.config.multiply_factor
         multipled_disruption_list = disruption_list * nemesis_multiply_factor
         self.random.shuffle(multipled_disruption_list)
         self.log.info(
@@ -2573,13 +2557,13 @@ class NemesisRunner:
     @latency_calculator_decorator
     def steady_state_latency(self, sleep_time=None):
         if not sleep_time:
-            sleep_time = self.cluster.params.get("nemesis_interval") * 60
+            sleep_time = self.interval
         InfoEvent(message=f"StartEvent - start a sleep of {sleep_time} as Steady State").publish()
         time.sleep(sleep_time)
         InfoEvent(message="FinishEvent - Steady State sleep has been finished").publish()
 
     def disrupt_run_unique_sequence(self):
-        sleep_time_between_ops = self.cluster.params.get("nemesis_sequence_sleep_between_ops")
+        sleep_time_between_ops = self.nemesis_config.sequence_sleep_between_ops
         sleep_time_between_ops = sleep_time_between_ops if sleep_time_between_ops else 8
         sleep_time_between_ops = sleep_time_between_ops * 60
         if not self.has_steady_run:

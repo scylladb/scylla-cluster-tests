@@ -88,11 +88,13 @@ sizing_loader:
   vcpu: 16
   memory: '>=16'
 
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_interval: 30
-# Skip nemeses that write another copy of the dataset (index, MV, backup)
-nemesis_selector: 'supports_high_disk_utilization'
-nemesis_during_prepare: false
+nemesis:
+  interval: 30
+  # Skip nemeses that write another copy of the dataset (index, MV, backup)
+  selector: 'supports_high_disk_utilization'
+  runners:
+    - SisyphusMonkey: {}
+  during_prepare: false
 
 # Topology and repair operations take longer with the large partitions
 adaptive_timeout_multipliers:

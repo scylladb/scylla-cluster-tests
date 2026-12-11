@@ -31,10 +31,12 @@ sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
   arch: x86_64
   local_disk_gb: '>=1500'
 
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_selector: 'limited'
-nemesis_seed: 28
-nemesis_during_prepare: false
+nemesis:
+  selector: 'limited'
+  seed: 28
+  runners:
+    - SisyphusMonkey: {}
+  during_prepare: false
 
 user_prefix: 'longevity-encrypt-at-rest-200gb-6h-tls'
 

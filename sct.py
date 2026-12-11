@@ -64,7 +64,6 @@ lazy from sdcm.monitorstack.restore import (
     restore_monitoring_stack,
 )
 lazy from sdcm.nemesis.generator import NemesisJobGenerator, generate_nemesis_yaml
-lazy from sdcm.nemesis.monkey.runners import SisyphusMonkey
 lazy from sdcm.provision import AzureProvisioner
 lazy from sdcm.provision.aws.spot_placement_score import get_scores as get_spot_placement_scores
 lazy from sdcm.provision.gce.capacity_advisor import get_zone_advice
@@ -3469,7 +3468,7 @@ def check_jenkins_builder_labels(groovy_file):
     click.secho("Every builder label has a Jenkins node or cloud", fg="green")
 
 
-@cli.command("nemesis-list", help="get the list of select disrupt function for SisyphusMonkey")
+@cli.command("nemesis-list", help="List the disruptions each nemesis runner selects")
 @click.option("-b", "--backend", type=click.Choice(available_backends), help="Backend to use")
 @click.option(
     "-c",
@@ -3499,13 +3498,15 @@ def get_nemesis_list(backend, config):
     tester = FakeTester()
 
     tester.params = SCTConfiguration()
-    # A real run resolves an unset nemesis_seed in ClusterTester.setUp; the listing uses the configured seed or 0.
-    sisyphus_nemesis = SisyphusMonkey(tester, None, nemesis_seed=(tester.params.get("nemesis_seed") or [0])[0])
-
-    collected_disrupt_methods_names = [disrupt.__class__.__name__ for disrupt in sisyphus_nemesis.disruptions_list]
-
     click.secho(f"config files used: {pprint.pformat(tester.params.get('config_files'))}\n\n", fg="green")
-    click.secho(pprint.pformat(collected_disrupt_methods_names), fg="green")
+    # Lists the disruptions of each runner; an unseeded runner is listed with seed 0.
+    for index, (runner_class, runner_config) in enumerate(tester.params.nemesis.resolve_runners()):
+        if runner_config.seed is None:
+            runner_config.seed = 0
+        runner = runner_class(tester, None, runner_config)
+        collected_disrupt_methods_names = [disrupt.__class__.__name__ for disrupt in runner.disruptions_list]
+        click.secho(f"runners.{index} {runner_class.__name__}:", fg="green")
+        click.secho(pprint.pformat(collected_disrupt_methods_names), fg="green")
 
 
 @cli.command("create-argus-test-run", help="Initialize an argus test run.")

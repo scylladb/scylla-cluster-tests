@@ -30,9 +30,11 @@ sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
   arch: x86_64
   local_disk_gb: '>=1500'
 azure_region_name: "eastus"
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_seed: 32
-nemesis_interval: 15
+nemesis:
+  seed: 32
+  interval: 15
+  runners:
+    - SisyphusMonkey: {}
 
 user_prefix: 'longevity-azure-kms-10gb-3h'
 space_node_threshold: 64424

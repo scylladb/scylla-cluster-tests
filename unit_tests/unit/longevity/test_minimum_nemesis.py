@@ -29,6 +29,7 @@ from argus.common.enums import NemesisStatus
 from sdcm.nemesis import NemesisRunner
 from sdcm.sct_events import Severity
 from unit_tests.unit.longevity.fake_longevity import StubbedLongevityTest, stress_thread
+from unit_tests.unit.nemesis import nemesis_config, params_with_nemesis
 
 pytestmark = pytest.mark.usefixtures("info_event")  # no test of this module publishes a real InfoEvent
 
@@ -445,13 +446,14 @@ def test_a_growth_failure_is_raised_and_no_round_is_run_for_the_minimum(info_eve
 def test_custom_time_runs_stress_again_for_the_minimum_once(monkeypatch, overrides, expected_calls):
     """test_custom_time runs the rounds for the minimum once: in the growth flow, or after stress_read_cmd."""
     monkeypatch.setattr("longevity_test.skip_optional_stage", lambda stage: False)
-    params = {
-        "stress_cmd": ["cassandra-stress write duration=10m"],
-        "stress_read_cmd": ["cassandra-stress read duration=10m"],
-        "keyspace_num": 1,
-        "nemesis_during_prepare": False,
-    }
-    test = FlowLongevityTest(params | overrides)
+    params = params_with_nemesis(
+        nemesis_config(during_prepare=False),
+        stress_cmd=["cassandra-stress write duration=10m"],
+        stress_read_cmd=["cassandra-stress read duration=10m"],
+        keyspace_num=1,
+    )
+    params.update(overrides)
+    test = FlowLongevityTest(params)
 
     test.test_custom_time()
 

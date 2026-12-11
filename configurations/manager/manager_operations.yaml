@@ -1,2 +1,4 @@
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_selector: 'manager_operation'
+nemesis:
+  selector: 'manager_operation'
+  runners:
+    - SisyphusMonkey: {}

@@ -39,8 +39,10 @@ sizing_db:
   arch: x86_64
   local_disk_gb: '>=3000'
 
-nemesis_class_name: 'NoOpMonkey'
+nemesis:
+  runners:
+    - NoOpMonkey: {}
+  during_prepare: false
 user_prefix: 'ics-space-amplification'
 
 use_mgmt: false
-nemesis_during_prepare: false

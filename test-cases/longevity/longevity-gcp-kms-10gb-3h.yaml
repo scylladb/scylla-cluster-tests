@@ -27,9 +27,11 @@ sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
   memory: '>=30'
   arch: x86_64
 gce_datacenter: 'us-east1'
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_seed: 32
-nemesis_interval: 10
+nemesis:
+  seed: 32
+  interval: 10
+  runners:
+    - SisyphusMonkey: {}
 
 user_prefix: 'longevity-gcp-kms-10gb-3h'
 space_node_threshold: 64424

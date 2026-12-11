@@ -162,6 +162,11 @@ def test_field_of_nested_section_has_env_var_at_its_depth():
     }
 
 
+def test_markdown_names_env_var_of_nested_section_field(markdown_docs):
+    """A field of a section nested in `nemesis` is documented with its `__` env var."""
+    assert "## **nemesis.grow_shrink.add_node_cnt** / SCT_NEMESIS__GROW_SHRINK__ADD_NODE_CNT" in markdown_docs
+
+
 def test_markdown_index_lists_section_field_by_dotted_path(markdown_docs):
     """The markdown index links a section field by its dotted path to its group page and names its env var."""
     assert (

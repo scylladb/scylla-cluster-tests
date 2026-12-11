@@ -26,9 +26,11 @@ sizing_db:  # no OCI match (DenseIO min 16 vCPUs)
 
 root_disk_size_loader: 80 # enlarge loader disk, cause of cassandra-harry operation.log that can't be disabled
 
-nemesis_class_name: 'SisyphusMonkey'
-nemesis_selector: "not enospc"
-nemesis_interval: 2
+nemesis:
+  selector: "not enospc"
+  interval: 2
+  runners:
+    - SisyphusMonkey: {}
 
 user_prefix: 'longevity-harry-2h'
 space_node_threshold: 64424
