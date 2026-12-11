@@ -2509,7 +2509,12 @@ cli.add_command(investigate)
 
 @cli.command("unit-tests", help="Run all the SCT internal unit-tests")
 @click.option(
-    "-t", "--test", required=False, default=[""], multiple=True, help="Run specific test file from unit-tests directory"
+    "-t",
+    "--test",
+    required=False,
+    default=["unit"],
+    multiple=True,
+    help="Run specific test file from unit-tests directory (default: unit, i.e. unit_tests/unit)",
 )
 @click.option("-n", required=False, default=4, help="Sets number of parallel tests to run, default is 4")
 @click.option("--junit-xml", required=False, default="", help="Path to write JUnit XML report")

@@ -185,6 +185,43 @@ def merge_dicts_append_strings(d1, d2, model: type[BaseModel]):
     anyconfig.merge(d1, d2, ac_merge=anyconfig.MS_DICTS)
 
 
+@lru_cache(maxsize=1024)
+def parse_config_file(path: str) -> dict:
+    """Parse one config file. Each file is read once per process.
+
+    Args:
+        path: Path of the config file.
+
+    Returns:
+        The parsed content. An empty file gives an empty dict. The dict is shared by all callers.
+
+    Raises:
+        OSError: The file cannot be read.
+    """
+    return anyconfig.load(path) or {}
+
+
+def load_config_files(paths) -> dict:
+    """Load config files and merge them in order, the same way `anyconfig.load(paths)` merges them.
+
+    Each file is parsed once per process. Repeated `SCTConfiguration()` instantiations (lint-pipelines
+    workers, unit tests) reuse that parse instead of paying anyconfig's plugin scan and the YAML parse again.
+
+    Args:
+        paths: Paths of the config files. A later file overrides an earlier one.
+
+    Returns:
+        A new dict with the merged content of the files.
+
+    Raises:
+        OSError: A file is missing or cannot be read.
+    """
+    merged = {}
+    for path in paths:
+        anyconfig.merge(merged, copy.deepcopy(parse_config_file(str(path))), ac_merge=anyconfig.MS_DICTS)
+    return merged
+
+
 def count_regions(region_string: str) -> int:
     """Count the number of regions in a region string.
 
