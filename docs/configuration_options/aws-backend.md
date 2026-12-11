@@ -91,7 +91,13 @@ AMS AMI id to use for monitor node
 **type:** str (appendable)
 
 **backend overrides:**
+<<<<<<< HEAD
 - `scylladb-monitor-4-16-0-amd64-2026-08-30t08-46-39z`: aws, aws-siren, k8s-local-kind-aws, k8s-eks
+||||||| parent of ec2ee657d (improvement(monitor): set monitoring image to 4-17-0)
+- `scylladb-monitor-4-17-0-rc2-amd64-2026-11-03t11-07-22z`: aws, aws-siren, k8s-local-kind-aws, k8s-eks
+=======
+- `scylladb-monitor-4-17-0-amd64-2026-11-12t01-23-08z`: aws, aws-siren, k8s-local-kind-aws, k8s-eks
+>>>>>>> ec2ee657d (improvement(monitor): set monitoring image to 4-17-0)
 
 
 <a id="ami_id_vector_store"></a>
