@@ -12,6 +12,7 @@
 # Copyright (c) 2023 ScyllaDB
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections import defaultdict
@@ -38,6 +39,7 @@ from sdcm.argus_results import submit_results_to_argus
 LOGGER = logging.getLogger(__name__)
 
 
+<<<<<<< HEAD
 def convert_to_mb(value) -> int:
     pattern = re.compile(r"^(\d+(\.\d+)?) *([KMGT]?B)$")
     match = pattern.match(value)
@@ -55,6 +57,42 @@ def convert_to_mb(value) -> int:
                 number *= 1024 * 1024 * 1024
         return int(number)
     raise ValueError(f"Couldn't parse value {value} to MB")
+||||||| parent of 993e36cdf (fix(adaptive_timeouts): size the cleanup timeout on the vnode rewrite)
+
+BINARY_PREFIX_EXPONENTS = {"K": 1, "M": 2, "G": 3, "T": 4, "P": 5}
+NODETOOL_SIZE_PATTERN = re.compile(rf"^(\d+(?:\.\d+)?) *(?:bytes|B|([{''.join(BINARY_PREFIX_EXPONENTS)}])i?B)$")
+
+
+def nodetool_size_to_mb(value) -> int:
+    """Convert a nodetool size such as "6.50 GiB", "100.00 GB" or "512 bytes" to MiB.
+
+    nodetool divides by 1024 for the IEC labels (KiB, GiB) and the legacy labels (KB, GB) alike.
+    """
+    match = NODETOOL_SIZE_PATTERN.match(value)
+    if not match:
+        raise ValueError(f"Couldn't parse value {value} to MB")
+    number, prefix = match.groups()
+    return int(float(number) * 1024 ** (BINARY_PREFIX_EXPONENTS.get(prefix, 0) - 2))
+=======
+
+VNODE_KEYSPACES_URL = "http://localhost:10000/storage_service/keyspaces?type=non_local_strategy&replication=vnodes"
+KEYSPACE_LABEL_PATTERN = re.compile(r'ks="([^"]*)"')
+
+BINARY_PREFIX_EXPONENTS = {"K": 1, "M": 2, "G": 3, "T": 4, "P": 5}
+NODETOOL_SIZE_PATTERN = re.compile(rf"^(\d+(?:\.\d+)?) *(?:bytes|B|([{''.join(BINARY_PREFIX_EXPONENTS)}])i?B)$")
+
+
+def nodetool_size_to_mb(value) -> int:
+    """Convert a nodetool size such as "6.50 GiB", "100.00 GB" or "512 bytes" to MiB.
+
+    nodetool divides by 1024 for the IEC labels (KiB, GiB) and the legacy labels (KB, GB) alike.
+    """
+    match = NODETOOL_SIZE_PATTERN.match(value)
+    if not match:
+        raise ValueError(f"Couldn't parse value {value} to MB")
+    number, prefix = match.groups()
+    return int(float(number) * 1024 ** (BINARY_PREFIX_EXPONENTS.get(prefix, 0) - 2))
+>>>>>>> 993e36cdf (fix(adaptive_timeouts): size the cleanup timeout on the vnode rewrite)
 
 
 class NodeLoadInfoService:
@@ -129,6 +167,75 @@ class NodeLoadInfoService:
         raise ValueError("Couldn't find Load in nodetool info response")
 
     @property
+<<<<<<< HEAD
+||||||| parent of 993e36cdf (fix(adaptive_timeouts): size the cleanup timeout on the vnode rewrite)
+    def node_disk_size_mb(self) -> int:
+        """Total filesystem size of /var/lib/scylla in MB, sourced from node_exporter metrics.
+
+        Tries the current metric name (node_filesystem_size_bytes) first, then falls back to
+        the legacy name (node_filesystem_size) for older node_exporter versions.
+
+        Returns:
+            int: Total disk size in MB.
+
+        Raises:
+            ValueError: If neither metric is found for the /var/lib/scylla mountpoint.
+        """
+        metrics = self._get_node_exporter_metrics()
+        for prefix in ("node_filesystem_size_bytes", "node_filesystem_size"):
+            for key, value in metrics.items():
+                if key.startswith(prefix) and 'mountpoint="/var/lib/scylla"' in key:
+                    return int(float(value)) // 1024**2
+        raise ValueError("Couldn't find node_filesystem_size_bytes for /var/lib/scylla in node_exporter metrics")
+
+    @property
+=======
+    def vnodes_data_size_mb(self) -> int:
+        """Live data size of the vnode keyspaces in MB, the only ones 'nodetool cleanup' processes.
+
+        Falls back to the whole node data size when Scylla exports no per-table metrics,
+        or when the vnode keyspaces can't be listed.
+        """
+        live_disk_space = [
+            (KEYSPACE_LABEL_PATTERN.search(key), float(value))
+            for key, value in self._get_scylla_metrics().items()
+            if key.startswith("scylla_column_family_live_disk_space{")
+        ]
+        if not live_disk_space:
+            return self.node_data_size_mb
+        # -f: an error body would parse as no vnode keyspaces, and give a vnodes node the flush-only timeout
+        keyspaces_cmd = curl_with_retry(f"'{VNODE_KEYSPACES_URL}'", retry=0, max_time=60, fail_early=True, silent=True)
+        try:
+            keyspaces = json.loads(self.remoter.run(keyspaces_cmd, verbose=False).stdout)
+        except Exception:  # noqa: BLE001
+            LOGGER.warning(
+                "Couldn't list the vnode keyspaces of %s, using its whole data size", self._name, exc_info=True
+            )
+            return self.node_data_size_mb
+        return int(sum(size for ks, size in live_disk_space if ks and ks.group(1) in keyspaces) / 1024**2)
+
+    @property
+    def node_disk_size_mb(self) -> int:
+        """Total filesystem size of /var/lib/scylla in MB, sourced from node_exporter metrics.
+
+        Tries the current metric name (node_filesystem_size_bytes) first, then falls back to
+        the legacy name (node_filesystem_size) for older node_exporter versions.
+
+        Returns:
+            int: Total disk size in MB.
+
+        Raises:
+            ValueError: If neither metric is found for the /var/lib/scylla mountpoint.
+        """
+        metrics = self._get_node_exporter_metrics()
+        for prefix in ("node_filesystem_size_bytes", "node_filesystem_size"):
+            for key, value in metrics.items():
+                if key.startswith(prefix) and 'mountpoint="/var/lib/scylla"' in key:
+                    return int(float(value)) // 1024**2
+        raise ValueError("Couldn't find node_filesystem_size_bytes for /var/lib/scylla in node_exporter metrics")
+
+    @property
+>>>>>>> 993e36cdf (fix(adaptive_timeouts): size the cleanup timeout on the vnode rewrite)
     def cpu_load_5(self) -> float:
         return self._get_node_load()[1]
 
@@ -243,6 +350,7 @@ class AdaptiveTimeoutResultsTable(StaticGenericResultTable):
             ColumnMetadata(name="write_iops", unit="op/s", type=ResultType.INTEGER, visible=False),
             ColumnMetadata(name="node_data_size_mb", unit="MB", type=ResultType.INTEGER, visible=False),
             ColumnMetadata(name="node_idx", unit="", type=ResultType.TEXT),
+            ColumnMetadata(name="is_tablets", unit="", type=ResultType.TEXT),
         ]
 
 
@@ -303,6 +411,10 @@ class ArgusAdaptiveTimeoutStore(AdaptiveTimeoutStore):
             status=Status.UNSET,
         )
         table.add_result(column="node_idx", row=f"#{cycle}", value=result.metrics.get("node_idx"), status=Status.UNSET)
+        if "tablets_enabled" in result.metrics:
+            table.add_result(
+                column="is_tablets", row=f"#{cycle}", value=str(result.metrics["tablets_enabled"]), status=Status.UNSET
+            )
 
         logging.debug("Submitting adaptive timeout results to Argus: %s", table.as_dict())
         submit_results_to_argus(argus_client, table)

@@ -27,6 +27,7 @@ def _get_decommission_timeout(
     try:
         node_info = node_info_service.as_dict()
         if tablets_enabled:
+<<<<<<< HEAD
             node_info["tablets_enabled"] = True
             return (TABLETS_SOFT_TIMEOUT, TABLETS_HARD_TIMEOUT), node_info
 
@@ -34,6 +35,26 @@ def _get_decommission_timeout(
         # rough estimation from previous runs almost 9h for 1TB
         timeout = max(int(node_info_service.node_data_size_mb * 0.03), 7200)  # 2 hours minimum
         return (timeout, None), node_info
+||||||| parent of 19308bafa (improvement(adaptive_timeouts): store whether tablets are enabled for every operation)
+            node_info["tablets_enabled"] = True
+            estimated = int(node_info_service.node_data_size_mb / node_info_service.expected_throughput)
+            soft_timeout = estimated * 2 + _STREAMING_OVERHEAD
+            return (soft_timeout, soft_timeout * 2), node_info
+        else:
+            # For non-tablet cases, calculate based on data size
+            # rough estimation from previous runs almost 9h for 1TB
+            soft_timeout = max(int(node_info_service.node_data_size_mb * 0.03), 7200)  # 2 hours minimum
+            return (soft_timeout, None), node_info
+=======
+            estimated = int(node_info_service.node_data_size_mb / node_info_service.expected_throughput)
+            soft_timeout = estimated * 2 + _STREAMING_OVERHEAD
+            return (soft_timeout, soft_timeout * 2), node_info
+        else:
+            # For non-tablet cases, calculate based on data size
+            # rough estimation from previous runs almost 9h for 1TB
+            soft_timeout = max(int(node_info_service.node_data_size_mb * 0.03), 7200)  # 2 hours minimum
+            return (soft_timeout, None), node_info
+>>>>>>> 19308bafa (improvement(adaptive_timeouts): store whether tablets are enabled for every operation)
     except Exception as exc:  # noqa: BLE001
         LOGGER.warning("Failed to calculate decommission timeout: \n%s \nDefaulting to 6 hours", exc)
         return (6 * 60 * 60, None), {}
@@ -48,7 +69,6 @@ def _get_new_node_timeout(
     try:
         node_info = node_info_service.as_dict()
         if tablets_enabled:
-            node_info["tablets_enabled"] = True
             return (TABLETS_SOFT_TIMEOUT, TABLETS_HARD_TIMEOUT), node_info
         # For non-tablet cases, use the passed timeout
         return (timeout, None), node_info
@@ -57,6 +77,71 @@ def _get_new_node_timeout(
         return (timeout, None), {}
 
 
+<<<<<<< HEAD
+||||||| parent of 19308bafa (improvement(adaptive_timeouts): store whether tablets are enabled for every operation)
+def _get_tablet_migration_timeout(
+    node_info_service: NodeLoadInfoService,
+    timeout: int | float = None,
+    tablets_enabled: bool = False,
+) -> tuple[tuple[int, int | None], dict[str, Any]]:
+    """Calculate timeout for tablet migration operation based on node disk size.
+
+    At worst, the node will be filled up to 90% of its disk size
+    Uses node_disk_size_mb * 0.9 / expected_throughput as the base estimate,
+    with soft = estimated * 2 and hard = estimated * 4.
+    For vnodes, use the same estimation as decommission.
+    Falls back to the caller-supplied timeout on error.
+    """
+    try:
+        node_info = node_info_service.as_dict()
+        LOGGER.debug(f"Estimating tablet migration timeout with {node_info=}")
+        if tablets_enabled:
+            node_info["tablets_enabled"] = True
+            estimated = int(node_info_service.node_disk_size_mb * 0.9 / node_info_service.expected_throughput)
+            soft_timeout = estimated * 2 + _STREAMING_OVERHEAD
+            return (soft_timeout, soft_timeout * 2), node_info
+        else:
+            soft_timeout = max(int(node_info_service.node_disk_size_mb * 0.9 * 0.03), 7200)  # 2 hours minimum
+            return (soft_timeout, None), node_info
+    except Exception as exc:  # noqa: BLE001
+        LOGGER.warning(
+            "Failed to calculate tablet migration timeout: \n%s \nDefaulting to caller timeout or 6 hours", exc
+        )
+        return (timeout or 6 * 60 * 60, None), {}
+
+
+=======
+def _get_tablet_migration_timeout(
+    node_info_service: NodeLoadInfoService,
+    timeout: int | float = None,
+    tablets_enabled: bool = False,
+) -> tuple[tuple[int, int | None], dict[str, Any]]:
+    """Calculate timeout for tablet migration operation based on node disk size.
+
+    At worst, the node will be filled up to 90% of its disk size
+    Uses node_disk_size_mb * 0.9 / expected_throughput as the base estimate,
+    with soft = estimated * 2 and hard = estimated * 4.
+    For vnodes, use the same estimation as decommission.
+    Falls back to the caller-supplied timeout on error.
+    """
+    try:
+        node_info = node_info_service.as_dict()
+        LOGGER.debug(f"Estimating tablet migration timeout with {node_info=}")
+        if tablets_enabled:
+            estimated = int(node_info_service.node_disk_size_mb * 0.9 / node_info_service.expected_throughput)
+            soft_timeout = estimated * 2 + _STREAMING_OVERHEAD
+            return (soft_timeout, soft_timeout * 2), node_info
+        else:
+            soft_timeout = max(int(node_info_service.node_disk_size_mb * 0.9 * 0.03), 7200)  # 2 hours minimum
+            return (soft_timeout, None), node_info
+    except Exception as exc:  # noqa: BLE001
+        LOGGER.warning(
+            "Failed to calculate tablet migration timeout: \n%s \nDefaulting to caller timeout or 6 hours", exc
+        )
+        return (timeout or 6 * 60 * 60, None), {}
+
+
+>>>>>>> 19308bafa (improvement(adaptive_timeouts): store whether tablets are enabled for every operation)
 def _get_refresh_timeout(
     node_info_service: NodeLoadInfoService,
     timeout: int | float = None,
@@ -146,37 +231,34 @@ def _get_compaction_timeout(
         return timeout, {}
 
 
-def _get_cleanup_timeout(node_info_service, timeout=None):
-    """Calculate cleanup timeout based on node data size.
-    After decommission/topology change, cleanup removes data that no longer
-    belongs to a node. The amount of data to process is proportional to total
-    node data size divided by the number of nodes (since only the reshuffled
-    portion needs cleanup).
+def _get_cleanup_timeout(
+    node_info_service: NodeLoadInfoService, timeout: int | float = None
+) -> tuple[tuple[int | float, int | float], dict[str, Any]]:
+    """Calculate the soft and hard timeouts of 'nodetool cleanup' from the vnode data of the node.
 
-    Ref: https://scylladb.atlassian.net/browse/SCT-247
+    Cleanup flushes all tables, then rewrites the sstables of the vnode keyspaces, skipping the tablet ones.
+    Without vnode data it only flushes, which took up to 110 s on loaded nodes.
+    The rewrite ran at a steady 24-36 MB/s per shard in a 2026.4 vnodes longevity, for up to 277 GiB per node.
+    In other vnodes longevities it took 12-51 min for 16-608 GiB per node, depending on the load of the node.
 
-    Formula:
-        timeout = max(MIN_CLEANUP_TIMEOUT, data_size_mb / throughput_mb_s * safety_factor)
-    Where:
-        - data_size_mb: total data on the node (from node_info_service)
-        - throughput_mb_s: expected I/O throughput for the instance type
-        - safety_factor: 2.0 (accounts for compaction contention, I/O variability)
-        - MIN_CLEANUP_TIMEOUT: 120 seconds (floor for small datasets)
+        no vnode data: soft = 300 s
+        otherwise:     soft = 2700 s + (vnodes_data_size_mb / shards) / 50 MB/s
+        hard = soft * 2, which allows 25 MB/s per shard plus 1.5 h
+
+    Falls back to the caller timeout when the node info is unavailable.
     """
-    MIN_CLEANUP_TIMEOUT = 120  # seconds
-    SAFETY_FACTOR = 2.0
+    FLUSH_TIMEOUT = 300  # seconds
+    REWRITE_TIMEOUT = 2700  # seconds
+    CLEANUP_SPEED = 50  # MB/s per shard
     try:
-        data_size_mb = node_info_service.node_data_size_mb
-        throughput = node_info_service.expected_throughput  # MB/s
-        if data_size_mb and throughput:
-            calculated = (data_size_mb / throughput) * SAFETY_FACTOR
-            timeout = max(MIN_CLEANUP_TIMEOUT, calculated)
-        else:
-            timeout = timeout or MIN_CLEANUP_TIMEOUT
-        return timeout, node_info_service.as_dict()
+        shards = node_info_service.shards_count
+        if shards:
+            data_per_shard = node_info_service.vnodes_data_size_mb / shards
+            timeout = int(REWRITE_TIMEOUT + data_per_shard / CLEANUP_SPEED) if data_per_shard else FLUSH_TIMEOUT
+        return (timeout, timeout * 2), node_info_service.as_dict()
     except Exception as exc:  # noqa: BLE001
-        LOGGER.warning("Failed to calculate cleanup timeout: \n%s \nDefaulting to %s seconds", exc, MIN_CLEANUP_TIMEOUT)
-        return timeout or MIN_CLEANUP_TIMEOUT, {}
+        LOGGER.warning("Failed to calculate cleanup timeout: \n%s \nDefaulting to %s seconds", exc, timeout)
+        return (timeout, timeout * 2), {}
 
 
 class Operations(Enum):
@@ -302,14 +384,10 @@ def adaptive_timeout(  # noqa: PLR0914
         metrics = {}
     if tablet_sensitive_op:
         args["tablets_enabled"] = tablets_enabled
-    result = timeout_func(node_info_service=metrics, **args)
-    if tablet_sensitive_op:
-        (soft_timeout, hard_timeout), load_metrics = result
-    else:
-        soft_timeout, load_metrics = result
-        hard_timeout = None
+    timeouts, load_metrics = timeout_func(node_info_service=metrics, **args)
+    soft_timeout, hard_timeout = timeouts if isinstance(timeouts, tuple) else (timeouts, None)
     if store_metrics:
-        load_metrics.update(TestInfoServices.get(node))
+        load_metrics.update(TestInfoServices.get(node), tablets_enabled=tablets_enabled)
 
     start_time = time.monotonic()
     timeout_occurred = False
