@@ -9,6 +9,7 @@ from sdcm.mgmt.cli import (
     BackupTask,
     ManagerCluster,
     ManagerTask,
+    RestoreTask,
     SCTool,
     SCToolDocker,
     create_sctool,
@@ -186,3 +187,57 @@ def test_wait_for_started_upload_stage_keeps_waiting_before_the_upload(stage):
         pytest.raises(BackupStageNotReachedError),
     ):
         task.wait_for_started_upload_stage(timeout=10)
+
+
+def restore_task_with_progress(keyspace_table):
+    """RestoreTask whose `sctool progress` prints the given keyspace table."""
+    manager_node = _manager_node_mock(is_docker=False)
+    manager_node.remoter.sudo.return_value = mock.Mock(
+        stdout="Restore progress\n"
+        "Run:\t\te10ec718-a7bf-11ed-b05a-0892040e83bb\n"
+        "Status:\t\tDONE\n"
+        "Progress:\t100% | 100%\n"
+        "\n"
+        f"{keyspace_table}"
+        "\n"
+        "Restored views\n"
+        "View: keyspace1.mv, Status: DONE\n"
+    )
+    return RestoreTask(
+        task_id="restore/e10ec718-a7bf-11ed-b05a-0892040e83bb", cluster_id="c1", manager_node=manager_node
+    )
+
+
+@pytest.mark.parametrize(
+    "keyspace_table,expected",
+    [
+        pytest.param(
+            dedent("""\
+                ╭─────────────┬─────────────┬──────┬─────────┬────────────┬────────┬────────────────╮
+                │ Keyspace    │    Progress │ Size │ Success │ Downloaded │ Failed │ Method         │
+                ├─────────────┼─────────────┼──────┼─────────┼────────────┼────────┼────────────────┤
+                │ keyspace1   │ 100% | 100% │ 180B │    180B │       120B │     0B │ tablet, rclone │
+                │ keyspace2   │ 100% | 100% │ 180B │    180B │       180B │     0B │ rclone         │
+                │ keyspace3   │        100% │   0B │      0B │         0B │     0B │ -              │
+                │ system_auth │        100% │  60B │     60B │         0B │     0B │ native         │
+                ╰─────────────┴─────────────┴──────┴─────────┴────────────┴────────┴────────────────╯
+                """),
+            ["tablet", "rclone"],
+            id="methods-of-user-keyspaces",
+        ),
+        pytest.param(
+            dedent("""\
+                ╭───────────┬─────────────┬──────┬─────────┬────────────┬────────╮
+                │ Keyspace  │    Progress │ Size │ Success │ Downloaded │ Failed │
+                ├───────────┼─────────────┼──────┼─────────┼────────────┼────────┤
+                │ keyspace1 │ 100% | 100% │ 180B │    180B │       180B │     0B │
+                ╰───────────┴─────────────┴──────┴─────────┴────────────┴────────╯
+                """),
+            [],
+            id="manager-without-method-column",
+        ),
+    ],
+)
+def test_restore_methods_are_read_from_the_user_keyspaces(keyspace_table, expected):
+    """The methods are the ones of the user keyspaces, each one once; none when Manager prints no 'Method' column."""
+    assert restore_task_with_progress(keyspace_table).restore_methods() == expected

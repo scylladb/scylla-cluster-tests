@@ -1360,6 +1360,9 @@ class ManagerRestoreBenchmarkTests(ManagerTestFunctionsMixIn):
         if task.load_and_stream_bw:
             results["l&s bandwidth"] = task.load_and_stream_bw
 
+        if methods := task.restore_methods():
+            results["method"] = ", ".join(methods)
+
         # Compute backup dataset size
         try:
             # Sum of restored sizes across keyspaces
