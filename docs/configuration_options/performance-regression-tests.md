@@ -5,7 +5,7 @@
 Throughput/latency measurement runs, including gradual-throughput steps and HDR histogram
 settings.
 
-**20 options.**
+**25 options.**
 
 
 <a id="max_deviation"></a>
@@ -50,6 +50,50 @@ Number of threads which should be added on per step
 **default:** N/A
 
 **type:** int
+
+
+<a id="perf_best_throughput_search"></a>
+
+## **perf_best_throughput_search** / SCT_PERF_BEST_THROUGHPUT_SEARCH
+
+Rate search of the gradual performance test: the highest rate the cluster holds with P99 within [`perf_gradual_latency_limit`](#perf_gradual_latency_limit). When set, the sub-test runs fixed-rate steps that the search picks, instead of perf_gradual_throttle_steps/perf_gradual_threads (docs/performance/test-catalog.md describes the search). Keyed by sub-test, with 'default' used for sub-tests not listed; a sub-test's entry overrides 'default' key by key. Keys: min_rate_per_shard and max_rate_per_shard (the search range, times the DB shards; a bound runs only when the search narrows to it, and the minimum must pass and the maximum must fail there, else the run reports an error), precision_pct (stop when the passing and failing rates are this close), max_steps (the step budget), min_sent_ratio (a step passes only when it measured this share of its rate), baseline_range_pct (with a baseline in [`perf_best_throughput_baselines`](#perf_best_throughput_baselines), the range around it), max_loader_cpu_pct (a loader over this CPU use in a step stops the search with an error), max_busiest_shard_util_pct (not set by default: a step whose busiest DB shard's reactor utilization went over this fails), repeat_runs (0 by default: the best rate runs this many more times and is the result only when every run passes), max_repeat_steps (the budget of the repeat runs). Example: {'default': {'min_rate_per_shard': 1000, 'max_rate_per_shard': 60000, 'precision_pct': 5, 'max_steps': 10, 'min_sent_ratio': 0.98, 'baseline_range_pct': 25, 'max_loader_cpu_pct': 90, 'repeat_runs': 2, 'max_repeat_steps': 6}}
+
+**default:** {}
+
+**type:** dict | YAML/JSON string → dict
+
+
+<a id="perf_best_throughput_baselines"></a>
+
+## **perf_best_throughput_baselines** / SCT_PERF_BEST_THROUGHPUT_BASELINES
+
+Known best throughput per DB shard, for the rate search of [`perf_best_throughput_search`](#perf_best_throughput_search) to start from instead of the middle of its bounds. Keyed by DB instance family (the instance type before the dot, such as 'i8g') or by a full instance type, then by sub-test, in op/s per shard; the full type wins. A sub-test without a baseline for the DB instance type searches between the bounds. Example: {'i8g': {'read': 40000, 'write': 15000}}
+
+**default:** {}
+
+**type:** dict | YAML/JSON string → dict
+
+
+<a id="perf_dataset_sizing"></a>
+
+## **perf_dataset_sizing** / SCT_PERF_DATASET_SIZING
+
+Size the gradual performance test's dataset from the DB nodes' RAM and data disk. The test-case's stress commands define the dataset for reference_instance_type (i4i.4xlarge by default); on other nodes their row counts (n=) and key ranges (-pop seq=) are scaled by the least RAM and the smallest data disk of the DB nodes, which may be two different nodes, relative to the reference, each rounded to scale_step: read/mixed hot ranges and cache warmup by RAM, the write dataset by disk, the preload and disk-only reads by the smaller of the two. The sizes of the reference and of the DB nodes come from data/instance_catalog; a DB node whose type the catalog doesn't size (docker, a network data volume) is measured, and with an additional data volume ([`data_volume_disk_num`](general-and-provisioning.md#data_volume_disk_num), [`gce_pd_standard_disk_size_db`](gce-backend.md#gce_pd_standard_disk_size_db)) the data disk is measured, as the data is on that volume. The preload's throttle and threads scale with its rows, so it takes as long as on the reference. Keys: reference_instance_type, scale_step. Not set or empty (the default): the commands run as written. Example: {'reference_instance_type': 'i4i.4xlarge', 'scale_step': 0.25}
+
+**default:** {}
+
+**type:** dict | YAML/JSON string → dict
+
+
+<a id="perf_gradual_latency_limit"></a>
+
+## **perf_gradual_latency_limit** / SCT_PERF_GRADUAL_LATENCY_LIMIT
+
+P99 latency limit of the best-throughput search, in ms under the 'percentile_99' key: a gradual performance test step must stay within it to count as passing when looking for the best throughput. Keyed by sub-test, with 'default' used for sub-tests not listed. Only 'percentile_99' is supported. It is the search's limit only: the best-throughput overlay sets the P99 fixed_limit of [`latency_decorator_error_thresholds`](general-and-provisioning.md#latency_decorator_error_thresholds) to null, because a search always has steps over the limit and those must not fail the run. Example: {'default': {'percentile_99': 10}, 'read_disk_only': {'percentile_99': 15}}
+
+**default:** {'default': {'percentile_99': 10}}
+
+**type:** dict | YAML/JSON string → dict
 
 
 <a id="perf_gradual_step_duration"></a>
@@ -105,6 +149,17 @@ If true, run `perf stat` on the scylla process of every DB node for 60 seconds i
 **default:** False
 
 **type:** bool
+
+
+<a id="perf_overload_steps"></a>
+
+## **perf_overload_steps** / SCT_PERF_OVERLOAD_STEPS
+
+Goodput under overload, run after the gradual performance test found its best throughput within [`perf_gradual_latency_limit`](#perf_gradual_latency_limit). One throttled step per factor offers factor x the best throughput, with the best step's requests in flight times the factor (its concurrency for latte, else its threads); the goodput (throughput of successful operations) is reported as a ratio of the best throughput, and a ratio under min_goodput_ratio fails the run. Keyed by sub-test, with 'default' used for sub-tests not listed; a sub-test's entry overrides 'default' key by key. Not set: no overload steps. Example: {'default': {'factors': [1.3, 2], 'min_goodput_ratio': 0.9}}
+
+**default:** {}
+
+**type:** dict | YAML/JSON string → dict
 
 
 <a id="perf_simple_query_extra_command"></a>

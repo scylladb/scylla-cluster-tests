@@ -256,6 +256,18 @@ def test_check_latency_during_steps_tolerates_an_unfilled_results_file(tmp_path,
     assert results_file.exists()
 
 
+def test_check_latency_during_steps_tolerates_a_missing_results_file(tmp_path):
+    """Processing a step's results removes the file, and TestConfig creates it only once. When the next step
+    collects nothing, the file is missing: that step must be reported without latencies, so the search reruns
+    it, rather than end the run on FileNotFoundError.
+    """
+    instance = SimpleNamespace(latency_results_file=str(tmp_path / "missing.json"), log=logging.getLogger(__name__))
+
+    result = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.check_latency_during_steps(instance, "step")
+
+    assert result == {"step": {"step": "step", "legend": "", "cycles": []}}
+
+
 def test_check_latency_during_steps_still_processes_collected_results(tmp_path):
     """The happy path is untouched: the results are processed and the file is consumed."""
     collected = {"unthrottled": {"legend": "Gradual test step unthrottled op/s", "cycles": [{"duration": "0:10:00"}]}}
@@ -308,19 +320,42 @@ def test_run_step_reports_the_tags_of_whatever_stress_tool_ran(queues_hdr_tags, 
     from the stress threads: each derives its own from the command it actually runs.
     """
     _, decorator_input = _run_step(queues_hdr_tags)
+    assert decorator_input.pop("stress_end") > 0
     assert decorator_input == {"hdr_tags": expected}
 
 
 def test_run_step_merges_the_tags_of_every_stress_queue():
     """A step running a write and a read command must report both, not just the first queue's."""
     _, decorator_input = _run_step([["WRITE-st"], ["READ-st"]])
+    assert decorator_input.pop("stress_end") > 0
     assert decorator_input == {"hdr_tags": ["WRITE-st", "READ-st"]}
 
 
 def test_run_step_deduplicates_repeated_tags():
     """Several commands of the same kind (split by -pop range) all report the same tag."""
     _, decorator_input = _run_step([["WRITE-st"], ["WRITE-st"]])
+    assert decorator_input.pop("stress_end") > 0
     assert decorator_input == {"hdr_tags": ["WRITE-st"]}
+
+
+def test_run_step_reports_when_the_stress_ended(monkeypatch):
+    """The busiest-shard window ends here: latency_calculator_decorator returns minutes later, after its
+    screenshots and uploads, and a window ending then averages idle time into the step.
+    """
+    collected = []
+    # The clock reads how many commands' results were collected when the stress end is taken.
+    monkeypatch.setattr(gradual_grow_module.time, "time", lambda: float(len(collected)))
+    instance = SimpleNamespace(
+        log=logging.getLogger(__name__),
+        run_stress_thread=lambda **_: SimpleNamespace(hdr_tags=["fn--write"]),
+        get_stress_results=lambda queue, store_results: collected.append(queue) or [{"op rate": "1000"}],
+    )
+    _, decorator_input = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
+        instance, ["cmd-0", "cmd-1"], {}, None
+    )
+    assert len(collected) == 2
+    # Taken after both commands' results, not before.
+    assert decorator_input == {"hdr_tags": ["fn--write"], "stress_end": 2.0}
 
 
 def test_run_step_skips_a_queue_that_carries_no_tags():
@@ -335,7 +370,28 @@ def test_run_step_skips_a_queue_that_carries_no_tags():
     _, decorator_input = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
         instance, ["cmd-0", "cmd-1", "cmd-2"], {}, None
     )
+    assert decorator_input.pop("stress_end") > 0
     assert decorator_input == {"hdr_tags": ["WRITE-st"]}
+
+
+@pytest.mark.parametrize("stop_test_on_failure", [True, False])
+def test_run_step_passes_stop_test_on_failure_to_every_stress_command(stop_test_on_failure):
+    """run_step passes stop_test_on_failure to every stress command it starts."""
+    started = []
+
+    def run_stress_thread(**params):
+        started.append(params)
+        return SimpleNamespace(hdr_tags=["WRITE-st"])
+
+    instance = SimpleNamespace(
+        log=logging.getLogger(__name__),
+        run_stress_thread=run_stress_thread,
+        get_stress_results=lambda queue, store_results: [{"op rate": "1000"}],
+    )
+    gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
+        instance, ["cmd-0", "cmd-1"], {}, None, stop_test_on_failure=stop_test_on_failure
+    )
+    assert [params["stop_test_on_failure"] for params in started] == [stop_test_on_failure] * 2
 
 
 def test_latency_decorator_finds_the_tags_run_step_returns():
@@ -547,3 +603,20 @@ def test_report_perf_stat_fills_one_argus_row_per_node():
     assert cells[("node 3", "verdict")] == ("slower host", Status.WARNING)
     assert cells[("node 1", "verdict")] == ("OK", Status.PASS)
     assert ("node 1", "counted") not in cells
+
+
+@pytest.mark.parametrize(
+    "rate, num_loaders, expected",
+    [
+        pytest.param("100", 8, "--rate=13", id="remainder_rounded_up"),
+        pytest.param("104", 8, "--rate=13", id="divisible"),
+        pytest.param("unthrottled", 8, "", id="unthrottled"),
+    ],
+)
+def test_current_throttle_offers_the_whole_rate(rate, num_loaders, expected):
+    """The commands together offer the whole rate: a remainder rounds the rate of each command up."""
+    stress_cmd = "latte run --function read data_dir/latte/latte_cs_alike.rn"
+    throttle = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.current_throttle(
+        {"rate": rate}, num_loaders, 1, stress_cmd
+    )
+    assert throttle == expected
