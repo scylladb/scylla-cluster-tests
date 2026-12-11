@@ -24,6 +24,7 @@ import pytest
 
 from sdcm.cluster import BaseNode
 from sdcm.wait import ExitByEventError, WaitForTimeoutError, wait_for, wait_for_log_lines
+from unit_tests.lib.fake_cluster import LaggingLogClock
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -385,3 +386,18 @@ def test_wait_for_log_reraises_timeout_error_with_error_context(tmp_path):
     ):
         t.start()
         raise ValueError("dummy error")
+
+
+def test_wait_for_log_end_line_after_call_outlasts_timeouts(tmp_path, monkeypatch):
+    """The wrapped call outlasts both timeouts, and its end line reaches the log copy only after the call returns."""
+    file_path = tmp_path / "wait_for_log_lines_1.log"
+    node = DummyNode(log_path=file_path)
+    file_path.touch()
+    clock = LaggingLogClock(file_path)
+    monkeypatch.setattr("sdcm.wait.time", clock)
+    with wait_for_log_lines(
+        node=node, start_line_patterns=["start"], end_line_patterns=["end"], start_timeout=1, end_timeout=1
+    ):
+        write_to_file(file_path, ["start"])
+        clock.now += 1.2
+        clock.held_back.append("end")

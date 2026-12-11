@@ -32,19 +32,42 @@ from sdcm.utils.distro import Distro
 class FakeSstableRemoter:
     """Minimal remoter stub that writes predefined sstable-loader lines to a log file."""
 
+    LINES = [
+        "[shard 11] sstables_loader - load_and_stream: started ops_uuid=a2661989-6836-418f-aa67-2c5466499848, process [0-1] out",
+        "[shard  2] sstables_loader - Done loading new SSTables for keyspace=keyspace_refresh, table=standard1, load_and_stream=true, "
+        "primary_replica_only=false, status=succeeded",
+    ]
+
     def __init__(self, system_log):
         self.system_log = system_log
 
     def run(self, *args, **kwargs):
         """Append a load_and_stream start line and a successful SSTables load line to the system log."""
-        lines = [
-            "[shard 11] sstables_loader - load_and_stream: started ops_uuid=a2661989-6836-418f-aa67-2c5466499848, process [0-1] out",
-            "[shard  2] sstables_loader - Done loading new SSTables for keyspace=keyspace_refresh, table=standard1, load_and_stream=true, "
-            "primary_replica_only=false, status=succeeded",
-        ]
-        for line in lines:
-            with open(self.system_log, "a", encoding="utf-8") as file:
-                file.write(f"{line}\n")
+        with open(self.system_log, "a", encoding="utf-8") as file:
+            file.writelines(f"{line}\n" for line in self.LINES)
+
+
+class LaggingLogClock:
+    """Fake `time` module for `sdcm.wait`, whose local log copy lags the node.
+
+    Lines in `held_back` reach the log only on the next sleep.
+    """
+
+    def __init__(self, system_log):
+        self.system_log = system_log
+        self.now = 0.0
+        self.held_back = []
+
+    def time(self):
+        """Return the fake current time."""
+        return self.now
+
+    def sleep(self, seconds):
+        """Advance the clock, then append the held-back lines to the log."""
+        self.now += seconds
+        with open(self.system_log, "a", encoding="utf-8") as file:
+            file.writelines(f"{line}\n" for line in self.held_back)
+        self.held_back.clear()
 
 
 class DummyNode(BaseNode):

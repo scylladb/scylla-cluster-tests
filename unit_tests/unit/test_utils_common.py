@@ -30,7 +30,7 @@ from sdcm.utils.common import (
 )
 from sdcm.utils.sstable import load_inventory
 from sdcm.utils.sstable.load_utils import SstableLoadUtils
-from unit_tests.lib.fake_cluster import DummyDbCluster, DummyNode, FakeSstableRemoter
+from unit_tests.lib.fake_cluster import DummyDbCluster, DummyNode, FakeSstableRemoter, LaggingLogClock
 
 logging.basicConfig(level=logging.DEBUG)
 
@@ -109,6 +109,20 @@ class TestDownloadDir:
         sct_update_db_packages = None
         update_db_packages = download_dir_from_cloud(sct_update_db_packages)
         assert update_db_packages is None
+
+
+class SlowSstableRemoter(FakeSstableRemoter):
+    """Remoter whose load-and-stream call outlasts a 1 s end_timeout."""
+
+    def __init__(self, system_log, clock):
+        super().__init__(system_log)
+        self.clock = clock
+
+    def run(self, *args, **kwargs):
+        """Takes 1.2 s, and its log lines reach the local log copy only after it returns."""
+        self.run_kwargs = kwargs
+        self.clock.now += 1.2
+        self.clock.held_back.extend(self.LINES)
 
 
 class TestSstableLoadUtils:
@@ -238,10 +252,28 @@ class TestSstableLoadUtils:
                 f"Expected {case['expected_result']} elements, got {len(map_files_to_node)}"
             )
 
-    def test_load_and_stream_waits_for_log_lines(self):
+    @unittest.mock.patch("sdcm.utils.sstable.load_utils.adaptive_timeout")
+    def test_load_and_stream_waits_for_log_lines(self, _adaptive_timeout_mock):
         """Completes once the load-and-stream start and end lines appear in the node log."""
         self.node.remoter = FakeSstableRemoter(self.node.system_log)
         SstableLoadUtils.run_load_and_stream(self.node, start_timeout=1, end_timeout=2)
+
+    def test_load_and_stream_passes_when_call_outlasts_end_timeout(self, monkeypatch):
+        """The REST call outlasts end_timeout, and its log lines reach the local log copy just after it returns.
+
+        The call must use the adaptive timeout, since a load-and-stream on tablets can wait forever for the topology
+        to quiesce.
+        """
+        clock = LaggingLogClock(self.node.system_log)
+        monkeypatch.setattr("sdcm.wait.time", clock)
+        remoter = SlowSstableRemoter(self.node.system_log, clock)
+        self.node.remoter = remoter
+        with unittest.mock.patch("sdcm.utils.sstable.load_utils.adaptive_timeout") as adaptive_timeout_mock:
+            adaptive_timeout_mock.return_value.__enter__.return_value = 7200
+            SstableLoadUtils.run_load_and_stream(self.node, start_timeout=1, end_timeout=1, timeout=120)
+
+        adaptive_timeout_mock.assert_called_once_with(Operations.REFRESH, self.node, timeout=120)
+        assert remoter.run_kwargs == {"timeout": 7200, "retry": 0}
 
 
 def test_get_testrun_dir_returns_newest_when_multiple_found(tmp_path):
