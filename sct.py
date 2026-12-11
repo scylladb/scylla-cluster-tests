@@ -3269,6 +3269,41 @@ def _verify_runner_ssh(remoter, host: str) -> None:
             time.sleep(30)
 
 
+# The runcmd steps take seconds. Keep the wait short: the 'Create SCT Runner' stage must keep time
+# to report a failure to Argus.
+SCT_RUNNER_CLOUD_INIT_TIMEOUT = 180
+
+
+def _wait_for_runner_cloud_init(remoter, host: str) -> None:
+    """Wait until cloud-init finishes on a new SCT runner.
+
+    The runner answers SSH while cloud-init `runcmd` still sets it up (SSH keys, IPv6 address and route),
+    so hydra could start on a runner that is not ready (SCT-1335, SCT-1865).
+    """
+    result = remoter.run(
+        f"timeout {SCT_RUNNER_CLOUD_INIT_TIMEOUT} cloud-init status --wait --long",
+        timeout=SCT_RUNNER_CLOUD_INIT_TIMEOUT + 30,
+        ignore_status=True,
+        verbose=False,
+        # A retry after a stalled session would run past the stage timeout
+        retry=0,
+    )
+    # `--wait' prints a dot for each second it waits
+    status = result.stdout.lstrip(".\n").strip()
+    match result.exit_status:
+        case 0:
+            return
+        case 2:
+            # Recoverable errors, such as a deprecated config key: the setup itself is done
+            LOGGER.warning("cloud-init on the SCT runner at %s finished with recoverable errors:\n%s", host, status)
+        case 124:
+            raise RuntimeError(
+                f"cloud-init on the SCT runner at {host} did not finish in {SCT_RUNNER_CLOUD_INIT_TIMEOUT}s:\n{status}"
+            )
+        case _:
+            raise RuntimeError(f"cloud-init on the SCT runner at {host} failed:\n{status or result.stderr.strip()}")
+
+
 @cli.command("create-runner-instance", help="Create an SCT runner instance in the selected cloud region")
 @cloud_provider_option
 @click.option("-r", "--region", required=True, type=CloudRegion(), help="Cloud region")
@@ -3336,6 +3371,10 @@ def create_runner_instance(
         remoter = sct_runner.get_remoter(host=runner_public_ip, connect_timeout=240)
         _verify_runner_ssh(remoter=remoter, host=runner_public_ip)
         LOGGER.info("Successfully connected the SCT Runner. Public IP: %s", runner_public_ip)
+        # Only the OCI runner gets its setup from cloud-init user data
+        if cloud_provider == "oci":
+            LOGGER.info("Waiting for cloud-init to finish on the SCT runner...")
+            _wait_for_runner_cloud_init(remoter=remoter, host=runner_public_ip)
         with sct_runner_ip_path.open(mode="w", encoding="utf-8") as sct_runner_ip_file:
             sct_runner_ip_file.write(runner_public_ip)
     except Exception as exc:
