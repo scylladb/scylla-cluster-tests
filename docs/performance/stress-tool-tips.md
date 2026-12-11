@@ -40,6 +40,41 @@ the tool is already running.
   **rate per loader x latency budget** — e.g. 40k ops/s x 50 ms = about 2,048. Otherwise the
   loader, not the cluster, becomes the limit the moment the cluster stalls.
 
+### Replica choice and event interval
+
+Both come with latte 0.61.0, from the latte vs cassandra-stress read comparison on
+3x i8g.4xlarge (SCT-1800). The latte side is described in its
+[README](https://github.com/scylladb/latte#closed-loop-runs-near-the-cluster-limit).
+
+- **latte now picks the less loaded replica by default.** `--replica-selection least-in-flight`
+  takes 2 random replicas and sends the request to the one with fewer requests in flight, as
+  cassandra-stress on the Java driver 4.x does. `--replica-selection random` is the behaviour
+  of latte before 0.61.0.
+- **It matters only when a node starts to queue.** With a queueing node it gave 8% of
+  throughput in one run, and in another only the tail: P99.9 fell from 19.6 to 8.7 ms. Below
+  the cluster limit it changes nothing.
+- **Baselines taken before 0.61.0 used `random`.** Near the cluster limit their tail latency
+  is not comparable with a newer run. Add `--replica-selection random` to reproduce an old
+  result.
+- **A run with `--rack` keeps `random`.** The rack holds 1 replica of a key, so there is
+  nothing to compare. SCT adds `--rack` when `rack_aware_loader` is set and the cluster has
+  more than 1 rack; with a single rack it does not, and latte uses `least-in-flight`. Do not
+  add `--replica-selection least-in-flight` to a command that gets `--rack`: latte rejects it
+  at startup.
+- **`--tokio-event-interval 8` raises the throughput of an unthrottled step.** A busy latte
+  thread checks the network once per 61 tasks by default, so it picks up responses late. With
+  8, and the default replica choice, throughput grew by 6% and 12% in 2 runs, and passed
+  cassandra-stress by 3% and 5%. A value of 1 was worse than 8.
+- **The interval is paid for in CPU on both sides.** Going from 61 to 8 took a loader from 3.4
+  to 4.7 cores and the Scylla reactor load from 78% to 92%, because requests travel in smaller
+  batches. The tail can grow too: P99 went from 3 to 19 ms in one run, and only P99.9 in the
+  other.
+- **Do not change the interval of an existing test without new baselines.** It moves both the
+  throughput and the latency of every step.
+- **Check what a run used.** The latte report in the loader log has the lines
+  `Replica selection` and `Tokio event interval`. An empty `Tokio event interval` means the
+  default of 61.
+
 ### Making a workload disk-bound
 
 - **Large cells.** 16 KB cells saturate the disks before the CPU. With 4 KB cells the CPU and
