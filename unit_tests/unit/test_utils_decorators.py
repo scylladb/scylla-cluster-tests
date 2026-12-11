@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from google.api_core.exceptions import ServiceUnavailable
 
+from argus.client.generic_result import ColumnMetadata, ResultType
 from sdcm.exceptions import UnsupportedNemesis
 from sdcm.provision.provisioner import InstanceConfigurationError, ProvisionUnrecoverableError
 from sdcm.sct_events import Severity
@@ -327,3 +328,73 @@ def test_latency_calculator_decorator_with_monitoring_set(tmp_path):
     assert cycle["Scylla P99_read - node-1"] == 1.5
     assert len(cycle["screenshots"]) == 1
     assert tester.monitors.screenshot_requests
+
+
+def _run_step_with_extra_results(tester, step, extra_values=lambda: {"DB CPU max": 97.0}):
+    extra_columns = [ColumnMetadata(name="DB CPU max", unit="%", type=ResultType.FLOAT)]
+    calls = []
+
+    def extra_results():
+        calls.append("extra_results")
+        return extra_values()
+
+    @latency_calculator_decorator(
+        workload_type="write", cycle_name="350000", extra_columns=extra_columns, extra_results=extra_results
+    )
+    def _do_step(_self):
+        calls.append("step")
+        return step()
+
+    with (
+        patch("sdcm.tester.ClusterTester", FakeLatencyTester),
+        patch("sdcm.utils.decorators.EventCounterContextManager", FakeEventCounter),
+        patch("sdcm.utils.decorators.send_result_to_argus") as send_to_argus_mock,
+    ):
+        try:
+            _do_step(tester)
+        except RuntimeError:
+            pass
+    return calls, extra_columns, send_to_argus_mock
+
+
+def test_latency_calculator_decorator_sends_the_extra_columns_and_results(tmp_path):
+    """The extra columns and results are collected after the step and sent with the latencies."""
+    tester = FakeLatencyTester(latency_results_file=tmp_path / "latency_results.json", monitors=FakeMonitorSet())
+
+    calls, extra_columns, send_to_argus_mock = _run_step_with_extra_results(
+        tester, step=lambda: {"hdr_tags": ["WRITE-rt"]}
+    )
+
+    assert calls == ["step", "extra_results"]
+    assert send_to_argus_mock.call_args.kwargs["extra_columns"] == extra_columns
+    assert send_to_argus_mock.call_args.kwargs["extra_results"] == {"DB CPU max": 97.0}
+
+
+def test_latency_calculator_decorator_calls_extra_results_after_a_method_that_raised(tmp_path):
+    """The extra results are collected after a step that raised, and no table is sent."""
+    tester = FakeLatencyTester(latency_results_file=tmp_path / "latency_results.json", monitors=FakeMonitorSet())
+
+    def failed_step():
+        raise RuntimeError("stress failed")
+
+    calls, _, send_to_argus_mock = _run_step_with_extra_results(tester, step=failed_step)
+
+    # No HDR tags of a failed step, so no latency table: the values are still collected and logged
+    assert calls == ["step", "extra_results"]
+    send_to_argus_mock.assert_not_called()
+
+
+def test_latency_calculator_decorator_sends_the_latencies_when_extra_results_fail(tmp_path):
+    """The latency table is sent when the extra results fail, without their values."""
+    tester = FakeLatencyTester(latency_results_file=tmp_path / "latency_results.json", monitors=FakeMonitorSet())
+
+    def broken_extra_results():
+        raise RuntimeError("monitor is down")
+
+    _, extra_columns, send_to_argus_mock = _run_step_with_extra_results(
+        tester, step=lambda: {"hdr_tags": ["WRITE-rt"]}, extra_values=broken_extra_results
+    )
+
+    # The latency table is still sent, with the extra columns and no values of them
+    assert send_to_argus_mock.call_args.kwargs["extra_columns"] == extra_columns
+    assert send_to_argus_mock.call_args.kwargs["extra_results"] is None

@@ -7,17 +7,28 @@ from collections import Counter, defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from enum import Enum
+from functools import partial
 from typing import List, Union
 
 from argus.client.generic_result import Status
 from performance_regression_test import PerformanceRegressionTest
 from sdcm.argus_results import PerfStatResult
+from sdcm.db_stats import PrometheusDBStats
 from sdcm.sct_events import Severity
 from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.utils.common import skip_optional_stage
 from sdcm.utils.curl import curl_with_retry
 from sdcm.utils.decorators import latency_calculator_decorator
 from sdcm.utils.latency import analyze_hdr_percentiles, calculate_latency
+from sdcm.utils.perf_step_metrics import (
+    ALL_STEP_METRICS,
+    MONITOR_UNREACHABLE_ERRORS,
+    PROMETHEUS_REQUEST_TIMEOUT_SEC,
+    STEP_METRIC_COLUMNS,
+    collect_step_metrics,
+    roles_by_address,
+    step_window,
+)
 
 # SCT-1750: same instructions per op but more cycles means a slower host under the node,
 # more instructions per op means scylla does more work per op. Few events, so they share the counters less.
@@ -175,6 +186,8 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         super().setUp()
         self.CLUSTER_SIZE = sum(self.params.get("n_db_nodes"))
         self.REPLICATION_FACTOR = 3
+        # The error of the monitor that couldn't be reached in a step: the next steps don't query it again
+        self._step_metrics_monitor_error = None
 
     def throttle_steps(self, workload_type):
         throttle_steps = self.params["perf_gradual_throttle_steps"]
@@ -543,6 +556,72 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             return latency_results
         return {step: {"step": step, "legend": "", "cycles": []}}
 
+    def step_resource_usage(self, step: str) -> dict[str, float]:
+        """The step's CPU, disk usage and Scylla internals, from the monitor's Prometheus, for its latency table.
+
+        Called by latency_calculator_decorator after the step's load, also after a load that failed:
+        its resource usage helps tell why. Never fails the test: a step without these values is still
+        a valid step. A monitor that can't be reached holds the report about 11 minutes, so after one
+        the next steps are not reported.
+        """
+        if self._step_load_start is None:
+            self.log.debug("Step %s: its load didn't start, no resource usage to report", step)
+            return {}
+        if not (self.monitors and self.monitors.nodes):
+            self.log.debug("Step %s: no monitor, no resource usage to report", step)
+            return {}
+        if self._step_metrics_monitor_error is not None:
+            self.log.warning(
+                "Step %s: no resource usage, the monitor couldn't be reached in an earlier step: %s",
+                step,
+                self._step_metrics_monitor_error,
+            )
+            return {}
+        try:
+            window = step_window(
+                start=self._step_load_start,
+                end=self._step_load_end or time.time(),
+                warmup_sec=self.params.get("perf_steps_metrics_warmup_sec") or 0,
+            )
+            # A silent monitor must not hold the next step
+            prometheus = PrometheusDBStats(
+                host=self.monitors.nodes[0].external_address, request_timeout=PROMETHEUS_REQUEST_TIMEOUT_SEC
+            )
+            roles = roles_by_address(db_nodes=self.db_cluster.nodes, loader_nodes=self.loaders.nodes)
+            metrics, failed_queries = collect_step_metrics(
+                prometheus=prometheus, window=window, roles=roles, metrics=ALL_STEP_METRICS
+            )
+            self._step_metrics_monitor_error = next(
+                (exc for exc in failed_queries.values() if isinstance(exc, MONITOR_UNREACHABLE_ERRORS)), None
+            )
+            # One event per error: the queries skipped after a monitor that stopped answering share one
+            columns_by_error = defaultdict(list)
+            for column, exc in failed_queries.items():
+                columns_by_error[exc].append(column)
+            for exc, columns in columns_by_error.items():
+                names = ", ".join(f"'{column}'" for column in columns)
+                TestFrameworkEvent(
+                    source=self.__class__.__name__,
+                    source_method="step_resource_usage",
+                    message=f"Step {step}: the queries of {names} failed, its latency table has no values of them",
+                    exception=exc,
+                    severity=Severity.WARNING,
+                ).publish_or_dump(default_logger=self.log)
+            self.log.info("Step %s resource usage (window %s, trimmed: %s): %s", step, window, window.trimmed, metrics)
+            return metrics
+        except Exception as exc:  # noqa: BLE001
+            # PrometheusDBStats reads the monitor's configuration when it is created
+            if isinstance(exc, MONITOR_UNREACHABLE_ERRORS):
+                self._step_metrics_monitor_error = exc
+            TestFrameworkEvent(
+                source=self.__class__.__name__,
+                source_method="step_resource_usage",
+                message=f"Failed to collect the resource usage of step {step}",
+                exception=exc,
+                severity=Severity.WARNING,
+            ).publish_or_dump(default_logger=self.log)
+            return {}
+
     def run_step(self, stress_cmds, step_params, step_duration):
         """
         Run a single stress step with parameters from step_params dict.
@@ -557,26 +636,32 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         """
         results = []
         stress_queue = []
-        for stress_cmd in stress_cmds:
-            params = {"round_robin": True, "stats_aggregate_cmds": False}
-            stress_cmd_to_run = stress_cmd
+        # The load's own time, also of a load that failed, for step_resource_usage: the decorator
+        # around this method adds minutes of HDR parsing and Grafana screenshots after it
+        self._step_load_start, self._step_load_end = time.time(), None
+        try:
+            for stress_cmd in stress_cmds:
+                params = {"round_robin": True, "stats_aggregate_cmds": False}
+                stress_cmd_to_run = stress_cmd
 
-            # Replace placeholders from step_params dict
-            for param_name, param_value in sorted(step_params.items(), key=lambda item: len(item[0]), reverse=True):
-                stress_cmd_to_run = stress_cmd_to_run.replace(f"${param_name}", str(param_value))
-            if step_duration is not None:
-                # For latte, --duration accepts an integer iteration count (number of cycles to run)
-                # rather than a time string like cassandra-stress
-                stress_cmd_to_run = stress_cmd_to_run.replace("$duration", step_duration)
+                # Replace placeholders from step_params dict
+                for param_name, param_value in sorted(step_params.items(), key=lambda item: len(item[0]), reverse=True):
+                    stress_cmd_to_run = stress_cmd_to_run.replace(f"${param_name}", str(param_value))
+                if step_duration is not None:
+                    # For latte, --duration accepts an integer iteration count (number of cycles to run)
+                    # rather than a time string like cassandra-stress
+                    stress_cmd_to_run = stress_cmd_to_run.replace("$duration", step_duration)
 
-            params.update({"stress_cmd": stress_cmd_to_run})
-            # Run all stress commands
-            self.log.debug("RUNNING stress cmd: %s", stress_cmd_to_run)
-            stress_queue.append(self.run_stress_thread(**params))
+                params.update({"stress_cmd": stress_cmd_to_run})
+                # Run all stress commands
+                self.log.debug("RUNNING stress cmd: %s", stress_cmd_to_run)
+                stress_queue.append(self.run_stress_thread(**params))
 
-        for stress in stress_queue:
-            results.extend(self.get_stress_results(queue=stress, store_results=False))
-            self.log.debug("One c-s command results: %s", results[-1])
+            for stress in stress_queue:
+                results.extend(self.get_stress_results(queue=stress, store_results=False))
+                self.log.debug("One c-s command results: %s", results[-1])
+        finally:
+            self._step_load_end = time.time()
         # NOTE: the returned 'hdr_tags' will be used by the 'latency_calculator_decorator' decorator.
         # Every stress thread derives its own tags from the command it actually runs, which is the
         # only place the tags of a step can come from: they are tool specific (cassandra-stress
@@ -816,9 +901,13 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             )
             run_step = (
                 latency_calculator_decorator(
-                    legend=f"Gradual test step {current_throttle_step} op/s", cycle_name=current_throttle_step
+                    legend=f"Gradual test step {current_throttle_step} op/s",
+                    cycle_name=current_throttle_step,
+                    extra_columns=STEP_METRIC_COLUMNS,
+                    extra_results=partial(self.step_resource_usage, step=current_throttle_step),
                 )
             )(self.run_step)
+            self._step_load_start = self._step_load_end = None
             step_done = threading.Event()
             perf_stat = self._start_perf_stat(step_done)
             try:
