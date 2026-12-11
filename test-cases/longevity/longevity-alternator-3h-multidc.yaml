@@ -28,6 +28,7 @@ stress_cmd: [
 ]
 
 round_robin: true
+<<<<<<< HEAD
 n_db_nodes: [3, 3]
 sizing_db:
   vcpu: 16
@@ -36,6 +37,15 @@ sizing_db:
   memory: '>=96'
   local_disk_gb: '>=3000'  # ~80% of i4i.4xlarge's 3750GB
 n_loaders: [2, 2]
+||||||| parent of 7b2d23581 (alternator: add tablets_initial_scale_factor=1 to a test and update instance)
+n_db_nodes: '3 3'
+instance_type_db: 'i4i.4xlarge'
+n_loaders: '2 2'
+=======
+n_db_nodes: '3 3'
+instance_type_db: 'i8g.large'
+n_loaders: '2 2'
+>>>>>>> 7b2d23581 (alternator: add tablets_initial_scale_factor=1 to a test and update instance)
 
 rack_aware_loader: true
 region_aware_loader: true
@@ -52,3 +62,9 @@ alternator_port: 8080
 dynamodb_primarykey_type: HASH_AND_RANGE
 
 docker_network: 'ycsb_net'
+
+append_scylla_yaml:
+  # Needed because cluster has small amount of data (~50GB), which generates a lot of small (~100MB) tablets
+  # which hurt performance and cause timing (things take too much time) issues in the test. Workaround,
+  # problem is known to tablets team.
+  tablets_initial_scale_factor: 1
