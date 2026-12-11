@@ -189,6 +189,12 @@ class YcsbStressThread(DockerBasedStressThread):
                 dynamodb_primarykey_type = dynamodb_primarykey_type.value
 
             if dynamodb_primarykey_type == alternator.enums.YCSBSchemaTypes.HASH_AND_RANGE.value:
+                # The key names are swapped on purpose. In HASH_AND_RANGE mode YCSB writes its record key into
+                # "dynamodb.primaryKey" and the constant "dynamodb.hashKeyValue" (default "YCSB_0") into
+                # "dynamodb.hashKeyName". With the names that YCSB documents (hash key in hashKeyName), every item
+                # would go into a single partition. Here the record key goes into the hash key and the constant
+                # into the range key, so each partition holds exactly one item. Tests that do not need the range
+                # key should use the HASH schema instead.
                 dynamodb_teample += dedent(f"""
                     dynamodb.primaryKey = {alternator.consts.HASH_KEY_NAME}
                     dynamodb.hashKeyName = {alternator.consts.RANGE_KEY_NAME}
