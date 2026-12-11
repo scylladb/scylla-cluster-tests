@@ -473,7 +473,7 @@ def call(Map pipelineParams) {
                                             // An abort caught by a cleanup step lets the rest of the cleanup run, but ends the retries.
                                             def abortedInCleanup = false
                                             stage("Collect log data (${instance_type})") {
-                                                abortedInCleanup |= runWithSpotRetry.cleanupStep(cleanupBuildResult, 30) {
+                                                abortedInCleanup |= nonFatalStep(cleanupBuildResult, 30) {
                                                     wrap([$class: 'BuildUser']) {
                                                         dir('scylla-cluster-tests') {
                                                             runCollectLogs(params, builder.region)
@@ -482,7 +482,7 @@ def call(Map pipelineParams) {
                                                 }
                                             }
                                             stage("Clean resources (${instance_type})") {
-                                                abortedInCleanup |= runWithSpotRetry.cleanupStep(cleanupBuildResult, 10) {
+                                                abortedInCleanup |= nonFatalStep(cleanupBuildResult, 10) {
                                                     wrap([$class: 'BuildUser']) {
                                                         dir('scylla-cluster-tests') {
                                                             runCleanupResource(params, builder.region)
@@ -491,7 +491,7 @@ def call(Map pipelineParams) {
                                                 }
                                             }
                                             stage('Finish Argus Test Run') {
-                                                abortedInCleanup |= runWithSpotRetry.cleanupStep(cleanupBuildResult, 5) {
+                                                abortedInCleanup |= nonFatalStep(cleanupBuildResult, 5) {
                                                     script {
                                                         wrap([$class: 'BuildUser']) {
                                                             dir('scylla-cluster-tests') {
@@ -506,14 +506,13 @@ def call(Map pipelineParams) {
                                             return [error: testError, retryable: retryable && !abortedInCleanup]
                                         }
                                         stage("Send email with result ${instance_type}") {
-                                            catchError(stageResult: 'FAILURE') {
+                                            // A failed or timed-out report marks only this stage: the test result decides the build.
+                                            nonFatalStep('SUCCESS', 10) {
                                                 wrap([$class: 'BuildUser']) {
                                                     dir('scylla-cluster-tests') {
-                                                        timeout(time: 10, unit: 'MINUTES') {
-                                                            // Report on the last attempt, which carries the result.
-                                                            withEnv(["SCT_TEST_ID=${finalTestId}"]) {
-                                                                runSendEmail(params, currentBuild)
-                                                            }
+                                                        // Report on the last attempt, which carries the result.
+                                                        withEnv(["SCT_TEST_ID=${finalTestId}"]) {
+                                                            runSendEmail(params, currentBuild)
                                                         }
                                                     }
                                                 }
