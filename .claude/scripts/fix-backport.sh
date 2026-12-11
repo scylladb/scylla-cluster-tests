@@ -9,6 +9,11 @@ set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
+# Where prepare-recommit keeps the resolved tree. Refs under refs/worktree/ are
+# private to each worktree; a tag is shared by all of them, so parallel runs
+# (one subagent per backport PR) overwrote each other's resolved tree.
+RESOLVED_REF="refs/worktree/fix-backport-resolved"
+
 usage() {
     cat <<'EOF'
 Usage: fix-backport.sh <command> [args...]
@@ -17,7 +22,7 @@ Commands:
   checkout <PR_NUMBER>              Checkout the PR branch and print base branch info
   rebase <BASE_REF>                 Fetch base branch and rebase PR onto it
   resolve-commit                    Stage all changes and create a temporary commit
-  prepare-recommit <BASE_REF>       Hard-reset to base, keeping resolved tree accessible via TEMP tag
+  prepare-recommit <BASE_REF>       Hard-reset to base, keeping resolved tree accessible via a per-worktree ref
   recommit <ORIGINAL_HASH>          Apply one commit's file changes from the resolved tree and commit
   push <REMOTE> <BRANCH>            Force-push the fixed branch (--force-with-lease)
   update-pr <PR_NUMBER>             Remove 'conflicts' label and mark PR ready
@@ -124,16 +129,16 @@ cmd_resolve_commit() {
 cmd_prepare_recommit() {
     local base_ref="${1:?Base ref required (e.g. upstream/branch-2026.1)}"
 
-    # Tag the current HEAD (which has the resolved tree) so we can reference it after reset
-    git tag -f _fix_backport_resolved HEAD
+    # Save the current HEAD (which has the resolved tree) so we can reference it after reset
+    git update-ref "$RESOLVED_REF" HEAD
 
     # Hard reset to base — working tree is now clean and matches the base branch exactly
     git reset --hard "$base_ref"
 
-    echo "Ready to recommit. Resolved tree saved as tag _fix_backport_resolved."
+    echo "Ready to recommit. Resolved tree saved as ${RESOLVED_REF}."
     echo "Commits to recommit:"
     # Show what was between base and resolved (excluding TEMP)
-    git log --oneline "$base_ref".._fix_backport_resolved -- | grep -v "^.* TEMP: resolved conflicts$" || true
+    git log --oneline "$base_ref".."$RESOLVED_REF" -- | grep -v "^.* TEMP: resolved conflicts$" || true
 }
 
 cmd_recommit() {
@@ -149,14 +154,14 @@ cmd_recommit() {
     local files
     files="$(git show --format="" --name-only "$original_hash" | grep -v '^$')"
 
-    # For each file, copy the resolved version from _fix_backport_resolved
+    # For each file, copy the resolved version from $RESOLVED_REF
     # This ensures we get ONLY the resolved content, not stale working-tree diffs
     echo "$files" | while IFS= read -r f; do
         [ -z "$f" ] && continue
         # Check if the file exists in the resolved tree
-        if git cat-file -e "_fix_backport_resolved:$f" 2>/dev/null; then
+        if git cat-file -e "$RESOLVED_REF:$f" 2>/dev/null; then
             # File exists in resolved tree — extract it
-            git show "_fix_backport_resolved:$f" > "$f"
+            git show "$RESOLVED_REF:$f" > "$f"
             git add "$f"
         else
             # File was deleted in the resolved tree
@@ -174,6 +179,12 @@ cmd_recommit() {
 cmd_push() {
     local remote="${1:?Remote required (e.g. origin)}"
     local branch="${2:?Branch name required}"
+    # GitHub sometimes answers "! [remote rejected] ... (failed)" with no reason, seen when
+    # two parallel runs pushed to the bot fork within 100 ms. Retry once; the lease still
+    # guards the branch, and a push that did land reports "up to date" on the retry.
+    git push --force-with-lease "$remote" "HEAD:$branch" && return
+    echo "Push failed; retrying once in 5s..."
+    sleep 5
     git push --force-with-lease "$remote" "HEAD:$branch"
 }
 
