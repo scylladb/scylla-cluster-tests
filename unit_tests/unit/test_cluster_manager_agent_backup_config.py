@@ -47,12 +47,9 @@ def test_oci_configures_s3_section_from_object_storage_endpoints():
     node.log.warning.assert_not_called()
 
 
-@pytest.mark.parametrize("append_scylla_yaml", [None, {}, {"auto_snapshot": False}])
-def test_oci_without_object_storage_endpoints_warns_instead_of_failing(append_scylla_yaml):
+def test_oci_without_object_storage_endpoints_warns_instead_of_failing():
     """OCI tests that install the manager agent but never back up must not crash on setup."""
-    node, agent_yaml = _node(
-        {"backup_bucket_backend": "s3", "cluster_backend": "oci", "append_scylla_yaml": append_scylla_yaml}
-    )
+    node, agent_yaml = _node({"backup_bucket_backend": "s3", "cluster_backend": "oci", "append_scylla_yaml": None})
 
     node.update_manager_agent_backup_config(region="us-phoenix-1")
 

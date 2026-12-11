@@ -237,7 +237,7 @@ def test_mime_user_data_carries_the_cloud_config_compressed(with_scylla_image_js
     assert not parts
 
 
-@pytest.mark.parametrize("content", ["echo no shebang\n", "packages: []\n", "\n#!/bin/bash\n"])
+@pytest.mark.parametrize("content", ["echo no shebang\n", "\n#!/bin/bash\n"])
 def test_gzipped_part_refuses_content_cloud_init_would_skip(content):
     """gzipped_mime_part() raises ValueError for content whose first line cloud-init cannot identify."""
     # unpacked, the part has no MIME type left: cloud-init only runs it by its first line

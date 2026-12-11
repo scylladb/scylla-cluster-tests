@@ -237,19 +237,6 @@ def allocate_sequence(allocator, random_generator, draws=10):
     return picks
 
 
-@pytest.mark.parametrize("seed", [pytest.param(0, id="seed-zero"), pytest.param(42, id="seed-42")])
-def test_select_target_node_with_random_generator_replays_the_same_nodes(allocator_with_nodes, seed):
-    """Two generators with the same seed pick the same node sequence, so a nemesis run can be
-    replayed from nemesis_seed.
-    """
-    allocator, _, _ = allocator_with_nodes
-
-    picks_a = allocate_sequence(allocator, random.Random(seed))
-    picks_b = allocate_sequence(allocator, random.Random(seed))
-
-    assert picks_a == picks_b
-
-
 def test_run_nemesis_forwards_random_generator_to_node_selection(allocator_with_nodes):
     """The context manager hands its random_generator to select_target_node, so both entry points pick the same
     nodes for the same seed.

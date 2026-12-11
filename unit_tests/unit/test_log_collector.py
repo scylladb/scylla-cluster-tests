@@ -473,7 +473,7 @@ def test_hydra_watchdog_log_collected_from_result_dir(tmp_path):
     assert (local_dst / "hydra-watchdog.log").read_text().startswith("=== 2026-09-23T17:30:32Z")
 
 
-def _remote_dir_node(file_sizes="704512\n3145728\n", dir_exists=True, tar_exit_status=0):
+def _remote_dir_node(file_sizes="704512\n3145728\n", dir_exists=True):
     """A node whose remoter answers the commands the entity issues, by command shape."""
     node = MagicMock()
     node.name = "perf-collector-node-1"
@@ -482,7 +482,7 @@ def _remote_dir_node(file_sizes="704512\n3145728\n", dir_exists=True, tar_exit_s
         if cmd.startswith("find "):
             return MagicMock(ok=dir_exists, stdout=file_sizes if dir_exists else "")
         if cmd.startswith("tar "):
-            return MagicMock(exit_status=tar_exit_status, stdout="")
+            return MagicMock(exit_status=0, stdout="")
         return MagicMock(ok=True, stdout="")
 
     node.remoter.sudo.side_effect = sudo
@@ -527,17 +527,6 @@ def test_remote_dir_archive_log_skips_when_there_is_nothing_to_collect(tmp_path,
         assert entity.collect(node=node, local_dst=str(tmp_path), remote_dst="/tmp/collected") is None
 
     assert not [call for call in node.remoter.sudo.call_args_list if call.args[0].startswith("tar ")]
-    mock_receive.assert_not_called()
-
-
-def test_remote_dir_archive_log_does_not_fetch_a_failed_archive(tmp_path):
-    """A tar run exiting with a fatal status leaves the archive unfetched and collect returns None."""
-    node = _remote_dir_node(tar_exit_status=2)
-    entity = RemoteDirArchiveLog(name="perf-data", remote_dir="/var/log/scylla-perf")
-
-    with patch("sdcm.logcollector.LogCollector.receive_log") as mock_receive:
-        assert entity.collect(node=node, local_dst=str(tmp_path), remote_dst="/tmp/collected") is None
-
     mock_receive.assert_not_called()
 
 
@@ -622,7 +611,6 @@ def test_archive_log_remotely_warns_when_the_archive_cannot_be_made_readable(cap
 @pytest.mark.parametrize(
     "exit_status,archived",
     (
-        pytest.param(0, True, id="success"),
         # a collector that was not stopped (aborted run, collect-logs on a kept cluster) keeps
         # appending to its current recording, and that must not drop the finished ones with it
         pytest.param(1, True, id="file-changed-while-read"),

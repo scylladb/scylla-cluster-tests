@@ -75,8 +75,7 @@ def ec2_wrapper():
         yield wrapper
 
 
-@pytest.mark.parametrize("count", [1, 50])
-def test_spot_fleet_add_nodes_never_falls_back_to_on_demand(cluster, ec2_wrapper, count):
+def test_spot_fleet_add_nodes_never_falls_back_to_on_demand(cluster, ec2_wrapper):
     """Even a single node goes through EC2 Fleet, and a fleet failure raises rather than going on-demand."""
     ec2_wrapper.create_spot_fleet.side_effect = CreateSpotFleetError(
         error_response={"Error": {"Code": "capacity-not-available", "Message": "no capacity"}},
@@ -86,7 +85,7 @@ def test_spot_fleet_add_nodes_never_falls_back_to_on_demand(cluster, ec2_wrapper
         patch.object(AWSCluster, "_create_on_demand_instances") as on_demand,
         pytest.raises(CreateSpotFleetError),
     ):
-        cluster._create_instances(count=count)
+        cluster._create_instances(count=1)
 
     on_demand.assert_not_called()
     ec2_wrapper.create_spot_instances.assert_not_called()

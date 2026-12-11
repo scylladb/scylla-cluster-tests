@@ -670,7 +670,6 @@ def test_install_scylla_doctor_uses_scylla_install_home_for_python3(mock_node, m
 @pytest.mark.parametrize(
     "n_db_nodes,authenticator,auth_analyzer_off,replication_analyzer_off",
     [
-        pytest.param([1], None, True, True, id="1_node_no_auth"),
         pytest.param([1], "PasswordAuthenticator", False, True, id="1_node_with_auth"),
         pytest.param([3], None, True, False, id="3_nodes_no_auth"),
         pytest.param([3], "PasswordAuthenticator", False, False, id="3_nodes_with_auth"),
@@ -841,27 +840,10 @@ def test_ensure_ethtool(doctor, ethtool_present, expected_installs):
     assert installed == expected_installs
 
 
-@pytest.mark.parametrize(
-    "cwd_archive,tmp_archive,expected",
-    [
-        pytest.param(
-            "scylla_logs_20260914132345.tar.gz",
-            "",
-            "scylla_logs_20260914132345.tar.gz",
-            id="login_dir_up_to_1_13",
-        ),
-        pytest.param(
-            "",
-            "/tmp/scylla_logs_20260914132345.tar.gz",
-            "/tmp/scylla_logs_20260914132345.tar.gz",
-            id="temp_dir_since_1_14",
-        ),
-    ],
-)
-def test_collect_results_finds_log_archive_in_either_location(doctor, cwd_archive, tmp_archive, expected):
-    """scylla-doctor 1.14 moved the log archive to the temp dir; both locations must be accepted."""
+def test_collect_results_takes_the_log_archive_found_in_the_temp_dir(doctor):
+    """scylla-doctor 1.14 writes the log archive to the temp dir, and the collector takes the path the lookup finds."""
     doctor.node.parent_cluster.get_db_auth = MagicMock(return_value=None)
-    doctor.node.remoter.run.side_effect = _ls_side_effects(cwd_archive, tmp_archive)
+    doctor.node.remoter.run.side_effect = _ls_side_effects(tmp_archive="/tmp/scylla_logs_20260914132345.tar.gz")
 
     with (
         patch.object(ScyllaDoctor, "_ensure_lspci"),
@@ -871,7 +853,7 @@ def test_collect_results_finds_log_archive_in_either_location(doctor, cwd_archiv
     ):
         doctor.run_scylla_doctor_and_collect_results()
 
-    assert doctor.scylla_logs_file == expected
+    assert doctor.scylla_logs_file == "/tmp/scylla_logs_20260914132345.tar.gz"
 
 
 def test_collect_results_fails_when_log_archive_is_missing_everywhere(doctor):

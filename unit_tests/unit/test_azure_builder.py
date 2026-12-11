@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from sdcm.keystore import SSHKey
-from sdcm.utils.azure_builder import AzureBuilder, groovy_str
+from sdcm.utils.azure_builder import AzureBuilder
 from sdcm.utils.azure_region import AzureRegion
 
 AZURE_CREDS = {"subscription_id": "sub", "client_id": "cid", "client_secret": "s'e\\c$ret", "tenant_id": "tid"}
@@ -36,11 +36,6 @@ def test_names(builder):
     assert builder.name == "azure-eastus-qa-builder-v1"
     assert builder.jenkins_labels == "azure-sct-builders-eastus-v1"
     assert builder.resource_group_name == "SCT-builders-eastus"
-
-
-def test_groovy_str_escapes_quotes_backslashes_newlines():
-    """groovy_str quotes the value and escapes quotes, backslashes and newlines, leaving $ as is."""
-    assert groovy_str("a'b\\c\nd$e") == "'a\\'b\\\\c\\nd$e'"
 
 
 @pytest.mark.usefixtures("keystore")

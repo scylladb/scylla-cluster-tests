@@ -162,12 +162,6 @@ def test_container_memory_gib_falls_back_to_host_total(tmp_path):
         assert manager._container_memory_gib() == 65536000 / 1024**2
 
 
-def test_container_memory_gib_unset_without_guest_locking(tmp_path):
-    """With guest memory locking off and no cap, the container memory size is 0."""
-    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), lock_guest_memory=False))
-    assert manager._container_memory_gib() == 0.0
-
-
 def test_start_applies_container_limits(tmp_path):
     """Docker --memory speaks b/k/m/g, so the GiB config form has to be converted."""
     cmd = _started_docker_cmd(

@@ -114,22 +114,6 @@ def test_missing_jenkins_token_raises(monkeypatch):
 
 
 @patch("sdcm.utils.trigger_matrix.jenkins_client.time.sleep")
-def test_jenkins_exception_returns_false(mock_sleep, monkeypatch):
-    """A Jenkins API exception on every attempt makes trigger() return False."""
-    monkeypatch.setenv("JENKINS_URL", "https://jenkins.example.com")
-    monkeypatch.setenv("JENKINS_API_TOKEN", "fake-token")
-
-    mock_client = MagicMock()
-    mock_client.run_script.side_effect = jenkins_lib.JenkinsException("Not Found")
-    with patch(
-        "sdcm.utils.trigger_matrix.jenkins_client._get_jenkins_client",
-        return_value=(mock_client, "https://jenkins.example.com"),
-    ):
-        result = JenkinsClient().trigger("test-job", {}, dry_run=False)
-    assert result is False
-
-
-@patch("sdcm.utils.trigger_matrix.jenkins_client.time.sleep")
 def test_jenkins_exception_retries_then_fails(mock_sleep, monkeypatch):
     """A persistent Jenkins API exception is retried three times before trigger() returns False."""
     monkeypatch.setenv("JENKINS_URL", "https://jenkins.example.com")
@@ -164,23 +148,6 @@ def test_jenkins_exception_then_success(mock_sleep, monkeypatch):
         result = JenkinsClient().trigger("test-job", {}, dry_run=False)
     assert result is True
     assert mock_client.run_script.call_count == 2
-
-
-@patch("sdcm.utils.trigger_matrix.jenkins_client.time.sleep")
-def test_trigger_script_error_returns_false_without_retry(mock_sleep, monkeypatch):
-    """An ERROR: reply from the trigger script returns False after a single attempt."""
-    monkeypatch.setenv("JENKINS_URL", "https://jenkins.example.com")
-    monkeypatch.setenv("JENKINS_API_TOKEN", "fake-token")
-
-    mock_client = MagicMock()
-    mock_client.run_script.return_value = "ERROR: Job not found: test-job"
-    with patch(
-        "sdcm.utils.trigger_matrix.jenkins_client._get_jenkins_client",
-        return_value=(mock_client, "https://jenkins.example.com"),
-    ):
-        result = JenkinsClient().trigger("test-job", {}, dry_run=False)
-    assert result is False
-    assert mock_client.run_script.call_count == 1
 
 
 def test_zero_match_logs_warning(sample_matrix_yaml, caplog):

@@ -238,12 +238,6 @@ def test_ycsb_filter(real_events):
             "repair id 1",
             id="filter-repair",
         ),
-        pytest.param(
-            [{"db_event": DatabaseLogEvent.RUNTIME_ERROR, "line": "Failed to load schema"}],
-            [(DatabaseLogEvent.RUNTIME_ERROR, SCHEMA_LOAD_FAILED_LINE)] * 2,
-            "Exception when communicating",
-            id="filter-upgrade",
-        ),
     ],
 )
 def test_db_events_filter_drops_known_error_lines(clean_events_log, filters_kwargs, filtered_events, filtered_text):

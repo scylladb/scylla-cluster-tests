@@ -391,24 +391,36 @@ OCI_ENDPOINTS = {"object_storage_endpoints": [{"name": "https://oci.example/{reg
 OCI_BACKUP_SKIP = "Manager backup on OCI needs object_storage_endpoints in append_scylla_yaml"
 
 
-@pytest.mark.parametrize("monkey_cls", [MgmtBackup, MgmtBackupSpecificKeyspaces])
+OCI_WITHOUT_ENDPOINTS = {"cluster_backend": "oci", "use_mgmt": True}
+
+
 @pytest.mark.parametrize(
-    "params,expected",
+    "monkey_cls,params,expected",
     [
-        pytest.param({"cluster_backend": "oci", "use_mgmt": True}, OCI_BACKUP_SKIP, id="oci-without-endpoints"),
+        pytest.param(MgmtBackup, OCI_WITHOUT_ENDPOINTS, OCI_BACKUP_SKIP, id="oci-without-endpoints"),
         pytest.param(
+            MgmtBackupSpecificKeyspaces,
+            OCI_WITHOUT_ENDPOINTS,
+            OCI_BACKUP_SKIP,
+            id="oci-without-endpoints-specific-keyspaces",
+        ),
+        pytest.param(
+            MgmtBackup,
             {"cluster_backend": "oci", "use_mgmt": True, "append_scylla_yaml": {"auto_snapshot": False}},
             OCI_BACKUP_SKIP,
             id="oci-append-scylla-yaml-without-endpoints",
         ),
         pytest.param(
+            MgmtBackup,
             {"cluster_backend": "oci", "use_mgmt": True, "append_scylla_yaml": OCI_ENDPOINTS},
             None,
             id="oci-with-endpoints",
         ),
-        pytest.param({"cluster_backend": "oci", "use_cloud_manager": True}, None, id="oci-cloud-manager"),
-        pytest.param({"cluster_backend": "aws", "use_mgmt": True}, None, id="aws"),
-        pytest.param({"cluster_backend": "oci"}, "Scylla-manager configuration is not defined!", id="no-manager"),
+        pytest.param(MgmtBackup, {"cluster_backend": "oci", "use_cloud_manager": True}, None, id="oci-cloud-manager"),
+        pytest.param(MgmtBackup, {"cluster_backend": "aws", "use_mgmt": True}, None, id="aws"),
+        pytest.param(
+            MgmtBackup, {"cluster_backend": "oci"}, "Scylla-manager configuration is not defined!", id="no-manager"
+        ),
     ],
 )
 def test_backup_precheck(runner, set_params, monkey_cls, params, expected):

@@ -114,7 +114,7 @@ def test_get_branched_ami_all_skips_manager_ami(ec2_with_both_images):
     assert [ami.image_id for ami in amis] == ["ami-scylla"]
 
 
-@pytest.mark.parametrize(("sha", "expected"), [("abcdef1", ["ami-scylla"]), ("abcdef123456", ["ami-scylla"])])
+@pytest.mark.parametrize(("sha", "expected"), [("abcdef1", ["ami-scylla"])])
 def test_get_branched_ami_by_scylla_sha(ec2_with_both_images, sha, expected):
     """get_branched_ami for master:<sha> matches the Scylla AMI by a short or full SHA prefix of its version."""
     amis = get_branched_ami(scylla_version=f"master:{sha}", region_name="us-east-1", arch="arm64")

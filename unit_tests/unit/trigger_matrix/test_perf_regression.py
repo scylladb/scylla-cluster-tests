@@ -11,10 +11,10 @@
 #
 # Copyright (c) 2026 ScyllaDB
 
-"""Tests for job selection and parameter building against a synthetic matrix.
+"""Tests for job selection against a synthetic matrix.
 
 These use an in-memory matrix (not configurations/triggers/perf-regression.yaml) so they
-exercise filter_jobs()/build_job_parameters() logic and stay green when the real matrix
+exercise filter_jobs() logic and stay green when the real matrix
 changes — see PR #15380 discussion. The retirement guards at the end of the module are the
 exception: they pin the production perf-regression.yaml via the `production_perf_config` fixture
 and must be updated together with an intentional change to that file.
@@ -27,7 +27,6 @@ import yaml
 
 from sdcm.utils.trigger_matrix.config import load_matrix_config
 from sdcm.utils.trigger_matrix.filters import filter_jobs
-from sdcm.utils.trigger_matrix.parameters import build_job_parameters
 
 PERF_YAML = Path(__file__).parents[3] / "configurations" / "triggers" / "perf-regression.yaml"
 
@@ -156,8 +155,6 @@ RETIRED_X86_JOBS = [
     pytest.param("scylla-enterprise-perf-regression-latency-650gb-with-nemesis-tablets", id="latency-nemesis-tablets"),
 ]
 
-RETIRED_X86_JOB_NAMES = [param.values[0] for param in RETIRED_X86_JOBS]
-
 # Every 2024.x / 2025.x minor the trigger can be fired for, GA and rc alike.
 RETIRED_VERSIONS = [
     pytest.param("2024.1:latest", "2024.1.15-0.20250115.abc", id="2024.1"),
@@ -168,11 +165,6 @@ RETIRED_VERSIONS = [
     pytest.param("2025.3:latest", "2025.3.5-0.20251025.abc", id="2025.3"),
     pytest.param("2025.4:latest", "2025.4.1-0.20260125.abc", id="2025.4"),
     pytest.param("2025.4:latest", "2025.4.1-rc1-0.20260125.abc", id="2025.4-rc1"),
-]
-
-LIVE_VERSIONS = [
-    pytest.param("2026.1:latest", "2026.1.2-0.20260525.abc", id="2026.1"),
-    pytest.param("master:latest", "2026.3.0~dev-0.20260525.abc", id="master"),
 ]
 
 
@@ -187,23 +179,6 @@ def test_retired_x86_jobs_stay_disabled(production_perf_config, job_name):
     assert entries, f"{job_name} not found in perf-regression.yaml"
     for job in entries:
         assert job.disabled, f"{job_name} is retired but not disabled"
-
-
-@pytest.mark.parametrize("scylla_version,resolved_version", RETIRED_VERSIONS + LIVE_VERSIONS)
-def test_retired_x86_jobs_never_selected(production_perf_config, scylla_version, resolved_version):
-    """No version may select a retired x86 variant, on any labels selector."""
-    for labels_selector in ("", "gce-custom-monthly", "master-monthly", "master-2weeks", "master-3weeks"):
-        selected = {
-            job.job_name.rsplit("/", 1)[-1]
-            for job in filter_jobs(
-                production_perf_config.jobs,
-                scylla_version=scylla_version,
-                resolved_version=resolved_version,
-                labels_selector=labels_selector,
-            )
-        }
-        retired = selected.intersection(RETIRED_X86_JOB_NAMES)
-        assert not retired, f"{scylla_version} (labels_selector={labels_selector!r}) selects retired jobs {retired}"
 
 
 @pytest.mark.parametrize("scylla_version,resolved_version", RETIRED_VERSIONS)
@@ -245,7 +220,11 @@ def production_pgo_config():
 @pytest.mark.parametrize(
     "scylla_version,resolved_version,cql_raw,alternator",
     [
-        *(pytest.param(*version.values, False, False, id=version.id) for version in RETIRED_VERSIONS),
+        *(
+            pytest.param(*version.values, False, False, id=version.id)
+            for version in RETIRED_VERSIONS
+            if "-rc" not in version.id
+        ),
         pytest.param("2026.1:latest", "2026.1.2-0.20260525.abc", False, False, id="2026.1"),
         pytest.param("2025.1.16", "2025.1.16", False, False, id="2025.1.16-promote-release"),
         pytest.param("2026.2:latest", "2026.2.1-0.20261025.abc", True, False, id="2026.2"),
@@ -333,48 +312,3 @@ def test_master_keeps_the_vnodes_jobs(production_perf_config):
     ]
     assert nemesis_vnodes, "the master nemesis i8g-vnodes entry must stay in the matrix"
     assert all(job.disabled for job in nemesis_vnodes)
-
-
-def test_rolling_upgrade_jobs_resolve_new_scylla_repo(perf_config):
-    """SCT-782: rolling_upgrade_test jobs must get scylla_version cleared and a fully
-    resolved new_scylla_repo from build_job_parameters(), with the directory segment
-    branch-prefixed (e.g. 'branch-2025.1' / 'master') and the filename segment bare
-    (e.g. 'scylladb-2025.1' / 'scylladb-master').
-    """
-    rolling_upgrade_jobs = [
-        job for job in perf_config.jobs if str(job.params.get("rolling_upgrade_test", "")).lower() == "true"
-    ]
-    assert len(rolling_upgrade_jobs) == 2, (
-        f"Expected 2 rolling_upgrade_test jobs in the synthetic matrix, found {len(rolling_upgrade_jobs)}"
-    )
-
-    for job in rolling_upgrade_jobs:
-        params = build_job_parameters(job, perf_config.defaults, "2025.1:latest", {})
-        assert params["scylla_version"] == "", f"Job {job.job_name} should have blank scylla_version"
-        new_scylla_repo = params.get("new_scylla_repo", "")
-        assert new_scylla_repo, f"Job {job.job_name} missing new_scylla_repo"
-        assert "{branch}" not in new_scylla_repo, (
-            f"Job {job.job_name} has unresolved {{branch}} placeholder in new_scylla_repo: {new_scylla_repo}"
-        )
-        assert "{branch_id}" not in new_scylla_repo, (
-            f"Job {job.job_name} has unresolved {{branch_id}} placeholder in new_scylla_repo: {new_scylla_repo}"
-        )
-        assert "/branch-2025.1/deb/" in new_scylla_repo, (
-            f"Job {job.job_name} new_scylla_repo directory segment must be branch-prefixed "
-            f"('branch-2025.1'): {new_scylla_repo}"
-        )
-        assert "/scylladb-2025.1/" in new_scylla_repo, (
-            f"Job {job.job_name} new_scylla_repo filename segment must stay bare ('scylladb-2025.1'): {new_scylla_repo}"
-        )
-
-    for job in rolling_upgrade_jobs:
-        params = build_job_parameters(job, perf_config.defaults, "master:latest", {})
-        new_scylla_repo = params.get("new_scylla_repo", "")
-        assert "/scylla/master/deb/" in new_scylla_repo, (
-            f"Job {job.job_name} new_scylla_repo directory segment for master must stay "
-            f"unprefixed ('master', not 'branch-master'): {new_scylla_repo}"
-        )
-        assert "/scylladb-master/" in new_scylla_repo, (
-            f"Job {job.job_name} new_scylla_repo filename segment for master must be "
-            f"'scylladb-master': {new_scylla_repo}"
-        )

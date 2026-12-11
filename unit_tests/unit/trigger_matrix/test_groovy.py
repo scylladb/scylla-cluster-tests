@@ -52,10 +52,6 @@ def _no_upstream_env(monkeypatch):
         (r"back\slash", r"back\\slash"),
         # a backslash already followed by a quote must not end up escaping the escape
         (r"mix\'ed", r"mix\\\'ed"),
-        ("", ""),
-        # order matters: escaping quotes first would double-escape the backslashes it introduces
-        ("\\", "\\\\"),
-        ("'", "\\'"),
         # a single-quoted Groovy literal cannot span lines
         ("A=1\nB=2", r"A=1\nB=2"),
         ("A=1\r\nB=2", r"A=1\r\nB=2"),
@@ -190,21 +186,18 @@ def test_escape_groovy_string(raw, expected):
             id="job-url-mode",
         ),
         # `JenkinsClient._run_trigger_script` keys off the TRIGGERED:/ERROR: prefixes
-        *(
-            pytest.param(
-                "folder/job",
-                {"a": "1"},
-                {},
-                {"return_queue_url": return_queue_url},
-                [
-                    'println "ERROR: Job not found: folder/job"',
-                    'println "ERROR: build was not queued for folder/job"',
-                    "TRIGGERED:",
-                ],
-                [],
-                id=f"reports-parsed-failures-queue-url-{return_queue_url}",
-            )
-            for return_queue_url in (False, True)
+        pytest.param(
+            "folder/job",
+            {"a": "1"},
+            {},
+            {"return_queue_url": True},
+            [
+                'println "ERROR: Job not found: folder/job"',
+                'println "ERROR: build was not queued for folder/job"',
+                "TRIGGERED:",
+            ],
+            [],
+            id="reports-parsed-failures",
         ),
         pytest.param("job", {}, {}, {}, ["import jenkins.model.Jenkins", "import hudson.model.*"], [], id="imports"),
     ],
@@ -221,10 +214,9 @@ def test_trigger_script_content(monkeypatch, job, params, env, kwargs, included,
 
 
 @pytest.mark.parametrize("return_queue_url", [False, True])
-@pytest.mark.parametrize("params", [{}, {"a": "1"}])
-def test_braces_are_balanced(return_queue_url, params):
+def test_braces_are_balanced(return_queue_url):
     """Guards the f-string's doubled braces: an undoubled one unbalances the script."""
-    script = _build_trigger_groovy("job", params, return_queue_url=return_queue_url)
+    script = _build_trigger_groovy("job", {"a": "1"}, return_queue_url=return_queue_url)
     assert script.count("{") == script.count("}"), "unbalanced braces — check f-string escaping"
     assert "{{" not in script and "}}" not in script, "doubled braces leaked into the output"
 

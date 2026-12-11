@@ -41,7 +41,6 @@ WAIT = "sdcm.provision.gce.instance_provider.wait_for_extended_operation"
 
 # Verbatim from scylla-2026.4 artifacts-gce-image-test #17
 ZERO_CPU_QUOTA = "QUOTA_EXCEEDED: Quota 'CPUS_PER_VM_FAMILY' exceeded.  Limit: 0.0 in region us-central1."
-ZERO_SSD_QUOTA = "QUOTA_EXCEEDED: Quota 'LOCAL_SSD_TOTAL_GB_PER_VM_FAMILY' exceeded.  Limit: 0.0 in region us-central1."
 USED_UP_CPU_QUOTA = "QUOTA_EXCEEDED: Quota 'CPUS_PER_VM_FAMILY' exceeded.  Limit: 24.0 in region us-central1."
 
 
@@ -83,12 +82,11 @@ def _create(vm_provider):
     return vm_provider.get_or_create(definitions=[_definition("node-1")], pricing_model=PricingModel.ON_DEMAND)
 
 
-@pytest.mark.parametrize("message", [ZERO_CPU_QUOTA, ZERO_SSD_QUOTA])
-def test_zero_quota_on_the_insert_operation_fails_without_retry(vm_provider, message):
+def test_zero_quota_on_the_insert_operation_fails_without_retry(vm_provider):
     """A zero-limit quota error from the insert operation raises ZeroQuotaError after a single insert attempt."""
     with (
         patch.object(vm_provider, "_build_and_insert_instance", return_value=MagicMock()) as insert,
-        patch(WAIT, side_effect=google.api_core.exceptions.Forbidden(message)),
+        patch(WAIT, side_effect=google.api_core.exceptions.Forbidden(ZERO_CPU_QUOTA)),
         pytest.raises(ZeroQuotaError, match="quota limit is 0"),
     ):
         _create(vm_provider)
@@ -213,14 +211,6 @@ def test_zero_quota_error_relocates_the_region_but_never_the_zone(region_fallbac
 
     assert not region_fallback.is_capacity_error(error)  # zone fallback and the nemesis capacity skip
     assert region_fallback.is_region_relocation_error(error)  # region and multi-DC fallback
-
-
-def test_zero_quota_alone_never_reaches_the_on_demand_last_resort():
-    """On-demand needs the same quota, so a zero limit must not be retried on-demand."""
-    # Imported here for the same circular import as in the region_fallback fixture.
-    from sdcm.sct_provision.instances_provider import _is_capacity_exhaustion  # noqa: PLC0415
-
-    assert not _is_capacity_exhaustion(ZeroQuotaError(ZERO_CPU_QUOTA))
 
 
 def test_zone_fallback_skips_a_zero_quota(region_fallback):

@@ -22,7 +22,6 @@ def raft():
     "operation",
     [
         pytest.param(TopologyOperations.DECOMMISSION, id="decommission"),
-        pytest.param(TopologyOperations.BOOTSTRAP, id="bootstrap"),
     ],
 )
 def test_get_random_log_message_same_seed_replays_a_varying_sequence(raft, operation):

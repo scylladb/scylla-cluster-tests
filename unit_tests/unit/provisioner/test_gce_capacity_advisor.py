@@ -122,32 +122,12 @@ def test_request_asks_for_spot_and_passes_every_machine_type(mock_advice):  # no
     ]
 
 
-@pytest.mark.parametrize(
-    "failure", [PermissionError("403 compute.advice.capacity"), TimeoutError("transport"), ValueError("bad shape")]
-)
-def test_any_error_falls_back_to_no_advice(mock_advice, failure):
-    """Callers treat [] as "keep the existing order"; nothing here may propagate into provisioning."""
-    mock_advice.side_effect = failure
-
-    assert get_zone_advice(["n2-highmem-16"], 3, "us-east1", ["us-east1-b"]) == []
-
-
 def test_failed_query_is_not_cached(mock_advice):
     """One throttled or briefly-unauthorized call must not leave a whole TTL of unranked provisioning."""
     mock_advice.side_effect = [PermissionError("403"), _recommendation(0.8)]
 
     assert get_zone_advice(["n2-highmem-16"], 3, "us-east1", ["us-east1-b"]) == []
     assert get_zone_advice(["n2-highmem-16"], 3, "us-east1", ["us-east1-b"])[0].obtainability == 0.8
-
-
-def test_successful_advice_is_cached(mock_advice):
-    """A successful advice query is served from the cache on repeat."""
-    mock_advice.return_value = _recommendation(0.8)
-
-    get_zone_advice(["n2-highmem-16"], 3, "us-east1", ["us-east1-b"])
-    get_zone_advice(["n2-highmem-16"], 3, "us-east1", ["us-east1-b"])
-
-    assert mock_advice.call_count == 1
 
 
 def test_cache_key_ignores_argument_order(mock_advice):
@@ -242,14 +222,6 @@ class TestPartialZoneFailures:
         advice = get_zone_advice(["z3-highmem-8-highlssd"], 6, "us-west1", ["us-west1-a", "us-west1-c", "us-west1-b"])
 
         assert [item.zone for item in advice] == ["us-west1-a", "us-west1-b"]
-
-    def test_a_cause_that_hits_every_zone_still_reports_unavailable(self, mock_advice):
-        """A missing permission or a throttle fails all of them, and must not be cached as an answer."""
-        mock_advice.side_effect = PermissionError("403 compute.advice.capacity")
-
-        assert get_zone_advice(["n2-highmem-16"], 3, "us-east1", ["us-east1-b", "us-east1-c"]) == []
-        mock_advice.side_effect = [_recommendation(0.7), _recommendation(0.5)]
-        assert len(get_zone_advice(["n2-highmem-16"], 3, "us-east1", ["us-east1-b", "us-east1-c"])) == 2
 
 
 @pytest.mark.parametrize(

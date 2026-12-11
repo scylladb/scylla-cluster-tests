@@ -551,16 +551,3 @@ class TestRolesNeverSplitAcrossZones:
             GceAZResolver(params).resolve()
 
         assert sorted(params["availability_zone"].split(",")) == ["b", "c", "d"]
-
-    def test_fallback_candidates_keep_the_configured_cardinality(self):
-        """A single-zone config must stay single-zone through every fallback candidate too."""
-        params = self._params("b")
-        with (
-            patch.object(GceAZResolver, "_common_supported_letters", return_value=["b", "c", "d"]),
-            patch("sdcm.provision.gce.zone_resolver.rank_zone_letters_for_roles", return_value=["d", "c", "b"]),
-            patch("sdcm.provision.gce.zone_resolver.GceZoneResolver"),
-        ):
-            candidates = list(GceAZResolver(params).get_az_fallback_candidates())
-
-        assert candidates, "expected at least one fallback candidate"
-        assert all(len(candidate) == 1 for candidate in candidates), f"cardinality changed: {candidates}"

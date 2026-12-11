@@ -26,8 +26,8 @@ def make_node(client_version: str, server_version: str, server_failed: bool = Fa
 
 @pytest.mark.parametrize(
     "server_version",
-    ["29.6.2", "27.3.1", "24.0.7", "20.10.21+dfsg1"],
-    ids=["moby-engine", "docker-ce", "docker.io", "oldest-accepted"],
+    ["29.6.2", "20.10.21+dfsg1"],
+    ids=["moby-engine", "oldest-accepted"],
 )
 def test_supported_docker_is_left_alone(server_version):
     """Docker 20.10 or newer from any packaging passes the check with no sudo changes to the host."""

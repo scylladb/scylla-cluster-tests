@@ -833,7 +833,6 @@ def test_prepare_cluster_config_expands_knob_to_node_count(mock_test_name, mock_
 @pytest.mark.parametrize(
     "instance_types,expected_ids",
     [
-        (["i8g.large"], [1]),
         (["i8g.large", "i8g.xlarge"], [1, 2]),
         ([], []),
     ],

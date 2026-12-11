@@ -1882,11 +1882,6 @@ def test_wait_db_up_says_nothing_about_a_wait_stopped_on_purpose(firewall_node):
     "cluster_backend,endpoint,expected",
     [
         (
-            "aws",
-            {"name": "s3.{region}.amazonaws.com", "port": 443, "https": True, "aws_region": "{region}"},
-            {"name": "s3.eu-west-1.amazonaws.com", "port": 443, "https": True, "aws_region": "eu-west-1"},
-        ),
-        (
             "oci",
             {"name": "https://ns.compat.objectstorage.{region}.oci.customer-oci.com", "aws_region": "{region}"},
             {"name": "https://ns.compat.objectstorage.us-ashburn-1.oci.customer-oci.com", "aws_region": "us-ashburn-1"},

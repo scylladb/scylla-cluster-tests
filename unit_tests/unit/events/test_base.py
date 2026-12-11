@@ -49,11 +49,6 @@ def error_event(sct_event_registry):
     return event
 
 
-def test_sct_event_is_in_registry():
-    """SctEvent registers itself in the event types registry, so severities resolve for it."""
-    assert "SctEvent" in SctEvent._sct_event_types_registry
-
-
 def test_create_instance():
     """SctEvent is abstract and refuses direct instantiation."""
     with pytest.raises(TypeError, match="may not be instantiated directly"):

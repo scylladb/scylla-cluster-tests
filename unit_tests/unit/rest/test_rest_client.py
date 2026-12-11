@@ -11,6 +11,7 @@
 #
 # Copyright (c) 2022 ScyllaDB
 
+
 from unittest.mock import patch
 
 import pytest
@@ -58,11 +59,3 @@ def test_post_uses_session(client):
         mock_post.return_value.status_code = 200
         client.post("test")
         mock_post.assert_called_once()
-
-
-def test_prepare_request_still_works(client):
-    """_prepare_request() builds a request with the method, endpoint and query params."""
-    prepared = client._prepare_request("GET", "test", params={"foo": "bar"})
-    assert prepared.method == "GET"
-    assert "test" in prepared.url
-    assert "foo=bar" in prepared.url

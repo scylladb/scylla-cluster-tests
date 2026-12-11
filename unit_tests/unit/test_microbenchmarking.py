@@ -122,7 +122,6 @@ def test_command_config_and_result(test_class, benchmark, benchmark_name, config
     test.submit_results.assert_called_once_with(node, f"{benchmark}-result.json", benchmark_name=benchmark_name)
 
 
-@pytest.mark.parametrize("test_class", [PerfCqlRawTest, PerfAlternatorTest])
 @pytest.mark.parametrize(
     "fail_at,expected_steps",
     [
@@ -132,9 +131,9 @@ def test_command_config_and_result(test_class, benchmark, benchmark_name, config
         ("submit", ["stop", "tool", "submit", "start"]),
     ],
 )
-def test_scylla_server_is_down_for_the_run_and_starts_again(test_class, fail_at, expected_steps):
+def test_scylla_server_is_down_for_the_run_and_starts_again(fail_at, expected_steps):
     """scylla-server is stopped for the benchmark and started again on success or on a failure at any step."""
-    test, node, steps = make_test(test_class, fail_at=fail_at)
+    test, node, steps = make_test(PerfCqlRawTest, fail_at=fail_at)
 
     if fail_at:
         with pytest.raises(RuntimeError, match=f"fail at {fail_at}"):

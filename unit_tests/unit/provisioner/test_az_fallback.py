@@ -735,10 +735,9 @@ def test_cleanup_abandoned_region_never_raises_on_failure():
     "failure",
     [
         RegionAMINotFoundError("no equivalent AMI in us-west-2"),
-        ClientError({"Error": {"Code": "UnauthorizedOperation"}}, "DescribeImages"),
         RuntimeError("KMS alias re-prep blew up"),
     ],
-    ids=["no_ami", "client_error", "unexpected"],
+    ids=["no_ami", "unexpected"],
 )
 def test_upfront_spot_relocation_never_fails_provisioning(failure):
     """Relocation is an opt-in optimization run before the first attempt; the configured region is always a

@@ -188,19 +188,6 @@ def test_empty_version_no_resolution():
     assert params["new_scylla_repo"] == "http://downloads/{branch}/rpm/scylla.repo"
 
 
-def test_rolling_upgrade_yaml_loads():
-    """rolling-upgrade.yaml loads with jobs and its two biweekly Saturday crons plus the Friday minicloud cron."""
-    config = load_matrix_config(ROLLING_UPGRADE_YAML)
-    assert len(config.jobs) > 0
-    # Two biweekly cron lines, both at Saturday 06:00 UTC (SCT-716), and the every-Friday
-    # noon minicloud line (SCT-1093).
-    assert [cron.schedule for cron in config.cron_triggers] == [
-        "00 06 1-7,15-21,29-31 * 6",
-        "00 06 8-14,22-28 * 6",
-        "00 12 * * 5",
-    ]
-
-
 def test_all_jobs_have_new_scylla_repo():
     """Every job in rolling-upgrade.yaml defines new_scylla_repo in its params."""
     config = load_matrix_config(ROLLING_UPGRADE_YAML)

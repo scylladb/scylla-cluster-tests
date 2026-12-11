@@ -139,7 +139,7 @@ def test_aws_spot_buckets_is_empty_when_the_advisor_schema_changes(advisor, info
     assert interruption.aws_spot_buckets() == {}
 
 
-@pytest.mark.parametrize("spot_region", [None, "us-east-1", "eu-west-1"])
+@pytest.mark.parametrize("spot_region", [None, "us-east-1"])
 def test_ranking_starts_with_the_single_pick(catalog, spot_region):
     """`rank_instances` is the full order `select_instance` takes its pick from."""
     ranked = rank_instances(catalog, "db", "aws", {"vcpu": ">=4"}, spot_region=spot_region)

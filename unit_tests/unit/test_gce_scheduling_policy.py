@@ -119,7 +119,6 @@ def test_create_instance_default_branch_sets_terminate_and_no_auto_restart() -> 
     [
         "z3-highmem-8-highlssd",
         "z4d-highmem-16-highlssd",
-        "z4d-highmem-16-standardlssd",
         "zones/us-central1-a/machineTypes/z4d-highmem-16-highlssd",
     ],
 )

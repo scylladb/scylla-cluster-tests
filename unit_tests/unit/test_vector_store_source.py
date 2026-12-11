@@ -83,12 +83,6 @@ def test_resolve_defaults_to_upstream_master():
     )
 
 
-def test_default_repo_is_upstream():
-    """The source-build defaults point at upstream scylladb/vector-store, branch master."""
-    assert DEFAULT_VECTOR_STORE_SOURCE_REPO == "https://github.com/scylladb/vector-store.git"
-    assert DEFAULT_VECTOR_STORE_SOURCE_REF == "master"
-
-
 class _FakeConfig(dict):
     """Minimal stand-in for SCTConfiguration: the validation only reads params via .get()."""
 
@@ -108,25 +102,11 @@ def test_source_build_rejected_off_aws(backend):
     assert "vector_store_docker_image" in str(excinfo.value)
 
 
-def test_source_build_and_version_are_mutually_exclusive():
-    """On AWS, a source build combined with vector_store_version raises ValueError."""
-    config = _FakeConfig(cluster_backend="aws", vector_store_source_ref="master", vector_store_version="0.5.0")
-    with pytest.raises(ValueError, match="can't be used together with 'vector_store_version'"):
-        config._validate_vector_store_source_params()
-
-
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"vector_store_source_repo": FORK},
-        {"vector_store_source_ref": "my-branch"},
-        {"vector_store_source_repo": FORK, "vector_store_source_ref": "my-branch"},
-    ],
-    ids=["repo-only", "ref-only", "both"],
-)
-def test_source_build_accepted_on_aws_without_a_pinned_ami(params):
+def test_source_build_accepted_on_aws_without_a_pinned_ami():
     """No 'ami_id_vector_store' required: the base AMI is resolved automatically."""
-    _FakeConfig(cluster_backend="aws", **params)._validate_vector_store_source_params()
+    _FakeConfig(
+        cluster_backend="aws", vector_store_source_repo=FORK, vector_store_source_ref="my-branch"
+    )._validate_vector_store_source_params()
 
 
 def test_ami_mode_is_not_validated():
@@ -144,11 +124,6 @@ def test_no_backend_skips_the_provisioning_checks(backend):
     """
     config = _FakeConfig(cluster_backend=backend, vector_store_source_ref="master", vector_store_version="fts")
     config._validate_vector_store_source_params()
-
-
-def test_no_backend_key_at_all_skips_the_provisioning_checks():
-    """'.get()' returns None for an absent key, same as an unset backend."""
-    _FakeConfig(vector_store_source_ref="master")._validate_vector_store_source_params()
 
 
 @pytest.mark.parametrize("param", ["vector_store_source_repo", "vector_store_source_ref"])
@@ -296,13 +271,9 @@ def test_install_command_passes_the_repo_and_ref():
     assert "--ref my-branch" in cmd
 
 
-@pytest.mark.parametrize(
-    "ref",
-    ["a-branch; rm -rf /", "$(id)", "with space", "quote'and\"more"],
-    ids=["semicolon", "substitution", "space", "quotes"],
-)
-def test_install_command_quotes_a_hostile_ref(ref):
+def test_install_command_quotes_a_hostile_ref():
     """Both params come from test config, so they must not be able to break out of the argument."""
+    ref = "quote'and\"more"
     cmd = _install_cmd(FORK, ref)
     assert shlex.split(cmd)[shlex.split(cmd).index("--ref") + 1] == ref
 

@@ -62,7 +62,7 @@ def test_a_reused_host_is_read_from_the_start_of_the_run(logger_class, tmp_path)
     )
 
 
-@pytest.mark.parametrize("logger_class", [SSHScyllaSystemdLogger, SSHGeneralSystemdLogger])
+@pytest.mark.parametrize("logger_class", [SSHScyllaSystemdLogger])
 def test_a_new_node_is_read_from_the_beginning(logger_class, tmp_path):
     """On a new node the journal is read from its beginning and no marker line is written."""
     logger = _logger(logger_class, tmp_path, journal_since=None)

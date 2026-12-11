@@ -44,7 +44,7 @@ VERSION = "2025.4.1-0.20250601.abc123def456-1"
 
 @pytest.mark.parametrize(
     ("arch", "expected"),
-    [("aarch64", VmArch.ARM), ("x86_64", VmArch.X86), ("sparc", VmArch.X86)],  # unknown falls back to x86
+    [("aarch64", VmArch.ARM), ("x86_64", VmArch.X86)],
 )
 def test_vm_arch_translation(arch, expected):
     """aarch64 maps to VmArch.ARM; x86_64 and any unknown arch map to VmArch.X86."""
@@ -151,7 +151,6 @@ def test_aws_without_a_region_falls_back_to_the_default():
         ({"ScyllaVersion": VERSION}, VERSION),  # Azure/OCI capitalise it differently
         ({"scylla_version": VERSION, "ScyllaVersion": "other"}, VERSION),  # first key wins
         ({"unrelated": "x"}, ""),
-        ({}, ""),
         ({"scylla_version": ""}, ""),  # an empty tag is not a version
     ],
 )

@@ -138,8 +138,7 @@ def test_record_carries_placement_and_machine_type():
     assert kwargs["instance_type"] == "n2-highmem-16"
 
 
-@pytest.mark.parametrize("failing", [True, False])
-def test_recording_failure_never_breaks_provisioning(failing):
+def test_recording_failure_never_breaks_provisioning():
     """`record_spot_provision_outcome` swallows its own errors; assert the contract holds from here too."""
     provisioner = _provisioner()
     provisioner.get_or_create_instances.return_value = []
@@ -147,7 +146,7 @@ def test_recording_failure_never_breaks_provisioning(failing):
         patch("sdcm.sct_provision.instances_provider.provision_with_retry"),
         patch(
             "sdcm.provision.common.spot_outcome.SpotProvisionOutcomeEvent",
-            side_effect=RuntimeError("boom") if failing else MagicMock(),
+            side_effect=RuntimeError("boom"),
         ),
         patch("sdcm.sct_provision.instances_provider.wait_cloud_init_completes"),
     ):

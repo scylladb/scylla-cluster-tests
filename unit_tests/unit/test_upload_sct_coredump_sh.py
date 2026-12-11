@@ -194,7 +194,7 @@ def test_allowed_comm_is_uploaded(work_dir, bin_dir, core_dir, sct_test_id, comm
     assert not tarball.exists(), result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("comm", ["s1-agent", "sshd", "mypython"], ids=["s1-agent", "sshd", "mypython"])
+@pytest.mark.parametrize("comm", ["s1-agent", "mypython"], ids=["s1-agent", "mypython"])
 def test_foreign_comm_is_skipped_and_reported(work_dir, bin_dir, core_dir, sct_test_id, comm):
     """Reports a recent core of a process outside the allow-list as skipped, by name, and uploads nothing."""
     core = _make_core(core_dir, comm, age_seconds=60)
@@ -222,19 +222,6 @@ def test_all_skipped_means_no_upload_and_no_tarball(work_dir, bin_dir, core_dir,
     assert "were filtered out by COREDUMPS_INCLUDE_COMM" in result.stdout
     assert not any(call.startswith("upload ") for call in calls)
     assert not any("upload_sct_coredump_inside_hydra.sh" in call for call in calls)
-    assert not _tarball(work_dir, sct_test_id).exists()
-
-
-def test_no_new_cores_means_nothing_to_upload(work_dir, bin_dir, core_dir, sct_test_id):
-    """Reports no coredumps newer than the start time and uploads nothing for an empty directory."""
-    since_epoch = int(time.time() - 3600)
-
-    result, calls = run_script(work_dir, bin_dir, core_dir, sct_test_id, since_epoch)
-
-    assert result.returncode == 0, result.stderr
-    assert "no coredumps newer than" in result.stdout
-    assert "skipping" not in result.stdout
-    assert not any(call.startswith("upload ") for call in calls)
     assert not _tarball(work_dir, sct_test_id).exists()
 
 

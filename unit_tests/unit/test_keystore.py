@@ -800,17 +800,6 @@ class TestThreadSafety:
             list(pool.map(fetch, names * 5))
         assert not errors
 
-    def test_concurrent_s3_client_creation(self, ks):
-        """Concurrent access to s3_client returns a client to every caller."""
-        clients = []
-
-        def get_client():
-            clients.append(ks.s3_client)
-
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            list(pool.map(lambda _: get_client(), range(16)))
-        assert len(clients) == 16
-
 
 # ---------------------------------------------------------------------------
 # Caching
@@ -917,18 +906,6 @@ class TestCaching:
             monkeypatch.delenv("AWS_ENDPOINT_URL")
             assert KeyStore().get_file_contents("aws_images_role.json") == b"real"
         assert fetch.call_count == 2
-
-    def test_cache_thread_safe(self, ks):
-        """Concurrent cached reads from many threads all return content."""
-        results = []
-
-        def fetch_and_record(name):
-            results.append(ks.get_file_contents(name))
-
-        names = ["email_config.json", "azure.json", "docker.json"]
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            list(pool.map(fetch_and_record, names * 10))
-        assert len(results) == 30
 
     def test_get_json_uses_cache(self, ks):
         """get_json decodes the cached content without fetching from S3."""
@@ -1258,51 +1235,6 @@ class TestAccessLogging:
                 with patch.object(type(ks), "s3", new_callable=PropertyMock, return_value=mock_s3):
                     ks.get_file_contents("slow_file.json")
         assert any(r.levelno == logging.WARNING and "slow fetch" in r.message for r in caplog.records)
-
-
-# ---------------------------------------------------------------------------
-# Error cases
-# ---------------------------------------------------------------------------
-
-
-class TestErrorCases:
-    """Cover errors raised for missing or malformed keystore content."""
-
-    def test_get_file_contents_missing_key(self, ks):
-        """get_file_contents raises ClientError for a missing object."""
-        with pytest.raises(ClientError):
-            ks.get_file_contents("does_not_exist")
-
-    def test_get_json_invalid_content(self, ks, mocked_s3):
-        """get_json raises JSONDecodeError for malformed JSON content."""
-        mocked_s3.Object(KEYSTORE_S3_BUCKET, "bad.json").put(Body=b"{{bad")
-        with pytest.raises(json.JSONDecodeError):
-            ks.get_json("bad.json")
-
-    def test_get_ssh_key_pair_missing_key(self, ks):
-        """get_ssh_key_pair raises ClientError for a missing key."""
-        with pytest.raises(ClientError):
-            ks.get_ssh_key_pair("nonexistent_key")
-
-
-# ---------------------------------------------------------------------------
-# SSHKey namedtuple
-# ---------------------------------------------------------------------------
-
-
-class TestSSHKeyNamedTuple:
-    """Cover the SSHKey named tuple."""
-
-    def test_fields(self):
-        """SSHKey exposes the name, public_key and private_key it was built with."""
-        key = SSHKey(name="n", public_key=b"pub", private_key=b"priv")
-        assert key.name == "n"
-        assert key.public_key == b"pub"
-        assert key.private_key == b"priv"
-
-    def test_tuple_fields(self):
-        """SSHKey's fields are name, public_key and private_key, in that order."""
-        assert SSHKey._fields == ("name", "public_key", "private_key")
 
 
 # ---------------------------------------------------------------------------

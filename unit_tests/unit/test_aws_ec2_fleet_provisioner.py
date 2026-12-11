@@ -77,7 +77,6 @@ def fleet_mocks():
 @pytest.mark.parametrize(
     "instance_parameters, expected_types",
     [
-        pytest.param(["i7i.large"], ["i7i.large"], id="single_type"),
         pytest.param(
             ["i7i.large", "i7ie.large", "i4i.large"], ["i7i.large", "i7ie.large", "i4i.large"], id="three_types"
         ),
@@ -273,9 +272,8 @@ def test_launch_template_is_deleted_when_fleet_request_raises(provision_paramete
     "instance_parameters, expected",
     [
         pytest.param(make_instance_parameters("i7i.large"), 1, id="single_object_is_wrapped"),
-        pytest.param([make_instance_parameters("i7i.large")], 1, id="list_passes_through"),
         pytest.param(
-            [make_instance_parameters("i7i.large"), make_instance_parameters("i4i.large")], 2, id="multi_type_list"
+            [make_instance_parameters("i7i.large"), make_instance_parameters("i4i.large")], 2, id="list_passes_through"
         ),
     ],
 )

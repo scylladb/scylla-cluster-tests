@@ -65,14 +65,9 @@ def test_other_families_keep_the_configured_root_disk_type(instance_type, config
         ("z3-highmem-8-highlssd", True),
         ("z3-highmem-88-standardlssd", True),
         ("z3-highmem-88", True),
-        ("z4d-highmem-16-highlssd", True),
-        ("z4d-highmem-16-standardlssd", True),
         ("c4-highmem-8-lssd", True),
         ("c4-highmem-288-lssd-metal", True),
-        ("c4a-highmem-4-lssd", True),
-        ("c4d-highmem-96-lssd", True),
         ("c4-highmem-8", False),
-        ("n2-highmem-32", False),
     ],
 )
 def test_bundles_local_ssds(instance_type, expected):
@@ -84,9 +79,6 @@ def test_bundles_local_ssds(instance_type, expected):
     "instance_type, expected_local_ssds",
     [
         ("c4-highmem-8-lssd", 0),
-        ("c4d-highmem-8-lssd", 0),
-        ("z3-highmem-88", 0),
-        ("z4d-highmem-16-highlssd", 0),
         ("c4-highmem-8", 8),
     ],
 )

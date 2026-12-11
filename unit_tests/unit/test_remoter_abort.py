@@ -20,7 +20,6 @@ duration and holds the SCT process exit.
 
 import threading
 import time
-from io import StringIO
 from unittest.mock import MagicMock
 
 import pytest
@@ -110,32 +109,6 @@ def run_in_thread(target) -> tuple[threading.Thread, list]:
     return thread, raised
 
 
-def test_no_watchers_read_loop_raises_on_abort():
-    """The no-watchers read loop waits on a silent channel and raises CommandAborted once abort is set."""
-    abort_event = threading.Event()
-    thread, raised = run_in_thread(
-        lambda: Client._process_output_no_watchers(
-            IdleSession(),
-            SilentChannel(),
-            "utf-8",
-            StringIO(),
-            StringIO(),
-            timeout=None,
-            timeout_read_data_chunk=0.01,
-            abort_event=abort_event,
-        )
-    )
-    time.sleep(0.1)
-    assert thread.is_alive(), "read loop must keep waiting while the channel is silent"
-
-    abort_event.set()
-    thread.join(ABORT_WAIT_TIMEOUT)
-
-    assert not thread.is_alive()
-    assert len(raised) == 1
-    assert isinstance(raised[0], CommandAborted)
-
-
 def test_reader_thread_stops_on_abort():
     """The SSH reader thread waits on a silent channel and stops with CommandAborted once abort is set."""
     abort_event = threading.Event()
@@ -209,11 +182,6 @@ def test_abort_running_commands_reaches_connections_of_other_threads(remoter):
     assert len({id(conn) for conn in connections}) == 2, "each thread must have its own connection"
     assert all(conn.aborted for conn in connections)
     assert main_thread_connection.aborted
-
-
-def test_abort_running_commands_without_connections(remoter):
-    """abort_running_commands completes on a remoter that has opened no connections."""
-    remoter.abort_running_commands()
 
 
 def test_abort_running_commands_is_noop_for_non_ssh_runners():

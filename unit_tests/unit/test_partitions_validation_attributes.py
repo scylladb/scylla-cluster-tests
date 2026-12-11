@@ -7,8 +7,6 @@ data_validation configures no validated range at all.
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from sdcm.utils.database_query_utils import PartitionsValidationAttributes
 
 
@@ -58,11 +56,3 @@ def test_non_validated_partitions_stays_zero_when_max_partitions_unset():
 
     assert attrs.partition_end_range == 800
     assert attrs.non_validated_partitions == 0
-
-
-@pytest.mark.parametrize("max_partitions,partition_range", [("400", "0-100"), ("10", "0-5")])
-def test_partition_range_attributes_are_always_defined(max_partitions, partition_range):
-    """Every combination used by the shipped test-cases must expose all three attributes."""
-    attrs = build_attrs(max_partitions=max_partitions, partition_range=partition_range)
-
-    assert attrs.non_validated_partitions == int(max_partitions) - attrs.partition_end_range

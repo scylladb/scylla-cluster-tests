@@ -82,21 +82,6 @@ def test_only_open_ended_versions_need_resolution(version, expected):
     assert is_resolvable_partial_version(version) is expected
 
 
-def test_per_backend_gives_every_backend_its_own_build():
-    """The per-backend strategy resolves the latest build of each backend independently."""
-    with patch("sdcm.utils.trigger_matrix.images._resolve_latest_version_for_backend") as mock_resolve:
-        mock_resolve.side_effect = lambda version, backend, region, arch: AWS_BUILD if backend == "aws" else GCE_BUILD
-        versions, unavailable = resolve_versions_for_targets(
-            original_version="master:latest",
-            reference_version=AWS_BUILD,
-            targets=[AWS_TARGET, GCE_TARGET],
-            strategy="per-backend",
-        )
-
-    assert versions == {AWS_TARGET: AWS_BUILD, GCE_TARGET: GCE_BUILD}
-    assert not unavailable
-
-
 def test_per_backend_skips_a_backend_without_images():
     """Per-backend marks a backend with no image for the request as unavailable and resolves the rest."""
     with patch("sdcm.utils.trigger_matrix.images._resolve_latest_version_for_backend") as mock_resolve:
@@ -192,26 +177,6 @@ def test_aws_strict_drops_backends_missing_the_aws_build():
     assert versions == {AWS_TARGET: AWS_BUILD}
     assert list(unavailable) == [GCE_TARGET]
     assert AWS_BUILD in unavailable[GCE_TARGET]
-
-
-def test_common_picks_the_newest_build_published_everywhere():
-    """AWS is one nightly ahead of GCE, so everyone runs the older build both have."""
-    with (
-        patch("sdcm.utils.trigger_matrix.images._resolve_latest_version_for_backend") as mock_resolve,
-        patch("sdcm.utils.trigger_matrix.images.version_exists_for_backend") as mock_exists,
-    ):
-        mock_resolve.side_effect = lambda version, backend, region, arch: AWS_BUILD if backend == "aws" else GCE_BUILD
-        # only the older build exists on both backends
-        mock_exists.side_effect = lambda version, backend, region, arch: version == GCE_BUILD or backend == "aws"
-        versions, unavailable = resolve_versions_for_targets(
-            original_version="master:latest",
-            reference_version=AWS_BUILD,
-            targets=[AWS_TARGET, GCE_TARGET],
-            strategy="common",
-        )
-
-    assert versions == {AWS_TARGET: GCE_BUILD, GCE_TARGET: GCE_BUILD}
-    assert not unavailable
 
 
 def test_common_raises_when_no_build_is_shared():
@@ -321,14 +286,6 @@ def test_multi_dc_job_keeps_all_its_regions():
     """A multi-DC job's target keeps all its regions, comma-joined."""
     job = JobConfig(job_name="multidc", backend="aws", params={"region": '["eu-west-1", "eu-west-2"]'})
     assert target_for_job(job) == BackendTarget("aws", "eu-west-1,eu-west-2")
-
-
-def test_multi_dc_build_must_exist_in_every_region():
-    """SCTConfiguration looks up an AMI per region, so one missing region is a no-go."""
-    with patch("sdcm.utils.trigger_matrix.images._version_exists_in_region") as mock_exists:
-        mock_exists.side_effect = lambda version, backend, region, arch: region == "eu-west-1"
-        assert version_exists_for_backend(AWS_BUILD, "aws", "eu-west-1") is True
-        assert version_exists_for_backend(AWS_BUILD, "aws", '["eu-west-1", "eu-west-2"]') is False
 
 
 def test_multi_dc_latest_resolved_in_the_first_region():

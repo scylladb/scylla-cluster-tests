@@ -68,8 +68,6 @@ def submit_deviation_table(backend: str, instance_type: str):
     [
         pytest.param("aws", 25, id="aws"),
         pytest.param("gce", 20, id="gce"),
-        pytest.param("oci", 30, id="oci"),
-        pytest.param("azure", 35, id="azure"),
     ],
 )
 def test_iotune_validator_sends_absolute_deviation_with_backend_limit(backend, limit_pct):

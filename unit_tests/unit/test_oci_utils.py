@@ -17,7 +17,7 @@ import ast
 import subprocess
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
@@ -53,6 +53,16 @@ def mock_instances():
     instance3.defined_tags = {"sct": {"NodeType": "db-node", "TestId": "test-1"}}
 
     return [instance1, instance2, instance3]
+
+
+@patch("sdcm.utils.oci_utils.ComputeClient")
+@patch.object(OciService, "config", new_callable=PropertyMock, return_value={"region": "us-ashburn-1", "tenancy": "t"})
+def test_get_compute_client_with_region_overrides_the_config_region(oci_config, compute_client):
+    """get_compute_client(region=...) builds the client for that region and leaves the shared config unchanged."""
+    OciService().get_compute_client(region="us-phoenix-1")
+
+    assert compute_client.call_args.args[0] == {"region": "us-phoenix-1", "tenancy": "t"}
+    assert OciService().config == {"region": "us-ashburn-1", "tenancy": "t"}
 
 
 def test_filter_oci_by_tags_single_tag(mock_instances):

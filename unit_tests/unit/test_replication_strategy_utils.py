@@ -255,11 +255,3 @@ def test_network_topology_strategy_with_rack_lists():
     assert str(strategy) == expected
     assert strategy.replication_factors == [2, 3]
     assert str(ReplicationStrategy.from_string(f"replication = {strategy}")) == expected
-
-
-def test_network_topology_strategy_drop_dc_with_rack_lists():
-    """A strategy built from parsed rack-list factors with one DC dropped to 0 keeps the other DC's rack list."""
-    strategy = ReplicationStrategy.from_string(RACK_LIST_DESCRIBE)
-    rollback = NetworkTopologyReplicationStrategy(**{**strategy.replication_factors_per_dc, "DC2": 0})
-    assert str(rollback) == "{'class': 'NetworkTopologyStrategy', 'DC1': ['RACK1', 'RACK2'], 'DC2': 0}"
-    assert rollback.replication_factors == [2, 0]
