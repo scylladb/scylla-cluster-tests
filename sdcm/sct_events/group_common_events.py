@@ -320,7 +320,7 @@ def ignore_compaction_stopped_exceptions():
             EventsSeverityChangerFilter(
                 new_severity=Severity.WARNING,
                 event_class=DatabaseLogEvent,
-                regex=r".*system_keyspace - update compaction history failed: seastar::gate_closed_exception.*",
+                regex=r".*system_keyspace - update compaction history failed: (?:seastar::gate_closed_exception|gate closed).*",
             )
         )
         yield

@@ -19,7 +19,14 @@ from unittest.mock import patch
 import pytest
 
 from sdcm.sct_events import SctEventProtocol, Severity
-from sdcm.sct_events.base import BaseFilter, LogEvent, LogEventProtocol, SctEvent, SctEventTypesRegistry
+from sdcm.sct_events.base import (
+    BaseFilter,
+    LogEvent,
+    LogEventProtocol,
+    SctEvent,
+    SctEventTypesRegistry,
+    add_severity_limit_rules,
+)
 from sdcm.sct_events.nemesis import DisruptionEvent
 
 Y = None  # define a global name for pickle.
@@ -215,6 +222,19 @@ def test_publish_or_dump():
     with patch("sdcm.sct_events.events_device.get_events_main_device") as mock:
         y.publish_or_dump()
     mock.assert_not_called()
+
+
+def test_publish_limits_severity_by_configured_rules(error_event):
+    """publish() limits the severity by the max_events_severities rules before it sends the event.
+
+    The events device runs in a process that the test fixtures fork before setUp() loads the config, so
+    rules added by the config never reach the device: the publishing process must apply them.
+    """
+    add_severity_limit_rules(["Y=WARNING"])
+    with patch("sdcm.sct_events.events_device.get_events_main_device") as mock:
+        error_event.publish()
+
+    assert mock().publish_event.call_args.args[0].severity == Severity.WARNING
 
 
 def test_formatted_event_timestamp():

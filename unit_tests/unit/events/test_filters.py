@@ -26,6 +26,7 @@ from sdcm.sct_events.database import DatabaseLogEvent
 from sdcm.sct_events.filters import DbEventsFilter, EventsFilter, EventsSeverityChangerFilter
 from sdcm.sct_events.group_common_events import (
     ignore_aborted_snapshot_upload_storage_io_errors,
+    ignore_compaction_stopped_exceptions,
     ignore_drop_table_during_repair_errors,
     ignore_raft_applier_gate_closed_errors,
     ignore_raft_topology_cmd_failing,
@@ -412,6 +413,27 @@ def test_ignore_raft_topology_cmd_stream_ranges_failing(error, expected):
     apply_filters(ignore_raft_topology_cmd_failing, event)
 
     assert (event.severity == Severity.WARNING) is expected
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param("seastar::gate_closed_exception (gate closed)", id="old-format"),
+        pytest.param("gate closed: ignored", id="new-format"),
+    ],
+)
+def test_ignore_compaction_stopped_exceptions(error):
+    """The compaction history error of a stopped node is a WARNING in both forms of the gate closed text."""
+    event = DatabaseLogEvent.DATABASE_ERROR().add_info(
+        node="node-8",
+        line_number=1,
+        line="2026-12-04T21:01:11.715 node-8  !ERR | scylla[5309]  [shard 0:comp] system_keyspace - "
+        f"update compaction history failed: {error}",
+    )
+
+    apply_filters(ignore_compaction_stopped_exceptions, event)
+
+    assert event.severity == Severity.WARNING
 
 
 @pytest.mark.parametrize(

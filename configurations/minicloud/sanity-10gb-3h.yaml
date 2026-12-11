@@ -1,0 +1,14 @@
+# Overlay of test-cases/longevity/longevity-10gb-3h.yaml for its GCE and Azure lab jobs.
+# Layer it after configurations/minicloud/sanity.yaml. The jobs run on minipc3 or minipc4.
+
+# One loader instead of 2: on a minipc (16 threads, ~55 GiB for guests) the 6 db guests then get
+# 5 GiB each instead of 4 GiB (SCT preflight sizing).
+n_loaders: 1
+
+# The command of the test-case, with 200 threads instead of 500 for one small loader, and a cap.
+# A write costs ~15x its payload on the host SSD (Crucial E100), which sustains ~90 MB/s at worst
+# once its write cache is full (lab-shell disk-bench, 2026-12-02/03): ~30000 rows/s of ~200 B.
+# The cap is about half, 15000 rows/s: at ~24500 rows/s in the first SCT-999 staging runs, tablet
+# streaming during the topology nemeses fell to ~1 MB/s.
+stress_cmd:
+  - "cassandra-stress write cl=QUORUM duration=180m -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode cql3 native -rate threads=200 throttle=15000/s -pop seq=1..10000000 -log interval=5"

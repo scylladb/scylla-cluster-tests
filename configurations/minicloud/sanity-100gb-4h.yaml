@@ -1,0 +1,60 @@
+# Overlay of test-cases/longevity/longevity-100gb-4h-cql-stress.yaml for its lab job on
+# mini-spider1: 6 db guests of 2 vCPUs, 2 loaders, one host SSD for all guests.
+# Layer it after configurations/minicloud/sanity.yaml.
+# The job run on mini-spider1 (test at it peak has 10 guests which won't fit other minipc nodes).
+#
+# The commands are those of the test-case, with a smaller dataset and write caps. Lists are
+# replaced, not merged, so every command is repeated. round_robin stays false: both loaders run
+# every command, so the prepare has 4 writers and the stress 2 writers and 2 readers.
+#
+# Dataset: 5242880 rows (~25 GB) instead of 20971520 (~100 GB), same row shape.
+#
+# Write caps. A write costs ~15x its payload on the SSD. The db nodes may write ~150 MB/s each
+# (configurations/minicloud/mini-spider1.yaml), ~900 MB/s together: ~11700 rows/s of 5 KB.
+#   prepare: 7000/s x 4 writers = 28000 rows/s at most; the disk budget holds it to ~11700 rows/s,
+#            ~15 minutes, ~0.8 TB on the SSD.
+#   stress:  1000/s x 2 writers, ~2.2 TB a night. The disk budget could take ~6x more, but drive
+#            wear sets the cap. Reads are not capped.
+# test_duration stays 330: setup, prepare and 240 minutes of stress fit.
+
+prepare_write_cmd:
+  - >-
+    cql-stress-cassandra-stress write cl=QUORUM n=2621440
+    -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)'
+    -mode cql3 native
+    -rate 'threads=80 throttle=7000/s'
+    -pop seq=1..2621440
+    -col 'n=FIXED(10) size=FIXED(512)'
+    -log interval=5
+  - >-
+    cql-stress-cassandra-stress write cl=QUORUM n=2621440
+    -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)'
+    -mode cql3 native
+    -rate 'threads=80 throttle=7000/s'
+    -pop seq=2621441..5242880
+    -col 'n=FIXED(10) size=FIXED(512)'
+    -log interval=5
+
+stress_cmd:
+  - >-
+    cql-stress-cassandra-stress write cl=QUORUM duration=240m
+    -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)'
+    -mode cql3 native
+    -rate 'threads=80 throttle=1000/s'
+    -pop seq=1..5242880
+    -col 'n=FIXED(10) size=FIXED(512)'
+    -log interval=5
+  - >-
+    cql-stress-cassandra-stress read  cl=QUORUM duration=240m
+    -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)'
+    -mode cql3 native
+    -rate threads=80
+    -pop seq=1..5242880
+    -col 'n=FIXED(10) size=FIXED(512)'
+    -log interval=5
+
+# minicloud has no EC2 stop/start (RestartThenRepairNodeMonkey) and does not pass the snapshot
+# bucket of MgmtRestore through. This replaces the selector of sanity.yaml, so
+# AddRemoveDcNemesis is repeated.
+# TODO: revise the exclusion once minicloud gets missing APIs implemented
+nemesis_selector: "not (AddRemoveDcNemesis or RestartThenRepairNodeMonkey or MgmtRestore)"

@@ -213,7 +213,10 @@ def test_apply_exhausted_capacity_leaves_a_clean_or_older_emulator_alone(reply):
 
 
 @pytest.mark.parametrize("instance_provision", ["on_demand", "spot", "spot_fleet"])
-def test_validate_minicloud_params_accepts_overlay_values(instance_provision):
+@pytest.mark.parametrize(
+    "io_properties", [MINICLOUD_IO_PROPERTIES, "configurations/minicloud/scylla.d/mini-spider1/io_properties.yaml"]
+)
+def test_validate_minicloud_params_accepts_overlay_values(instance_provision, io_properties):
     """Overlay params (on_demand/spot/spot_fleet, private SSH, KMS off, no iotune, minicloud IO files) pass validation."""
     validate_minicloud_params(
         params={
@@ -221,7 +224,7 @@ def test_validate_minicloud_params_accepts_overlay_values(instance_provision):
             "ip_ssh_connections": "private",
             "enterprise_disable_kms": True,
             "force_run_iotune": False,
-            "scylla_d_overrides_files": ["configurations/minicloud/scylla.d/io.conf", MINICLOUD_IO_PROPERTIES],
+            "scylla_d_overrides_files": ["configurations/minicloud/scylla.d/io.conf", io_properties],
         }
     )
 

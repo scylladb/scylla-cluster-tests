@@ -1,0 +1,9 @@
+# Overlay of the lab jobs that run only on mini-spider1. Layer it after
+# configurations/minicloud.yaml: a list in a later overlay replaces the list of an earlier one.
+#
+# The SSD of mini-spider1 is about 17 times faster than the minipc disk that
+# configurations/minicloud/scylla.d/io_properties.yaml describes. With that file each db node may
+# write only 15 MB/s, and compaction and streaming fall behind the 100gb-4h stress.
+scylla_d_overrides_files:
+  - configurations/minicloud/scylla.d/io.conf
+  - configurations/minicloud/scylla.d/mini-spider1/io_properties.yaml

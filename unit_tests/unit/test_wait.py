@@ -327,6 +327,21 @@ def test_wait_for_log_timeout_when_no_end_line(tmp_path):
         t.start()
 
 
+def test_wait_for_log_end_line_right_after_slow_body(tmp_path):
+    """A body that blocks longer than end_timeout must still see the end line that comes right after it."""
+    file_path = tmp_path / "wait_for_log_lines_1.log"
+    node = DummyNode(log_path=file_path)
+    file_path.touch()
+    end_line = threading.Timer(1.6, write_to_file, args=(file_path, ["end"]))
+    end_line.daemon = True
+    with wait_for_log_lines(
+        node=node, start_line_patterns=["start"], end_line_patterns=["end"], start_timeout=1, end_timeout=1
+    ):
+        write_to_file(file_path, ["start"])
+        end_line.start()
+        time.sleep(1.2)
+
+
 def test_wait_for_log_reraises_exception(tmp_path):
     """An exception raised inside the wait_for_log_lines block propagates once the end line is seen."""
     file_path = tmp_path / "wait_for_log_lines_1.log"

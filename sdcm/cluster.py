@@ -139,7 +139,7 @@ from sdcm.remote.libssh2_client import UnexpectedExit as Libssh2_UnexpectedExit
 from sdcm.remote.remote_file import dict_to_yaml_file, remote_file, yaml_file_to_dict
 from sdcm.remote.remote_long_running import run_long_running_cmd
 from sdcm.sct_events import Severity
-from sdcm.sct_events.base import LogEvent, add_severity_limit_rules, max_severity
+from sdcm.sct_events.base import LogEvent, severity_limit_rules
 from sdcm.sct_events.continuous_event import ContinuousEventsRegistry
 from sdcm.sct_events.database import (
     SYSTEM_ERROR_EVENTS,
@@ -6286,16 +6286,14 @@ def wait_for_init_wrap(method):
         def critical_node_setup_events():
             for critical_event in critical_events:
                 event_obj = critical_event["event"]()
-                critical_event["default_severity"] = max_severity(event_obj).name
                 rule_pattern = []
                 for key in (event_obj.base, event_obj.type, event_obj.subtype):
                     if key:
                         rule_pattern.append(key)
                 critical_event["rule_pattern"] = ".".join(rule_pattern)
 
-            add_severity_limit_rules([f"{e['rule_pattern']}=CRITICAL" for e in critical_events])
-
-            with ExitStack() as stack:
+            # the db, loader and monitor setups run in parallel, so remove only the rules added here
+            with severity_limit_rules([f"{e['rule_pattern']}=CRITICAL" for e in critical_events]), ExitStack() as stack:
                 for critical_event in critical_events:
                     stack.enter_context(
                         EventsSeverityChangerFilter(
@@ -6305,8 +6303,6 @@ def wait_for_init_wrap(method):
                         )
                     )
                 yield
-
-            add_severity_limit_rules([f"{e['rule_pattern']}={e['default_severity']}" for e in critical_events])
 
         start_time = time.perf_counter()
 

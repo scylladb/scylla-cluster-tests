@@ -1,0 +1,28 @@
+#!groovy
+
+// lab copy of longevity/longevity-10gb-3h-gce-test for master: scylla-pkg starts it
+// after each nightly GCE image. It runs on minicloud on minipc3 or minipc4, shrunk to fit one host
+// by the configurations/minicloud/sanity*.yaml overlays. A build waits in the queue for a free host.
+
+def lib = library identifier: 'sct@snapshot', retriever: legacySCM(scm)
+
+longevityPipeline(
+    backend: 'gce',
+    // the GCE region. `region` would reach minicloud as its AWS region and break the S3 passthrough.
+    gce_datacenter: 'us-east1',
+    test_name: 'longevity_test.LongevityTest.test_custom_time',
+    // z3-highmem-8-highlssd: c4-highmem-4-lssd is not in the minicloud catalog, and this file sets
+    // no local SSD (configurations/minicloud/gce.yaml would set 1)
+    test_config: '''["test-cases/longevity/longevity-10gb-3h.yaml", "configurations/gce/z3-highmem-8-highlssd.yaml", "configurations/minicloud/sanity.yaml", "configurations/minicloud/sanity-10gb-3h.yaml", "configurations/minicloud/sanity-gce.yaml", "configurations/minicloud.yaml"]''',
+    minicloud: true,
+    local_agent: true,
+    jenkins_label: 'minicloud-kvm-builders-sanity',
+    minicloud_lightweight_vcpus: 'auto',
+    minicloud_lightweight_memory: 'auto',
+    extra_environment_variables: '''SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_LOADER=auto
+SCT_MINICLOUD_LIGHTWEIGHT_MEMORY_LOADER=auto''',
+    provision_type: 'on_demand',
+    post_behavior_db_nodes: 'destroy',
+    post_behavior_loader_nodes: 'destroy',
+    post_behavior_monitor_nodes: 'destroy',
+)

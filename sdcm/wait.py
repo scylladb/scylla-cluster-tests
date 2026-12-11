@@ -24,6 +24,7 @@ import tenacity
 from sdcm.exceptions import ExitByEventError, WaitForTimeoutError
 
 LOGGER = logging.getLogger("sdcm.wait")
+LOG_LINE_GRACE_SEC = 60
 
 R = TypeVar("R")
 
@@ -169,15 +170,19 @@ def wait_for_log_lines(
     try:
         yield
     finally:
+        # the body can outlast the timeouts, so give each line up to LOG_LINE_GRACE_SEC more after it
+        body_end = time.time()
+        start_deadline = max(start_time + start_timeout, body_end + min(start_timeout, LOG_LINE_GRACE_SEC))
+        end_deadline = max(start_time + end_timeout, body_end + min(end_timeout, LOG_LINE_GRACE_SEC))
         started = any(start_follower)
-        while not started and (time.time() - start_time < start_timeout):
+        while not started and time.time() < start_deadline:
             started = any(start_follower)
             time.sleep(0.1)
         if not started:
             raise TimeoutError(start_ctx)
         LOGGER.debug("Start line patterns %s were found.%s", start_line_patterns, error_msg_ctx)
         ended = any(end_follower)
-        while not ended and (time.time() - start_time < end_timeout):
+        while not ended and time.time() < end_deadline:
             ended = any(end_follower)
             time.sleep(0.1)
         if not ended:

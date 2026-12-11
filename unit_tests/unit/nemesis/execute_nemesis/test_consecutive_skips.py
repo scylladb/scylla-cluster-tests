@@ -93,8 +93,8 @@ def test_run_does_not_crash_on_skipped_nemesis(make_nemesis_runner):
     assert runner.consecutive_skips.get("SkippingTestNemesis") == 1
 
 
-def test_run_stops_and_publishes_critical_after_3_consecutive_skips(make_nemesis_runner, events_function_scope):
-    """run() must stop the nemesis loop and publish a CRITICAL InfoEvent when a
+def test_run_stops_and_publishes_error_after_3_consecutive_skips(make_nemesis_runner, events_function_scope):
+    """run() must stop the nemesis loop and publish an ERROR InfoEvent when a
     single-disruption list skips 3 or more times consecutively.
     """
     runner = make_nemesis_runner(SkippingTestNemesis)
@@ -105,10 +105,11 @@ def test_run_stops_and_publishes_critical_after_3_consecutive_skips(make_nemesis
     assert len(runner.duration_list) == 3, (
         f"Expected loop to stop after 3 skips, but ran {len(runner.duration_list)} cycles"
     )
-    critical_events = events_function_scope.get_events_by_category()["CRITICAL"]
-    assert len(critical_events) == 1, f"Expected exactly 1 CRITICAL InfoEvent, got {len(critical_events)}"
-    assert "SkippingTestNemesis" in critical_events[0]
-    assert "3" in critical_events[0]
+    # the nemesis publishes the InfoEvent as CRITICAL, and severities.yaml caps InfoEvent at ERROR
+    error_events = events_function_scope.get_events_by_category()["ERROR"]
+    assert len(error_events) == 1, f"Expected exactly 1 ERROR InfoEvent, got {len(error_events)}"
+    assert "SkippingTestNemesis" in error_events[0]
+    assert "3" in error_events[0]
 
 
 def test_run_continues_when_multiple_disruptions_and_one_skips(make_nemesis_runner, events_function_scope):
@@ -120,13 +121,13 @@ def test_run_continues_when_multiple_disruptions_and_one_skips(make_nemesis_runn
     runner.run(cycles_count=6)
 
     assert len(runner.duration_list) == 6, f"Expected all 6 cycles to run, but only {len(runner.duration_list)} ran"
-    critical_events = events_function_scope.get_events_by_category()["CRITICAL"]
-    assert len(critical_events) == 0, "No CRITICAL InfoEvent should be published with multiple disruptions"
+    error_events = events_function_scope.get_events_by_category()["ERROR"]
+    assert len(error_events) == 0, "No ERROR InfoEvent should be published with multiple disruptions"
 
 
 def test_run_resets_skips_after_success(make_nemesis_runner, events_function_scope):
     """A successful execution must clear consecutive_skips, preventing a false
-    CRITICAL event even if many skips occur in total.
+    ERROR event even if many skips occur in total.
     """
     # Pattern: skip, skip, success, skip, skip, success — never reaches 3 consecutive
     runner = make_nemesis_runner(SkippingTestNemesis, SkippingTestNemesis, CustomTestNemesis)
@@ -134,14 +135,12 @@ def test_run_resets_skips_after_success(make_nemesis_runner, events_function_sco
     runner.run(cycles_count=6)
 
     assert len(runner.duration_list) == 6
-    critical_events = events_function_scope.get_events_by_category()["CRITICAL"]
-    assert len(critical_events) == 0, (
-        "No CRITICAL event expected — successes reset the skip counter before it reaches 3"
-    )
+    error_events = events_function_scope.get_events_by_category()["ERROR"]
+    assert len(error_events) == 0, "No ERROR event expected — successes reset the skip counter before it reaches 3"
 
 
 def test_run_stops_on_method_version_not_found(make_nemesis_runner, events_function_scope):
-    """run() must also stop and publish a CRITICAL InfoEvent when the skip is caused
+    """run() must also stop and publish an ERROR InfoEvent when the skip is caused
     by MethodVersionNotFound, not just UnsupportedNemesis.
     """
     runner = make_nemesis_runner(VersionNotFoundTestNemesis)
@@ -151,6 +150,6 @@ def test_run_stops_on_method_version_not_found(make_nemesis_runner, events_funct
     assert len(runner.duration_list) == 3, (
         f"Expected loop to stop after 3 skips, but ran {len(runner.duration_list)} cycles"
     )
-    critical_events = events_function_scope.get_events_by_category()["CRITICAL"]
-    assert len(critical_events) == 1
-    assert "VersionNotFoundTestNemesis" in critical_events[0]
+    error_events = events_function_scope.get_events_by_category()["ERROR"]
+    assert len(error_events) == 1
+    assert "VersionNotFoundTestNemesis" in error_events[0]

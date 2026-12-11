@@ -1,0 +1,7 @@
+# Azure overlay of the 10gb-3h sanity test on minicloud. Layer it after
+# configurations/minicloud/sanity-10gb-3h.yaml, before configurations/minicloud.yaml.
+
+# minicloud does not emulate Azure Blob storage, so Manager backups would go to the real Azure
+# storage account. This replaces the selector of sanity.yaml, so AddRemoveDcNemesis is repeated.
+# TODO: revise the exclusion once minicloud gets missing APIs implemented
+nemesis_selector: "not (AddRemoveDcNemesis or MgmtBackup or MgmtBackupSpecificKeyspaces or MgmtRestore)"
