@@ -13,10 +13,12 @@ from google.api_core import exceptions, extended_operation
 from google.api_core.future import polling
 from google.cloud import compute_v1
 
+from sdcm.provision.gce.capacity_errors import classify_provisioning_error
 from sdcm.utils import gce_utils
 from sdcm.utils.gce_utils import (
     GCE_OPERATION_RETRY_TIMEOUT,
     GCE_SET_LABELS_RETRIES,
+    describe_gce_operation,
     gce_operation_poll_retry,
     gce_set_labels,
     wait_for_extended_operation,
@@ -41,6 +43,7 @@ class FakeOperation:
     error_message: str = ""
     done: bool = False
     warnings: list = field(default_factory=list)
+    zone: str = ""
 
 
 @pytest.fixture(autouse=True)
@@ -106,14 +109,86 @@ def test_exhausted_transient_retry_reports_the_underlying_gce_error() -> None:
     assert "setting labels on db-node-1" in message
     assert "transient GCE API error" in message
     assert "Authentication backend unavailable" in message
+    assert "operation-1779953504333-652dbb857aefa" in message
 
 
-def test_operation_failing_with_an_error_code_still_raises() -> None:
-    """An operation that finishes with an error code raises the matching API exception."""
-    operation, _ = make_operation([done_operation(error_code=400, error_message="Invalid machine type.")])
+def test_plain_timeout_names_the_operation_and_how_to_look_it_up() -> None:
+    """SCT-102: an insert that never finishes must say which GCE operation to look up, not only "timed out"."""
+    zone_url = "https://www.googleapis.com/compute/v1/projects/sct-project-1/zones/us-east1-d"
+    operation, _ = make_operation([FakeOperation(status="RUNNING", zone=zone_url)] * 50)
 
-    with pytest.raises(exceptions.BadRequest, match="Invalid machine type."):
+    # a 0s timeout lets the first poll run and then gives up on the still running operation
+    with pytest.raises(TimeoutError) as exc_info:
+        wait_for_extended_operation(operation, "instance creation for db-node-1", timeout=0)
+
+    assert str(exc_info.value) == (
+        "instance creation for db-node-1 did not complete within 0 seconds; "
+        "GCE operation operation-1779953504333-652dbb857aefa was RUNNING, "
+        "see `gcloud compute operations describe operation-1779953504333-652dbb857aefa --zone us-east1-d`"
+    )
+
+
+@pytest.mark.parametrize(
+    ("location", "scope"),
+    [
+        pytest.param(
+            {"zone": "https://www.googleapis.com/compute/v1/projects/p/zones/us-east1-d"},
+            "--zone us-east1-d",
+            id="zone",
+        ),
+        pytest.param(
+            {"region": "https://www.googleapis.com/compute/v1/projects/p/regions/us-east1"},
+            "--region us-east1",
+            id="region",
+        ),
+        pytest.param({}, "--global", id="global"),
+    ],
+)
+def test_describe_gce_operation_points_at_the_operation_scope(location, scope) -> None:
+    """The gcloud hint uses the operation's zone, region or global scope, and the status enum's name."""
+    operation = compute_v1.Operation(name="operation-1", status=compute_v1.Operation.Status.PENDING, **location)
+
+    assert describe_gce_operation(operation) == (
+        f"GCE operation operation-1 was PENDING, see `gcloud compute operations describe operation-1 {scope}`"
+    )
+
+
+def test_operation_error_names_the_operation_once() -> None:
+    """SCT-102: an insert that ends in BACKEND_ERROR names the operation, also when it is waited on twice."""
+    operation, _ = make_operation([done_operation(error_code=500, error_message="BACKEND_ERROR")])
+    expected = (
+        "500 BACKEND_ERROR; GCE operation operation-1779953504333-652dbb857aefa was DONE, "
+        "see `gcloud compute operations describe operation-1779953504333-652dbb857aefa --global`"
+    )
+
+    for _ in range(2):
+        with pytest.raises(exceptions.InternalServerError) as exc_info:
+            wait_for_extended_operation(operation, "instance creation", timeout=30)
+        assert str(exc_info.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("error_code", "error_message", "category"),
+    [
+        pytest.param(503, "ZONE_RESOURCE_POOL_EXHAUSTED in us-east1-d", "capacity", id="capacity"),
+        pytest.param(
+            400,
+            "[pd-standard, n4-standard-16] features are not compatible for creating instance.",
+            "config",
+            id="config",
+        ),
+        pytest.param(400, "Instance failed to start due to preemption.", "preemption", id="preemption"),
+    ],
+)
+def test_named_operation_error_keeps_its_classification(error_code, error_message, category) -> None:
+    """Appending the operation description must not change how the provisioner classifies the error."""
+    operation, _ = make_operation([done_operation(error_code=error_code, error_message=error_message)])
+
+    with pytest.raises(exceptions.GoogleAPICallError) as exc_info:
         wait_for_extended_operation(operation, "instance creation", timeout=30)
+
+    assert "operation-1779953504333-652dbb857aefa" in str(exc_info.value)
+    assert classify_provisioning_error(exc_info.value) == category
 
 
 def test_successful_operation_is_not_retried() -> None:
