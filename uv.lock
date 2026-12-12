@@ -3176,7 +3176,7 @@ requires-dist = [
     { name = "questionary", specifier = "==2.1.1" },
     { name = "requests", specifier = "==2.33.0" },
     { name = "rich", specifier = "==15.0.0" },
-    { name = "scylla-driver", specifier = "==3.29.13" },
+    { name = "scylla-driver", specifier = "==3.29.14" },
     { name = "sortedcontainers", specifier = "==2.4.0" },
     { name = "ssh2-python", specifier = ">=1.1.2.post1" },
     { name = "tcconfig", specifier = "==0.29.1" },
@@ -3201,17 +3201,17 @@ profiling = [
 
 [[package]]
 name = "scylla-driver"
-version = "3.29.13"
+version = "3.29.14"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "geomet" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f2/a5/d9db0454fa23bd8f7ac82922d1bd5e833efd0aacb3ca85fce54af6ad49d7/scylla_driver-3.29.13.tar.gz", hash = "sha256:3da9f273175dce23bbb17452471398491984abf4d6a04e836ea50ae4f804e3ed", size = 409004, upload-time = "2026-11-02T15:06:28.117Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ff/ea/d8a32d3ae7dd88f4d02b41b287388e0dd241b514359aae44b555b7324d36/scylla_driver-3.29.14.tar.gz", hash = "sha256:adf59aa32fdeca4f4f53f1a16b69259a53f1ede69daa91e2acc5d5694930027a", size = 430045, upload-time = "2026-12-08T22:45:09.364Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0a/7b/e1e350a19ee81d52d746262c5f1ae3bf2c80b835cc92183983040c94eb5a/scylla_driver-3.29.13-cp315-cp315-macosx_15_0_arm64.whl", hash = "sha256:162e58793ae4a298d71aefd6ab1267345dd5cc12a400c76af031774b97b9837a", size = 4221191, upload-time = "2026-11-02T15:06:13.783Z" },
-    { url = "https://files.pythonhosted.org/packages/ba/80/403eac994bd2bd316de14176990b2a645439cac9f08cf6d20111dc091dac/scylla_driver-3.29.13-cp315-cp315-macosx_15_0_x86_64.whl", hash = "sha256:3281ceddeca0cb90997f1c7bd66e7aa870eaaffc156af506865b2f13216fab63", size = 4689551, upload-time = "2026-11-02T15:06:15.673Z" },
-    { url = "https://files.pythonhosted.org/packages/64/77/06ef97e072b4fe6ead8a9a4191f09ed550b83dc49a47d39612372fbf52de/scylla_driver-3.29.13-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:bea92e2db8f3d799d4d175cef05cdf41535edcbada7a2e0cfb0dd6a39cf4032d", size = 4660392, upload-time = "2026-11-02T15:06:17.547Z" },
-    { url = "https://files.pythonhosted.org/packages/8c/b9/a0769a562543e3aae8311b5addbebad32ef55b45d57981c9c88d12b81399/scylla_driver-3.29.13-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c4269a62654e1bdc9d78df0b8a4cc675537ddefaac282a4c0143653b831a4133", size = 4974499, upload-time = "2026-11-02T15:06:19.302Z" },
+    { url = "https://files.pythonhosted.org/packages/24/f7/5acd5245eb6e5a18ed60e318606bfa82d447fff0be312a1690005f4dd251/scylla_driver-3.29.14-cp315-cp315-macosx_15_0_arm64.whl", hash = "sha256:645c590a66415bd681f9326ee742344723b52d1f19fc560f91273c3687ee7d16", size = 4231987, upload-time = "2026-12-08T22:44:54.364Z" },
+    { url = "https://files.pythonhosted.org/packages/58/54/207092867a50f56d30d16eb09bd4e0a672ea0ead3500df97a5d5de4d3ada/scylla_driver-3.29.14-cp315-cp315-macosx_15_0_x86_64.whl", hash = "sha256:48f221d592af0953f05c8508b4c24fcaa511d34f94de9b1b0aaf665765020c72", size = 4700986, upload-time = "2026-12-08T22:44:56.041Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/0b/cc4136d04bce253d3213b789b3d0f7258bee83321219ab8fad082074f35d/scylla_driver-3.29.14-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4b17c04344272f015c791482804a557cfc7c76a8a162fe93ba6af822c4cdd83c", size = 4670379, upload-time = "2026-12-08T22:44:57.95Z" },
+    { url = "https://files.pythonhosted.org/packages/af/f4/937ef16a6d9eb3249f1b80e594fbdafc329c91efd1731ddb56fd82f62932/scylla_driver-3.29.14-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:12cfebf1f829d96e5396d68ef02ad3fbfb9ef9094898b0dc19b037c5809a6dea", size = 4987847, upload-time = "2026-12-08T22:44:59.811Z" },
 ]
 
 [[package]]
